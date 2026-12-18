@@ -8,11 +8,47 @@ let listener = { x: 0, z: 0 };
 const SAMPLES = {};          // 'fart_small' -> [AudioBuffer, ...]
 let samplesLoading = false;
 
-export function initAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+// iPhone：マナーモード（消音スイッチ）でも鳴るように「再生用の音」として扱ってもらう
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let silentEl = null;
+function playbackSession() {
+  try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch { /* */ }
+  // 古いiOS向け：無音の<audio>を流しておくと、消音スイッチの影響を受けなくなる
+  if (!IOS || silentEl) return;
   try {
+    const n = 2205, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer);
+    const s = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+    s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 22050, true); v.setUint32(28, 44100, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
+    silentEl = document.createElement('audio');
+    silentEl.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+    silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.setAttribute('x-webkit-airplay', 'deny');
+    silentEl.disableRemotePlayback = true; silentEl.preload = 'auto';
+  } catch { silentEl = null; }
+}
+function wake() {
+  if (silentEl && silentEl.paused) { const p = silentEl.play(); if (p && p.catch) p.catch(() => {}); }
+  if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+}
+// スマホでは指を「離した」ときしか音を出す許可が出ないので、
+// 画面のどこを触っても（離したときに）音を起こす。電話や裏に回ったあとも戻せるよう、ずっと見張る
+let unlockHooked = false;
+function hookUnlock() {
+  if (unlockHooked) return;
+  unlockHooked = true;
+  const go = () => { if (ctx) wake(); else initAudio(); };
+  for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) window.addEventListener(ev, go, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx) wake(); });
+}
+if (typeof window !== 'undefined') hookUnlock();
+
+export function initAudio() {
+  if (ctx) { wake(); return; }
+  try {
+    playbackSession();
     const AC = window.AudioContext || window.webkitAudioContext;
     ctx = new AC();
+    wake();
     master = ctx.createGain(); master.gain.value = 0.85; master.connect(ctx.destination);
     sfxBus = ctx.createGain(); sfxBus.connect(master);
     ambBus = ctx.createGain(); ambBus.gain.value = 0; ambBus.connect(master);
@@ -401,3 +437,4 @@ export function speakHey(x, z) {
     window.speechSynthesis.speak(u);
   } catch { /* ignore */ }
 }
+export function audioState() { return ctx ? ctx.state : 'none'; }

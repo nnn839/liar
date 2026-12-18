@@ -50,7 +50,7 @@ export const SYMPTOMS = {
   drunk:      { name: '酔っぱらい',     type: 'single', ctrl: 'tap', act: 'げっぷ', rate: 0.5,  burst: 25, cd: 5, walk: true },
   beatbox:    { name: 'ビートボックス', type: 'single', ctrl: 'level', lv: ['小さく', '大きく'], rate: 1.0,  burst: 8, cd: 1.6, relAnim: [0.9, 1.6], drainDur: [0.6, 0.75], music: true, walk: true },
   breakdance: { name: 'ブレイクダンス', type: 'hold',   ctrl: 'level', lv: ['ステップ', '床技', '大技'], lvRate: [11, 19, 30], rate: 1.0,  burst: 8, music: true },
-  curse:      { name: '口悪',           type: 'hold',   ctrl: 'level', lv: ['片手', '両手'], rate: 1.0,  burst: 8, walk: true },
+  curse:      { name: '口悪',           type: 'single', ctrl: 'level', lv: ['片手', '両手'], rate: 1.0,  burst: 8, cd: 1.5, relAnim: [1.3, 1.5], drainDur: [0.7, 0.7], walk: true },   // 押すたびに1回（片手「Shut up!」・両手「Fuck you!」）
   sneeze:     { name: 'くしゃみ',       type: 'single', ctrl: 'tap', act: 'くしゃみ', rate: 0.8,  burst: 4, cd: 3, walk: true },
   bulb:       { name: '人間電球',       type: 'hold',   ctrl: 'hold', act: 'ブルブル', rate: 0.8,  burst: 5, walk: true },
 };

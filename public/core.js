@@ -363,14 +363,16 @@ function onRelease(p, kind, now, lvIn = 0) {
   if (S.type === 'hold') setReleasing(p, kind === 'relOn', now, lv);
   else if (kind === 'rel') {
     if (now < p.relCdUntil) return;
-    const amt = S.ctrl === 'tap' ? RULES.singleTap : lv ? RULES.singleStrong : RULES.singleWeak;
+    let amt = S.ctrl === 'tap' ? RULES.singleTap : lv ? RULES.singleStrong : RULES.singleWeak;
+    if (p.sym === 'curse' && facingWatcher(p)) amt *= 1.5;   // 口悪：監視員に向けるとすっきり
     // ビートボックスはフレーズに合わせて少しずつ減る（drainDur 秒で減りきる）。ほかはすぐ減る
     if (S.drainDur) { p.drainLeft = amt; p.drainRate = amt / S.drainDur[lv]; }
     else p.gauge = Math.max(0, p.gauge - amt);
     p.relCdUntil = now + S.cd * 1000;
     p.relAnimUntil = now + (S.relAnim ? S.relAnim[lv] : 1.3) * 1000; p.relAnimStrong = lv > 0;
     if (p.char.seat >= 0) freeSeat(p);
-    const snd = { drunk: 'burp', sneeze: 'sneezeS', beatbox: 'beat' }[p.sym];
+    // 口悪は1回につき1回だけ言う（片手は小さめに「Shut up!」、両手は「Fuck you!」）
+    const snd = p.sym === 'curse' ? (lv ? 'curse' : 'curseSoft') : { drunk: 'burp', sneeze: 'sneezeS', beatbox: 'beat' }[p.sym];
     if (snd) emitSound(snd, p.char.x, p.char.z, { small: !lv });
   }
 }
@@ -400,7 +402,6 @@ function holdRelief(p, now) {
   if (S.moves) r *= S.moves[Math.floor((now - p.relStart) / 2000) % S.moves.length];
   if (p.sym === 'moonwalk') r = now - (c.backAt || 0) < 500 ? r : 0;  // 進む方向に背を向けて動いている間だけ
   if (p.sym === 'bigbutt') r *= 1.25 - 0.75 * p.gauge / 100;        // 大きいほど戻りにくい
-  if (p.sym === 'curse' && facingWatcher(p)) r *= 1.5;               // 監視員に向けるとすっきり
   return r;
 }
 function facingWatcher(p) {
@@ -1167,11 +1168,9 @@ function updateHazmat(p, dt, now, watchers, frenzy) {
     p.hiccupAt = now + rand(3500, 7000) * (1.4 - p.gauge / 100);
   }
   if (p.releasing && now > p.mutterAt) {
-    const snd = { curse: 'curse', bigbutt: 'wiggle', bulb: 'bulbShake' }[p.sym];
-    // 口悪：1段階め（片手）は小さめに「Shut up!」、2段階め（両手）は「Fuck you!」
-    const s2 = p.sym === 'curse' && !p.relStrong ? 'curseSoft' : snd;
-    if (s2) emitSound(s2, c.x, c.z, { small: !p.relStrong });
-    p.mutterAt = now + (p.sym === 'curse' ? (p.relStrong ? rand(1500, 2400) : rand(1900, 2900)) : 900);
+    const snd = { bigbutt: 'wiggle', bulb: 'bulbShake' }[p.sym];
+    if (snd) emitSound(snd, c.x, c.z, { small: !p.relStrong });
+    p.mutterAt = now + 900;
   }
 }
 

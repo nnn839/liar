@@ -129,6 +129,8 @@ export function poseFor(anim, t, ch) {
   let amp = 1;
   if (kind === 'relS') { kind = 'rel'; amp = 1.6; P.strong = true; }
   else if (kind === 'relX') { kind = 'rel'; amp = 2.2; P.strong = true; }   // 3段階目（ブレイクダンスの大技）
+  // 撃たれた保菌者：キックと同じように吹っ飛んで、あおむけに倒れたまま（起き上がらない）
+  if (kind === 'down') { kind = 'ragdoll'; t = Math.min(t, 1.85); }
   switch (kind) {
     case 'idle':
       P.lean = 0.02 * s(t * 1.6); P.la[0] = P.ra[0] = 0.05 + 0.03 * s(t * 1.6);
@@ -169,7 +171,7 @@ export function poseFor(anim, t, ch) {
       if (t < 1.5) { P.ra = [1.35, 0.05, 0.25 + 0.2 * s(t * 8)]; }
       else { P.ra = [1.25, 0.25, 2.25]; P.head[1] = -0.35; P.can = true; }
       break;
-    case 'down': case 'knock':
+    case 'knock':
       P.pivot = 0.0; P.pitch = -1.5; P.y = 0.33;
       P.la = [0.4, 1.0, 0.3]; P.ra = [0.4, 1.0, 0.3]; P.ll = [0.1, 0.25, 0.1]; P.rl = [0.1, 0.25, 0.1];
       if (kind === 'knock' && t > 2.3) { const k = ease(clamp((t - 2.3) / 0.7, 0, 1)); P.pitch = lerp(-1.5, 0, k); P.y = lerp(0.33, 0, k); }

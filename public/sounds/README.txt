@@ -5,7 +5,8 @@
 ファイル名            中身（ElevenLabs のフローでの名前）
 --------------------  ----------------------------------------------
 hey.mp3               点呼の声「Hey!」
-curse.mp3             口悪（片手）「Fuck you!」
+curse_soft.mp3        口悪（片手）「Shut up!」（声を抑えて息まじり）
+curse.mp3             口悪（両手）「Fuck you!」
 curse_rage.mp3        口悪（両手・暴発）「Fuck you! Fuck YOU! FUCK YOU!」
 fart_small.mp3        おなら（短い「プゥ」）
 fart_long.mp3         おなら（長押し。離したところで止まる。ちょんと押しただけなら fart_small が鳴る）

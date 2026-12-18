@@ -16,7 +16,7 @@ import { HOWTO } from './howto.js';
 import {
   WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, PRESETS, BOXES, VENDING, BLOCKS, HALF_W, HALF_D, WALL_H, NPC_MIN, NPC_MAX,
   collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, ZONES, zoneOf,
-  drunkAmount, drunkLurch, sweepCollide, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
+  drunkAmount, drunkLurch, sweepCollide, rayWallDist, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
 } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
@@ -42,6 +42,7 @@ window.addEventListener('pointerdown', tryLandscape, { capture: true });
 document.getElementById('rotateSkip').addEventListener('click', () => document.body.classList.add('portraitOk'));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => t * t * (3 - 2 * t);
+const lerp = (a, b, k) => a + (b - a) * k;
 
 // ------------------------------------------------------------
 // 端末ごとの識別子（開き直したときに同じプレイヤーとして復帰するため）
@@ -1208,7 +1209,7 @@ function onPhase(m) {
   if (m.phase === 'game' && prev !== 'game' && m.inGame) play('go');
   if (m.phase === 'result') {
     S.result = m.result;
-    if (prev !== 'result') play('whoosh');   // 場面が変わるときの短いBGM（結果画面）
+    if (prev !== 'result' && !finaleActive()) play('whoosh');   // 場面が変わるときの短いBGM（結果画面）。締めのカメラのあとは、その終わりに鳴らす
   }
   if (m.phase === 'lobby') { S.ready = false; S.wantWatcher = S.wantWatcher; }
   if (prev === 'game' && m.phase === 'game' && !S.alive && S.inGame) {
@@ -1225,7 +1226,8 @@ function onSnap(m) {
   for (const a of m.c) {
     const [id, type, x, y, z, yaw, anim, glow, butt, sway, flags] = a;
     let ch = S.chars.get(id);
-    if (!ch) { ch = { id, x, y, z, yaw, anim, animStart: t }; S.chars.set(id, ch); }
+    // 初めて見たときにもう倒れている体は、吹っ飛ぶ動きをとばして倒れた姿から
+    if (!ch) { ch = { id, x, y, z, yaw, anim, animStart: anim === 'down' ? t - 10000 : t }; S.chars.set(id, ch); }
     ch.type = type; ch.tx = x; ch.ty = y; ch.tz = z; ch.tyaw = yaw;
     if (ch.anim !== anim) { ch.anim = anim; ch.animStart = t; }
     ch.glow = glow; ch.butt = butt; ch.sway = sway; ch.flags = flags;
@@ -1271,6 +1273,7 @@ function onEvent(m) {
     case 'caught':
       toast(`${m.name} が確保された！`);
       play('catch');
+      if (m.last) startFinale(m, t);   // 最後の保菌者：締めのカメラ
       break;
     case 'burst': {
       if (m.id === S.myId) {
@@ -2110,6 +2113,69 @@ function myDisplayAnim(serverCh) {
 // ------------------------------------------------------------
 // カメラ
 // ------------------------------------------------------------
+// ---- 最後の保菌者が撃たれたときの締め：ぐっとズーム → 画角が3回切り替わる ----
+const FINALE_CUT = 1300, FINALE_MS = FINALE_CUT * 3;
+let finaleTimer = null;
+function finaleActive() { return !!(S.finale && now() - S.finale.t0 < FINALE_MS); }
+function startFinale(m, t) {
+  S.finale = { id: m.id, t0: t, x: m.x, z: m.z, ux: m.ux || 0, uz: m.uz || 1, side: 1 };
+  document.body.classList.add('finale');
+  clearTimeout(finaleTimer);
+  finaleTimer = setTimeout(() => {
+    document.body.classList.remove('finale');
+    if (S.phase === 'result') play('whoosh');
+    updateScreens();
+  }, FINALE_MS);
+}
+function finaleCam(t) {
+  const F = S.finale, e = window.__hl && window.__hl.finT != null ? window.__hl.finT : t - F.t0;   // finT：確認用に時刻を止める
+  const ch = S.chars.get(F.id);
+  const fx0 = ch ? ch.x : F.x, fz0 = ch ? ch.z : F.z;
+  // 体の真ん中（あおむけに倒れると、頭は飛んだ向きの先。足が元の位置）
+  const lie = clamp(e / 700, 0, 1) * 0.8;
+  const bx = fx0 + F.ux * lie, bz = fz0 + F.uz * lie;
+  const cut = Math.min(2, Math.floor(e / FINALE_CUT)), k = clamp((e - cut * FINALE_CUT) / FINALE_CUT, 0, 1);
+  const flyYaw = Math.atan2(F.ux, F.uz);   // 体が飛ぶ向き
+  const CAM_TOP = Math.min(2.5, WALL_H - 0.4);
+  // 体のまわりの角度・高さ・距離からカメラを置く（壁の向こうや天井より上に出ないよう、手前まで寄せる）
+  const place = (tgt, az, el, dist) => {
+    const f = [Math.sin(az) * Math.cos(el), -Math.sin(el), Math.cos(az) * Math.cos(el)];
+    const hit = rayWallDist(tgt[0], tgt[1], tgt[2], -f[0], -f[1], -f[2], dist);
+    let d = Math.min(dist, hit - 0.3);
+    if (f[1] < -0.01) d = Math.min(d, (CAM_TOP - tgt[1]) / -f[1]);
+    d = Math.max(0.5, d);
+    return { d, pos: [tgt[0] - f[0] * d, tgt[1] - f[1] * d, tgt[2] - f[2] * d], f, tgt };
+  };
+  const best = (tgt, az, el, dist) => {   // 壁で寄りすぎる時は、少しずつ角度を変えて広く撮れる向きから
+    let top = null;
+    for (const da of [0, 0.5, -0.5, 1.0, -1.0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+      const c = place(tgt, az + da, el, dist);
+      if (c.d >= dist * 0.8) return c;
+      if (!top || c.d > top.d) top = c;
+    }
+    return top;
+  };
+  if (F.cuts === undefined) F.cuts = [];
+  let c;
+  if (cut === 0) {
+    // 1カット目：撃った側から、吹っ飛ぶ体へぐっとズームイン
+    const tgt = [bx, 0.9 - 0.5 * ease(k), bz];
+    c = best(tgt, flyYaw, 0.14, 4.8 - 0.8 * ease(k));
+    c.fov = lerp(0.95, 0.5, ease(clamp(k * 1.3, 0, 1)));
+  } else if (cut === 1) {
+    // 2カット目：真横の低いところから、床に倒れた体を
+    const tgt = [bx, 0.38, bz];
+    c = best(tgt, flyYaw + Math.PI / 2, 0.1, 2.9 - 0.3 * k);
+    c.fov = 0.8;
+  } else {
+    // 3カット目：頭の先の上から見下ろして、ゆっくり引く（締め）
+    const tgt = [bx, 0.3, bz];
+    c = best(tgt, flyYaw + Math.PI + 0.35 * k, 0.75 + 0.1 * k, 2.4 + 0.8 * ease(k));
+    c.fov = 0.85;
+  }
+  return c;
+}
+
 function cameraFor(px, py, pz, yaw, pitch, lobby = false, state = null) {
   const hw = lobby ? LOBBY.hw : HALF_W, hd = lobby ? LOBBY.hd : HALF_D, boxes = lobby ? LOBBY_BOXES : BOXES;
   const right = [-Math.cos(yaw), 0, Math.sin(yaw)];
@@ -2211,7 +2277,7 @@ function frame() {
   const ck = 1 - Math.exp(-dt * 14);
   L.sx += (L.x - L.sx) * ck; L.sz += (L.z - L.sz) * ck;
   L.camDt = dt;
-  const fp = fpMode() && !spectating;
+  const fp = fpMode() && !spectating && !finaleActive();
   if (!cam && fp) cam = fpCamera();
   if (!cam) {
     // カウントダウンの間に、自分の正面から背中側へカメラが回り込む（スタートの時には後ろにいる）
@@ -2219,6 +2285,8 @@ function frame() {
     const off = intro < 1 ? Math.PI * (1 - ease(intro)) : 0;
     cam = cameraFor(L.sx, L.y, L.sz, L.camYaw + off, L.camPitch - 0.25 * (1 - intro), S.phase === 'lobby', L);
   }
+  const finaleOn = finaleActive();
+  if (finaleOn) cam = finaleCam(t) || cam;
   lastCam = cam;
   // 施設の空気の音：施設の中（カウントダウン・ゲーム中）だけ流す。ロード画面・ロビー・結果では止める
   {
@@ -2242,7 +2310,7 @@ function frame() {
   // テスト用：自由カメラ（window.__hl.freeCam = { pos:[x,y,z], f:[dx,dy,dz] }）
   if (window.__hl && window.__hl.freeCam) cam = { ...cam, ...window.__hl.freeCam };
   const [w, h] = R.resize(dprCap);
-  const proj = M4.persp(1.05, w / h, 0.08, 90);
+  const proj = M4.persp(cam.fov || 1.05, w / h, 0.08, 90);
   const view = M4.lookAt(cam.pos, [cam.pos[0] + cam.f[0], cam.pos[1] + cam.f[1], cam.pos[2] + cam.f[2]], [0, 1, 0]);
   const vp = M4.mul(proj, view);
 
@@ -2339,7 +2407,8 @@ function frame() {
       let fv = 1;
       if (dd < 2.0) { const k = clamp((dd - 0.8) / 1.2, 0, 1); fv = k * k * (3 - 2 * k); }
       // 自分は消さずに、うっすら残す（壁ぎわでカメラが寄っても、自分の位置が分かるように）
-      if (c.id === S.myId && !fpMode()) { if (dd < 0.25) continue; fv = Math.max(fv, 0.22); }
+      if (finaleOn && c.id === S.finale.id) fv = 1;   // 締めのカメラでは、撃たれた体はすかさない
+      else if (c.id === S.myId && !fpMode()) { if (dd < 0.25) continue; fv = Math.max(fv, 0.22); }
       else if (fv < 0.06) continue; // 目の前すぎる人は描かない（向こうが見える）
       R.fade(fv);
       // 保菌者には、ほかの保菌者が白い光で縁どられて見える（ゆっくり明滅）
@@ -2470,7 +2539,7 @@ function updateScreens() {
   if (ph !== 'prep') { $('loadScreen').classList.add('hidden'); clearTimeout(S.loadTimer); S.loadUntil = 0; }
   $('prepScreen').classList.toggle('hidden', !showPrep);
   if (showPrep) renderPrep();
-  $('resultScreen').classList.toggle('hidden', ph !== 'result');
+  $('resultScreen').classList.toggle('hidden', ph !== 'result' || finaleActive());
   if (ph === 'result') renderResult();
   if (ph === 'prep' && !S.inGame && !S.quit) bigText('試合の準備中です。次の試合から参加できます', 4000);
   if (ph === 'countdown') S.lastCount = -1;
@@ -2999,4 +3068,4 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, game: () => localGame, kick: () => doKick() };   // 確認用（オフライン版ではゲーム処理も見られる）
+window.__hl = { S, L, game: () => localGame, kick: () => doKick(), cam: () => lastCam };   // 確認用（オフライン版ではゲーム処理も見られる）

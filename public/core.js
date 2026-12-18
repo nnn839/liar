@@ -115,7 +115,7 @@ function resetRoundState(p) {
   p.drinkStart = 0; p.drinkCdUntil = 0; p.relCdUntil = 0; p.releasing = false; p.relAnimUntil = 0;
   p.burstUntil = 0; p.bullets = RULES.bulletsMax; p.regenAcc = 0; p.shotCdUntil = 0;
   p.presneezeAt = 0; p.knockAt = 0; p.drainLeft = 0; p.ragdollUntil = 0; p.ragdoll = null; p.beatAt = 0; p.beatN = 0; p.relStrong = false; p.relStart = 0; p.relAnimStrong = false;
-  p.relLv = 0; p.enduring = false; p.bdir = 0; p.bnext = 0;
+  p.relLv = 0; p.enduring = false; p.bdir = 0; p.bnext = 0; p.shotFly = null;
   p.hiccupAt = 0; p.mutterAt = 0; p.soberAt = 0; p.kickCdUntil = 0; p.kickUntil = 0; p.mul = 1;
 }
 
@@ -466,6 +466,19 @@ function moveRagdollBot(p, now) {
   return true;
 }
 
+// 撃たれて吹っ飛ぶ体（人もボットもサーバーが動かす。撃たれた人はもう自分では動けない）
+function flyShot(p, now) {
+  const r = p.shotFly, c = p.char;
+  const u = Math.min(1, (now - r.t0) / (RULES.ragdollFly * 1000)), d = RULES.ragdollDist * (1 - (1 - u) * (1 - u));
+  const step = d - r.done; r.done = d;
+  if (step > 0) {
+    [c.x, c.z] = sweepCollide(c.x, c.z, c.x + r.ux * step, c.z + r.uz * step, 0.35);
+    if (p.walker) { p.walker.x = c.x; p.walker.z = c.z; }
+  }
+  c.moving = false; c.dash = false;
+  if (u >= 1) p.shotFly = null;
+}
+
 function onRollCall(p, now) {
   if (G.phase !== 'game' || p.role !== 'watcher' || !p.inGame) return;
   if (now < G.rollCdUntil) return;
@@ -527,7 +540,13 @@ function onShoot(p, m, now) {
   } else if (hit && hit.kind === 'player' && hit.p.role === 'hazmat') {
     const q = hit.p;
     setReleasing(q, false, now); q.alive = false; q.enduring = false; q.endureUntil = 0; freeSeat(q);
-    broadcast({ t: 'ev', k: 'caught', name: q.name, id: q.char.id });
+    // 撃たれた保菌者は、キックされたときのように撃たれた向きへ吹っ飛び、あおむけに倒れる（起き上がらない）
+    const hl = Math.hypot(dx, dz) || 1, ux = dx / hl, uz = dz / hl;
+    q.ragdoll = null; q.ragdollUntil = 0; q.burstUntil = 0;
+    q.char.yaw = Math.atan2(-ux, -uz); q.char.y = 0; q.char.seat = -1;
+    q.shotFly = { ux, uz, t0: now, done: 0 };
+    const last = ![...players.values()].some((o) => o.inGame && o.role === 'hazmat' && o.alive);
+    broadcast({ t: 'ev', k: 'caught', name: q.name, id: q.char.id, x: q.char.x, z: q.char.z, ux, uz, last });
     sendPhase(q);
     checkWin();
   } else {
@@ -860,7 +879,7 @@ function noteKick(w, c, now) {
   w.sus.set(c.id, (w.sus.get(c.id) || 0) + 3);
 }
 function botHear(s, x, z) {
-  if (!['fartOn', 'fart', 'burp', 'sneezeS', 'presneeze', 'beat', 'hiccup', 'curse', 'wiggle', 'bulbShake'].includes(s)) return;
+  if (!['fartOn', 'fart', 'burp', 'sneezeS', 'presneeze', 'beat', 'hiccup', 'curse', 'curseSoft', 'wiggle', 'bulbShake'].includes(s)) return;
   const obs = observe(Date.now());
   for (const p of players.values()) {
     if (!p.bot || p.role !== 'watcher' || !p.inGame) continue;
@@ -1149,9 +1168,10 @@ function updateHazmat(p, dt, now, watchers, frenzy) {
   }
   if (p.releasing && now > p.mutterAt) {
     const snd = { curse: 'curse', bigbutt: 'wiggle', bulb: 'bulbShake' }[p.sym];
-    // 口悪の1段階め（片手）は声を出さない。「Fuck you!」は2段階め（両手）から
-    if (snd && !(p.sym === 'curse' && !p.relStrong)) emitSound(snd, c.x, c.z, { small: !p.relStrong });
-    p.mutterAt = now + (p.sym === 'curse' ? rand(1500, 2400) : 900);
+    // 口悪：1段階め（片手）は小さめに「Shut up!」、2段階め（両手）は「Fuck you!」
+    const s2 = p.sym === 'curse' && !p.relStrong ? 'curseSoft' : snd;
+    if (s2) emitSound(s2, c.x, c.z, { small: !p.relStrong });
+    p.mutterAt = now + (p.sym === 'curse' ? (p.relStrong ? rand(1500, 2400) : rand(1900, 2900)) : 900);
   }
 }
 
@@ -1224,6 +1244,7 @@ function tick() {
     if (now >= G.phaseEnd) backToLobby();
   }
 
+  if (G.phase === 'game' || G.phase === 'result') for (const p of players.values()) if (p.shotFly) flyShot(p, now);
   if (G.phase === 'game' || G.phase === 'countdown') separateBodies();
   if (G.phase !== 'prep') sendSnapshots(now);
 }

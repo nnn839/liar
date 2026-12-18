@@ -243,14 +243,14 @@ const MAP = {
   burp: () => 'burp', hiccup: () => 'hiccup',
   beat: (o) => (o.small ? 'beatbox_short' : 'beatbox_phrase'),   // ビートボックス：小さく＝「ブッチッパ！」、大きく＝激しいフレーズ
   sneezeS: () => 'sneeze_small', presneeze: () => 'sneeze_pre', sneezeBig: () => 'sneeze_big',
-  curse: () => 'curse', rage: () => 'curse_rage', wiggle: () => 'butt_wiggle', bulbShake: () => 'bulb_shake', bulbFlash: () => 'bulb_flash',
+  curse: () => 'curse', curseSoft: () => 'curse_soft', rage: () => 'curse_rage', wiggle: () => 'butt_wiggle', bulbShake: () => 'bulb_shake', bulbFlash: () => 'bulb_flash',
   kickSwing: () => 'kick_swing', kickHit: () => 'kick_hit', vend: () => 'vend_buy', gun: () => 'gun_shot', hey: () => 'hey',
   catch: () => 'caught', beep: (o) => (o.n ? 'ui_go' : 'ui_tick'), go: () => 'ui_go', whoosh: () => 'ui_loading', select: () => 'ui_select',
   stepCarpet: () => 'step_carpet', stepTile: () => 'step_tile', reload: () => 'reload',
 };
 // くしゃみの暴発で「ハクション！」となる時刻（暴発から何秒か）。chars.js の動き・core.js の吹き飛ばしと同じ
 const SNEEZE_AT = 1.6;
-const VOICE = { hey: 1, curse: 1, rage: 1, sneezeS: 1, presneeze: 1, sneezeBig: 1, burp: 1, hiccup: 1 };
+const VOICE = { hey: 1, curse: 1, curseSoft: 1, rage: 1, sneezeS: 1, presneeze: 1, sneezeBig: 1, burp: 1, hiccup: 1 };
 
 export function play(name, x, z, opts = {}) {
   if (!ctx) return;
@@ -279,7 +279,7 @@ export function play(name, x, z, opts = {}) {
     if (name === 'vend' && hasSample('can_open')) { playBuf(dst, t + 2.0, pickBuf('can_open')); if (hasSample('drink')) playBuf(dst, t + 2.8, pickBuf('drink')); }
     return;
   }
-  const synth = name === 'stepCarpet' ? (d, tt) => SYNTH.step(d, tt, 0) : name === 'stepTile' ? (d, tt) => SYNTH.step(d, tt, 1) : SYNTH[name];
+  const synth = name === 'curseSoft' ? SYNTH.curse : name === 'stepCarpet' ? (d, tt) => SYNTH.step(d, tt, 0) : name === 'stepTile' ? (d, tt) => SYNTH.step(d, tt, 1) : SYNTH[name];
   if (synth) synth(dst, t, name === 'fart' ? !!opts.big : (opts.n || 0));
 }
 

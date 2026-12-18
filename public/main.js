@@ -133,6 +133,35 @@ const roomStore = { get: () => { try { return sessionStorage.getItem('liar_room'
   if (S.name) connect(); else showNameScreen();
 })();
 
+// ホーム画面に追加（アプリのように全画面で遊べる）。アプリとして開いているときは出さない
+const STANDALONE = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+document.body.classList.toggle('standalone', STANDALONE);
+let installEvt = null;
+function updateA2hs() {
+  const btn = $('a2hsBtn');
+  if (btn) btn.classList.toggle('hidden', OFFLINE || STANDALONE || !(isTouch || installEvt));
+}
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; updateA2hs(); });
+window.addEventListener('appinstalled', () => { installEvt = null; $('a2hsBtn').classList.add('hidden'); $('a2hsHelp').classList.add('hidden'); });
+$('a2hsBtn').addEventListener('click', async () => {
+  if (installEvt) {   // Android の Chrome：そのまま「インストール」の確認を出す
+    const ev = installEvt; installEvt = null;
+    try { ev.prompt(); await ev.userChoice; } catch { /* */ }
+    updateA2hs(); return;
+  }
+  const ua = navigator.userAgent;
+  const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inApp = /\bLine\/|FBAN|FBAV|Instagram|Twitter|TikTok|MicroMessenger|GSA\//i.test(ua);
+  const help = $('a2hsHelp');
+  help.innerHTML = inApp
+    ? 'いまは別のアプリの中のブラウザで開いています。メニュー（右上や右下の「…」）から<b>「Safariで開く」</b>（Androidは<b>「ブラウザで開く」</b>）を選んでから、もう一度このボタンを押してください。'
+    : ios
+      ? '① 画面の下（または上）の<b>共有ボタン</b>（四角から上向きの矢印が出ているマーク）を押す<br>② <b>「ホーム画面に追加」</b>を押す（見つからないときは下にスクロール）<br>③ 右上の<b>「追加」</b>を押す<br>ホーム画面にできた <b>LIAR</b> のアイコンから開くと、全画面で遊べます。'
+      : 'ブラウザの右上のメニュー（︙）から<b>「ホーム画面に追加」</b>か<b>「アプリをインストール」</b>を選んでください。<br>ホーム画面にできた <b>LIAR</b> のアイコンから開くと、全画面で遊べます。';
+  help.classList.toggle('hidden');
+});
+updateA2hs();
+
 // ------------------------------------------------------------
 // 描画の準備
 // ------------------------------------------------------------

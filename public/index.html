@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1d22">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>LIAR 試作版</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --y: #f2bd12; --r: #d9271b; --bg: rgba(20,22,27,0.86); --line: rgba(255,255,255,0.14); --txt: #f3f3f1; --dim: #a9adb5; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: var(--txt);
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; touch-action: none;
+    -webkit-user-select: none; user-select: none; }
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hidden { display: none !important; }
+  button { font: inherit; color: inherit; border: 1px solid var(--line); background: #2a2d35; border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+  button:active { transform: scale(0.97); }
+  button.primary { background: var(--y); color: #1a1500; border: none; font-weight: 700; }
+  button.danger { background: var(--r); border: none; font-weight: 700; }
+  button.on { background: var(--r); border-color: transparent; }
+  input, select { font: inherit; color: var(--txt); background: #22252c; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  /* スマホ：16pxより小さい入力欄はiPhoneが自動でズームするので、16pxにする */
+  @media (pointer: coarse) { input, select { font-size: 16px; } }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(12,13,16,0.82); z-index: 50; padding: 16px; }
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 20px; width: min(520px, 100%); max-height: 100%; overflow: auto; }
+  h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: 0.02em; }
+  h1 .y { color: var(--y); } h1 .r { color: var(--r); }
+  h1.logo { letter-spacing: 0.12em; font-size: 2.1em; }
+  h2 { margin: 0 0 10px; font-size: 18px; }
+  .sub { color: var(--dim); font-size: 13px; margin-bottom: 16px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; }
+
+  /* ロビー */
+  #lobby { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: calc(10px + env(safe-area-inset-left, 0px)); z-index: 20; width: min(340px, calc(100% - 20px)); max-height: calc(100% - 200px);
+    background: linear-gradient(180deg, rgba(14,15,19,0.9), rgba(14,15,19,0.74)); border: 1px solid rgba(255,255,255,0.08); border-left: 4px solid var(--y);
+    border-radius: 4px 14px 14px 4px; padding: 10px 12px; overflow: auto; box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
+  @media (max-height: 520px) {
+    #lobby { width: 250px; padding: 8px 10px; max-height: calc(100% - 120px); }
+    #lobby .btnrow { display: none; }
+    #lobby .plist { margin: 6px 0 0; } #lobby .plist li { padding: 4px 2px; font-size: 13px; }
+    #lobby .head b { font-size: 14px; } #lobby .head button { padding: 2px 8px !important; }
+    #lobbyHint { font-size: 12px; }
+  }
+  #lobby.min .body { display: none; }
+  #lobby .head { display: flex; align-items: center; gap: 8px; }
+  #lobby .head b { flex: 1; font-size: 16px; }
+  .plist { list-style: none; margin: 10px 0; padding: 0; }
+  .plist li { display: flex; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .plist li .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: #3a3e48; color: var(--dim); white-space: nowrap; }
+  .tag.ok { background: #2f7d3a; color: #fff; } .tag.w { background: var(--r); color: #fff; } .tag.off { background: #555; }
+  .settings { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; font-size: 14px; margin: 8px 0; }
+  .settings select, .settings input { width: 100%; }
+  #qrBox { position: fixed; top: 10px; right: 10px; z-index: 20; width: 230px; text-align: center; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  #qrBox.min img, #qrBox.min .sub, #qrBox.min select, #qrBox.min .url { display: none; }
+  #qrBox.min #roomCode { font-size: 26px; margin: 2px 0 0; }
+  body.touch #qrBox.min { width: auto; padding: 8px 10px; top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; right: calc(64px + env(safe-area-inset-right, 0px)); }
+  @media (max-width: 700px) { #qrBox { top: auto; bottom: 10px; right: 10px; width: 200px; } #qrBox img { width: 150px !important; height: 150px !important; } }
+  #setSummary { font-size: 13px; color: var(--dim); margin-top: 10px; }
+  #qrBox img { width: 190px; height: 190px; background: #fff; border-radius: 8px; }
+  #roomCode { font-size: 40px; font-weight: 900; letter-spacing: 0.18em; color: var(--y); font-variant-numeric: tabular-nums; line-height: 1.1; margin: 4px 0 2px; }
+  .roomOr { display: flex; align-items: center; gap: 8px; margin: 12px 0 10px; color: var(--dim); font-size: 12px; }
+  .roomOr::before, .roomOr::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  #qrBox .url { font-family: ui-monospace, Consolas, monospace; font-size: 14px; margin: 6px 0; word-break: break-all; }
+  .btnrow { display: flex; gap: 8px; margin-top: 8px; }
+  .btnrow button { flex: 1; }
+
+  /* 準備 */
+  .reels { display: flex; gap: 10px; margin: 10px 0; }
+  .reel { flex: 1; border: 2px solid var(--line); border-radius: 12px; padding: 12px 8px; text-align: center; cursor: pointer; background: #1d2026; }
+  .reel .nm { font-size: 20px; font-weight: 800; min-height: 28px; }
+  .reel .ds { font-size: 12px; color: var(--dim); margin-top: 6px; min-height: 32px; }
+  .reel.sel { border-color: var(--y); background: #33290a; }
+  .reel.spin .nm { color: var(--dim); }
+  #miniMap { width: 100%; aspect-ratio: 36 / 24; display: block; border-radius: 10px; background: #2b2e35; touch-action: manipulation; }
+  .timer { font-size: 14px; color: var(--dim); }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #topbar { position: absolute; top: 0; left: 50%; transform: translateX(-50%); text-align: center; }
+  #clockBox { padding: 3px 22px 6px; background: linear-gradient(180deg, rgba(12,13,16,0.92), rgba(12,13,16,0.66)); border: 1px solid rgba(255,255,255,0.08); border-top: none;
+    border-radius: 0 0 14px 14px; box-shadow: 0 6px 18px rgba(0,0,0,0.35); min-width: 116px; }
+  #clockBox.empty { display: none; }
+  #clockBox .hl { font-size: 9px; letter-spacing: 0.3em; color: var(--dim); font-weight: 800; }
+  #clock { font-size: 26px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+  #clockBox.fr { border-color: rgba(255,60,40,0.6); box-shadow: 0 0 18px rgba(255,40,20,0.45); }
+  #clockBox.fr #clock { color: #ff5b48; }
+  #frenzy { margin-top: 6px; display: inline-block; padding: 3px 12px; font-weight: 900; font-size: 13px; letter-spacing: 0.06em; color: #fff; border-radius: 4px;
+    background: repeating-linear-gradient(-45deg, #c21f12 0 10px, #9e170c 10px 20px); box-shadow: 0 2px 10px rgba(0,0,0,0.5); animation: blink 0.8s ease-in-out infinite alternate; }
+  @keyframes blink { from { opacity: 1; } to { opacity: 0.65; } }
+  #status { position: absolute; top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(8px + env(safe-area-inset-left, 0px));
+    background: linear-gradient(180deg, rgba(14,15,19,0.9), rgba(14,15,19,0.7)); border: 1px solid rgba(255,255,255,0.08); border-left: 4px solid var(--y);
+    border-radius: 4px 14px 14px 4px; padding: 7px 12px 9px; min-width: 228px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
+  #status.w { border-left-color: var(--r); }
+  #status .hl { font-size: 9px; letter-spacing: 0.24em; color: var(--dim); font-weight: 800; }
+  #status .sym { font-weight: 900; font-size: 17px; letter-spacing: 0.02em; }
+  #status .grow2 { display: flex; align-items: flex-end; gap: 10px; }
+  #status .gpct { font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; min-width: 54px; text-align: right; }
+  #status .gpct small { font-size: 12px; font-weight: 700; color: var(--dim); }
+  .gauge { position: relative; height: 12px; background: #23262c; border-radius: 3px; overflow: hidden; margin: 6px 0 5px; box-shadow: inset 0 1px 3px rgba(0,0,0,0.7); flex: 1; }
+  .gauge > div { height: 100%; background: linear-gradient(90deg, #f2bd12, #ff8a1a 60%, #ff3a1a); width: 0%; transition: width 0.12s linear; box-shadow: 0 0 10px rgba(255,140,30,0.5); }
+  .gauge::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), rgba(10,11,14,0.75) calc(10% - 2px) 10%); }
+  .gauge.hot > div { background: repeating-linear-gradient(-45deg, #ff3a1a 0 8px, #ffb01a 8px 16px); animation: hot 0.5s linear infinite; }
+  @keyframes hot { from { background-position: 0 0; } to { background-position: 22px 0; } }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .chip { font-size: 11px; padding: 2px 7px; border-radius: 3px; background: rgba(255,255,255,0.08); color: var(--dim); font-weight: 700; }
+  .chip.on { background: rgba(60,170,80,0.25); color: #8fe39d; box-shadow: inset 0 0 0 1px rgba(110,220,130,0.35); }
+  .chip.warn { background: rgba(220,50,30,0.3); color: #ff9b8c; box-shadow: inset 0 0 0 1px rgba(255,90,70,0.45); }
+  .ammo { display: flex; gap: 5px; margin: 6px 0 5px; }
+  .ammo i { width: 9px; height: 22px; border-radius: 5px 5px 2px 2px; background: linear-gradient(180deg, #ffd56a, #c8901a 60%, #8a5c10); box-shadow: 0 0 6px rgba(255,190,60,0.4); }
+  .ammo i.e { background: rgba(255,255,255,0.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2); }
+  #cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+  #cross::before, #cross::after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
+  #cross::before { left: 10px; top: 0; width: 2px; height: 22px; } #cross::after { top: 10px; left: 0; height: 2px; width: 22px; }
+  #toast { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  #toast div { background: rgba(14,15,19,0.86); border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid var(--y); padding: 6px 14px; border-radius: 3px 10px 10px 3px; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,0.35); }
+  #bigText { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 64px; font-weight: 900; text-shadow: 0 4px 16px rgba(0,0,0,0.8); }
+  #heyText { position: absolute; left: 0; right: 0; top: 22%; text-align: center; font-size: 44px; font-weight: 900; color: #fff; text-shadow: 0 3px 10px #000; opacity: 0; transition: opacity 0.3s; }
+  #specBar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; pointer-events: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px; }
+  #help { position: absolute; bottom: 8px; right: 10px; font-size: 12px; color: #e8e8e8; text-shadow: 0 1px 3px #000; text-align: right; }
+  #vig2 { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 65%, rgba(0,0,0,0.16) 100%); }
+  #vignette { position: absolute; inset: 0; box-shadow: inset 0 0 120px rgba(255,30,20,0.55); opacity: 0; transition: opacity 0.5s; }
+  /* 暴発ゲージが100%に近いほど、画面の縁がうっすら赤くなる（暴発したら消える） */
+  #dangerEdge { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.35s;
+    background: radial-gradient(ellipse at center, rgba(210,0,0,0) 56%, rgba(210,12,0,0.2) 80%, rgba(200,0,0,0.46) 100%); }
+  #dangerEdge::after { content: ''; position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(230,0,0,0) 62%, rgba(230,0,0,0.26) 100%); }
+  #dangerEdge.beat::after { animation: edgeBeat 0.85s ease-in-out infinite; }
+  @keyframes edgeBeat { 0%, 100% { opacity: 0; } 45% { opacity: 1; } }
+
+  /* スマホ操作 */
+  #touch { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+  #touch.hidden { display: none; }
+  #joy { position: absolute; left: 22px; bottom: 22px; width: 140px; height: 140px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,0.04) 40%, rgba(255,255,255,0.12) 70%); border: 2px solid rgba(255,255,255,0.22);
+    box-shadow: inset 0 0 20px rgba(0,0,0,0.3); pointer-events: auto; touch-action: none; }
+  #joyKnob { position: absolute; left: 45px; top: 45px; width: 50px; height: 50px; border-radius: 50%;
+    background: radial-gradient(circle at 50% 30%, rgba(255,255,255,0.85), rgba(200,204,212,0.6)); box-shadow: 0 3px 10px rgba(0,0,0,0.4); }
+  .tb { position: absolute; width: 62px; height: 62px; border-radius: 50%;
+    background: radial-gradient(circle at 50% 30%, rgba(70,74,86,0.85), rgba(20,22,27,0.82) 70%); border: 2px solid rgba(255,255,255,0.28);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.18);
+    color: #fff; font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.1;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6); pointer-events: auto; touch-action: none; padding: 0; }
+  .tb.big { width: 76px; height: 76px; font-size: 15px; }
+  .tb.act { background: radial-gradient(circle at 50% 30%, #ffd84a, #d99c06 75%); color: #1a1500; text-shadow: none; border-color: rgba(255,240,190,0.7); }
+  .tb.red { background: radial-gradient(circle at 50% 30%, #ff5a48, #b3170c 75%); border-color: rgba(255,200,190,0.6); }
+  .tb.org { background: radial-gradient(circle at 50% 30%, #ffa040, #c8600a 75%); border-color: rgba(255,220,180,0.6); }
+  .tb.org.on { box-shadow: 0 0 0 3px rgba(255,255,255,0.9), 0 0 18px rgba(255,180,90,0.6); }
+  .tb.cd { opacity: 0.45; }
+  #readyBar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 18; display: flex; gap: 8px; }
+  #readyBar button { padding: 12px 16px; font-size: 15px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
+  #readyBar button.done { background: #2f7d3a; border-color: transparent; font-weight: 700; }
+  @media (max-height: 520px) { #readyBar button { padding: 10px 12px; font-size: 14px; } }
+  @media (orientation: portrait) and (max-width: 600px) { #readyBar { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); } }
+  #tbAct { opacity: 0.4; }
+  #tbAct.avail { opacity: 1; background: rgba(40,140,220,0.92); border-color: #bfe3ff; }
+  .tb.on { background: rgba(242,189,18,0.9); color: #1a1500; border-color: #fff3c4; }
+
+  #dbgBox { position: fixed; top: 8px; right: calc(8px + env(safe-area-inset-right, 0px)); z-index: 25; text-align: right; }
+  #dbgBox > button { padding: 6px 12px; font-size: 13px; background: rgba(30,32,38,0.85); }
+  #dbgPanel { margin-top: 6px; width: 210px; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  #dbgPanel .btnrow button { padding: 8px 6px; font-size: 13px; }
+  .dbgChk { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--sub); }
+
+  /* 縦持ちのときは回転をお願いする */
+  #rotate { position: fixed; inset: 0; z-index: 200; background: #15171b; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 18px; padding: 24px; }
+  #rotate .ph { width: 54px; height: 92px; border: 4px solid #f2bd12; border-radius: 10px; animation: rot 2.2s ease-in-out infinite; }
+  @keyframes rot { 0%, 25% { transform: rotate(0deg); } 55%, 100% { transform: rotate(-90deg); } }
+  @media (orientation: portrait) and (pointer: coarse) { body.touch:not(.portraitOk) #rotate { display: flex; } }
+
+  /* 横画面のスマホ（高さが低い） */
+  @media (max-height: 520px) {
+    #lobby { width: 250px; max-height: calc(100% - 120px); padding: 8px 10px; top: 8px; left: calc(8px + env(safe-area-inset-left, 0px)); }
+    #lobby .head b { font-size: 14px; }
+    .plist li { padding: 4px 2px; font-size: 13px; }
+    .btnrow { margin-top: 6px; } .btnrow button { padding: 8px 10px; }
+    #lobbyHint { font-size: 12px; }
+    .card { padding: 14px 16px; }
+    h1 { font-size: 22px; } h2 { font-size: 16px; margin-bottom: 6px; }
+    .reels { margin: 6px 0; } .reel { padding: 8px 6px; } .reel .nm { font-size: 17px; } .reel .ds { min-height: 0; }
+    #clock { font-size: 22px; }
+    #status { min-width: 200px; padding: 5px 10px 7px; font-size: 12px; left: calc(8px + env(safe-area-inset-left, 0px)); }
+    #status .sym { font-size: 15px; } #status .gpct { font-size: 18px; }
+    #bigText { font-size: 46px; }
+    #joy { width: 120px; height: 120px; left: calc(18px + env(safe-area-inset-left, 0px)); bottom: 16px; }
+    #joyKnob { left: 37px; top: 37px; }
+    .tb { width: 56px; height: 56px; font-size: 12px; } .tb.big { width: 68px; height: 68px; font-size: 14px; }
+    #specBar { bottom: 8px; }
+  }
+  @media (orientation: landscape) and (max-height: 520px) {
+    .card.prep { width: min(880px, 100%); }
+    .prepgrid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; align-items: start; }
+    #miniMap { max-height: 52vh; }
+  }
+
+  /* ---- 画面左上：モードと残りの保菌者 ---- */
+  #tlInfo { position: absolute; top: calc(10px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); font-size: 12px; }
+  #tlInfo .modeTag { display: inline-block; background: rgba(12,13,15,0.85); color: #e8e6e0; font-weight: 800; padding: 3px 10px; letter-spacing: 0.08em; font-size: 11px; }
+  #tlInfo .remain { margin-top: 6px; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+  #tlInfo .remain .lbl { color: #ff5a46; font-weight: 800; font-size: 11px; letter-spacing: 0.06em; }
+  #tlInfo .remain b { font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  #tlInfo .remain span { color: #c9c6bd; font-weight: 700; }
+  #tlInfo .meTag { margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+  #tlInfo .meTag .who { color: #e0a21a; font-weight: 800; font-size: 11px; }
+  #tlInfo #meName { background: rgba(238,234,224,0.95); color: #111; font-weight: 900; padding: 2px 10px; border-left: 4px solid #e0a21a; font-size: 14px; }
+  #tlInfo #meRole { font-size: 11px; color: #c9c6bd; font-weight: 700; }
+  /* 時間 */
+  #clockBox { background: none !important; border: none !important; box-shadow: none !important; padding-top: 8px !important; }
+  #clockBox .hl { color: #ff5a46 !important; letter-spacing: 0.15em !important; font-size: 10px !important; }
+  #clock { text-shadow: 0 2px 8px rgba(0,0,0,0.8); font-size: 30px !important; letter-spacing: 0.08em; }
+  /* 症状パネル（左下） */
+  #status { top: auto !important; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); left: calc(14px + env(safe-area-inset-left, 0px)) !important;
+    background: rgba(13,15,16,0.9) !important; border: 1px solid rgba(255,255,255,0.07) !important; border-top: 3px solid #b8361f !important;
+    border-left: 1px solid rgba(255,255,255,0.07) !important; border-radius: 3px !important; min-width: 290px !important; padding: 8px 12px 9px !important; }
+  #status.w { border-top-color: #d33b2c !important; }
+  #status .symRow { display: flex; align-items: baseline; }
+  #status .symRow .sym { flex: 1; font-size: 15px; font-weight: 900; }
+  #status .symRow .pct { font-size: 26px; font-weight: 900; color: #e8962e; font-variant-numeric: tabular-nums; line-height: 1; }
+  #status .symRow .pct.danger { color: #ff5340; }
+  #status .segs { display: flex; gap: 2px; margin: 7px 0 6px; padding: 3px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.06); }
+  #status .segs i { flex: 1; height: 11px; background: rgba(255,255,255,0.06); }
+  #status .segs i.on { background: #c98535; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25); }
+  #status .segs.danger i.on { background: #d4402c; }
+  #status .segs.hot i.on { animation: segpulse 0.5s ease-in-out infinite alternate; }
+  @keyframes segpulse { from { filter: brightness(1); } to { filter: brightness(1.45); } }
+  #status .stRow { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; }
+  #status .stRow .st { color: #e8962e; letter-spacing: 0.08em; }
+  #status .stRow .st.danger { color: #ff5340; } #status .stRow .st.ok { color: #9fd3a8; }
+  #status .stRow .grow { flex: 1; }
+  .kk { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid rgba(255,255,255,0.55); border-radius: 2px; font-size: 10px; font-weight: 900; color: #fff; background: rgba(0,0,0,0.35); }
+  .arr { color: #e8962e; font-size: 11px; margin: 0 4px 0 2px; }
+  /* 下の中央：今できること */
+  #prompts { position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; gap: 8px; }
+  #prompts .pr { display: flex; align-items: center; gap: 8px; background: rgba(13,15,16,0.88); border: 1px solid rgba(255,255,255,0.08); padding: 5px 12px 5px 6px; font-size: 12px; font-weight: 800; }
+  #prompts .pr.on .kk { background: #c4331f; border-color: #ff8a78; }
+  #prompts .pr.off { opacity: 0.45; }
+  /* 右下：キーの説明 */
+  #keyhints { position: absolute; right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; align-items: flex-end; }
+  #keyhints .kh2 { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: rgba(255,255,255,0.85); font-weight: 800; text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
+  #keyhints .kh2 .kk { min-width: 36px; height: 30px; font-size: 13px; background: rgba(0,0,0,0.55); }
+  #keyhints .kh2.off { opacity: 0.35; }
+  #keyhints .side { position: absolute; right: 0; bottom: 64px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  #menuBtn, #recBtn { position: absolute; top: calc(8px + env(safe-area-inset-top, 0px)); pointer-events: auto; background: rgba(13,15,16,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-weight: 800; padding: 6px 12px; border-radius: 4px; }
+  #menuBtn { right: calc(10px + env(safe-area-inset-right, 0px)); font-size: 16px; }
+  #recBtn { right: calc(62px + env(safe-area-inset-right, 0px)); font-size: 12px; }
+  body.touch #prompts, body.touch #keyhints { display: none; }
+  @media (max-width: 1100px) { #keyhints { display: none; } #prompts { left: auto; right: calc(14px + env(safe-area-inset-right, 0px)); transform: none; } }
+  /* ---- ロード画面 ---- */
+  #loadScreen { position: fixed; inset: 0; z-index: 60; background: #070708; overflow: hidden; }
+  #loadScreen .lsImg { position: absolute; inset: 0; background-size: cover; background-position: center; filter: sepia(0.6) hue-rotate(-35deg) saturate(1.6) brightness(0.55); transform: scale(1.06); animation: lsZoom 4s ease-out forwards; }
+  #loadScreen::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(6,6,7,0.95) 0%, rgba(6,6,7,0.6) 40%, rgba(6,6,7,0.1) 75%), radial-gradient(ellipse at 70% 50%, rgba(120,10,8,0.25), rgba(0,0,0,0.6)); }
+  @keyframes lsZoom { from { transform: scale(1.12); } to { transform: scale(1.02); } }
+  #loadScreen .lsText { position: absolute; left: 7%; top: 50%; transform: translateY(-50%); z-index: 2; border-left: 3px solid #d33b2c; padding: 4px 0 4px 18px; }
+  #loadScreen .lsMode { font-size: clamp(34px, 6vw, 64px); font-weight: 900; letter-spacing: 0.04em; animation: lsIn 0.6s ease-out both; }
+  #loadScreen .lsRole { font-size: clamp(16px, 2.2vw, 22px); font-weight: 900; margin-top: 4px; animation: lsIn 0.6s 0.4s ease-out both; }
+  #loadScreen .lsGoal { font-size: clamp(12px, 1.5vw, 14px); color: #c9c6bd; margin-top: 6px; animation: lsIn 0.6s 0.9s ease-out both; }
+  @keyframes lsIn { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+  /* ---- 準備画面（症状とエリアの選択） ---- */
+  #prepScreen { position: fixed; inset: 0; z-index: 50; background: radial-gradient(ellipse at 50% 30%, #161a1d, #0a0c0d 70%); padding: calc(12px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-right, 0px)) 12px calc(18px + env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; }
+  #prepScreen .pTop { display: flex; justify-content: space-between; font-size: 11px; font-weight: 900; letter-spacing: 0.18em; color: rgba(255,255,255,0.75); border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 8px; }
+  #prepScreen .pGrid { flex: 1; display: grid; grid-template-columns: 1fr 1.7fr 1.35fr; gap: 18px; padding-top: 14px; min-height: 0; }
+  #prepScreen .pInfo { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 12px 14px; align-self: start; }
+  #prepScreen .pHead, #prepScreen .pSub { font-size: 10px; color: rgba(255,255,255,0.55); font-weight: 800; letter-spacing: 0.08em; }
+  #prepScreen h2 { font-size: 22px; margin: 2px 0 12px; }
+  #prepScreen .pRow { display: flex; flex-direction: column; padding: 7px 0; border-top: 1px solid rgba(255,255,255,0.07); }
+  #prepScreen .pRow span { font-size: 10px; color: rgba(255,255,255,0.5); font-weight: 700; }
+  #prepScreen .pRow b { font-size: 17px; }
+  #prepScreen .pMap { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  #prepScreen .pTimerWrap { text-align: center; }
+  #prepScreen .pTimer { font-size: 40px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  #prepScreen .pTimer.low { color: #ff5340; }
+  #prepScreen .pBar { height: 3px; background: rgba(255,255,255,0.1); margin-top: 4px; }
+  #prepScreen .pBar i { display: block; height: 100%; background: #d33b2c; width: 100%; }
+  #miniMap { width: 100%; flex: 1; min-height: 0; max-height: none !important; }
+  #prepScreen .pModeBanner { background: linear-gradient(90deg, rgba(211,59,44,0.85), rgba(211,59,44,0.15)); padding: 8px 12px; display: flex; flex-direction: column; }
+  #prepScreen .pModeBanner span { font-size: 9px; font-weight: 800; letter-spacing: 0.12em; opacity: 0.8; }
+  #prepScreen .pModeBanner b { font-size: 22px; }
+  #prepScreen .cards { display: flex; gap: 10px; margin: 10px 0 8px; }
+  #prepScreen .card2 { flex: 1; position: relative; background: #0d0f10; border: 2px solid rgba(255,255,255,0.1); cursor: pointer; display: flex; flex-direction: column; transition: transform 0.15s, border-color 0.15s; }
+  #prepScreen .card2 .num { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); background: #0d0f10; border: 1px solid rgba(255,255,255,0.4); font-size: 10px; font-weight: 900; padding: 0 5px; }
+  #prepScreen .card2 .img { aspect-ratio: 3 / 4; background: #15181a center/cover no-repeat; }
+  #prepScreen .card2 .nm { text-align: center; font-weight: 900; padding: 7px 4px; font-size: 15px; }
+  #prepScreen .card2.sel { border-color: #6fd6d0; box-shadow: 0 0 0 1px #6fd6d0, 0 0 18px rgba(111,214,208,0.35); transform: translateY(-3px); }
+  #prepScreen .card2.sel .nm { background: rgba(111,214,208,0.15); }
+  #prepScreen .card2.spin .img { filter: blur(2px) brightness(0.7); }
+  #prepScreen.watch .pSym .cards, #prepScreen.watch #symNote { display: none; }
+  #prepScreen .pWatch { margin-top: 10px; padding: 12px 14px; background: rgba(255,107,94,0.08); border: 1px solid rgba(255,107,94,0.35); border-radius: 6px; }
+  #prepScreen .pWatch b { display: block; color: #ff8a7c; font-size: 15px; margin-bottom: 8px; }
+  #prepScreen .pWatch p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; color: rgba(255,255,255,0.85); padding-left: 14px; position: relative; }
+  #prepScreen .pWatch p::before { content: '◆'; position: absolute; left: 0; color: #ff8a7c; font-size: 9px; top: 3px; }
+  @media (max-height: 520px) { #prepScreen .pWatch { padding: 8px 10px; margin-top: 6px; } #prepScreen .pWatch b { font-size: 13px; margin-bottom: 4px; } #prepScreen .pWatch p { font-size: 11px; margin-bottom: 3px; } }
+  @media (max-height: 520px) {
+    #prepScreen .pGrid { gap: 10px; padding-top: 8px; grid-template-columns: 0.85fr 1.6fr 1.35fr; }
+    #prepScreen h2 { font-size: 17px; margin-bottom: 6px; } #prepScreen .pRow { padding: 4px 0; } #prepScreen .pRow b { font-size: 14px; }
+    #prepScreen .pTimer { font-size: 28px; } #prepScreen .pModeBanner b { font-size: 16px; }
+    #prepScreen .card2 .img { aspect-ratio: 4 / 4; } #prepScreen .card2 .nm { padding: 4px; font-size: 13px; }
+    #prepScreen .cards { margin: 8px 0 4px; } #symNote { display: none; }
+  }
+  /* ---- 症状記録 ---- */
+  #recScreen { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 12px; }
+  #recScreen .recCard { width: min(1000px, 100%); max-height: 100%; background: #101315; border: 10px solid #1c2023; border-radius: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); display: flex; flex-direction: column; overflow: hidden; }
+  #recScreen .recHead, #recScreen .recFoot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: 12px; font-weight: 800; color: rgba(255,255,255,0.8); }
+  #recScreen .recHead { border-bottom: 1px solid rgba(255,255,255,0.06); } #recScreen .recFoot { border-top: 1px solid rgba(255,255,255,0.06); }
+  #recScreen .dot { width: 9px; height: 9px; border-radius: 50%; background: #e23d2c; box-shadow: 0 0 6px #e23d2c; }
+  #recScreen .grow { flex: 1; }
+  #recScreen .recBody { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 14px; padding: 12px 14px; min-height: 0; flex: 1; }
+  #recList { list-style: none; margin: 0; padding: 0 4px 0 0; overflow: auto; max-height: 56vh; border-right: 1px solid rgba(255,255,255,0.06); }
+  #recList li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; font-weight: 800; font-size: 14px; cursor: pointer; border-left: 3px solid transparent; color: rgba(255,255,255,0.85); }
+  #recList li .n { width: 18px; font-size: 10px; color: rgba(255,255,255,0.4); text-align: right; }
+  #recList li img { width: 30px; height: 40px; object-fit: cover; border-radius: 3px; background: #0b1611; }
+  #recList li.sel { background: rgba(255,255,255,0.07); border-left-color: #e23d2c; color: #fff; }
+  #recScreen .recImg { background: #0b1611; border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #recScreen .recImg img { width: 100%; height: 100%; object-fit: cover; }
+  #recScreen h2 { font-size: 28px; margin: 2px 0 10px; }
+  #recScreen .recCtl { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; color: #1a1500; background: #e8c24a; padding: 2px 8px; margin-bottom: 6px; }
+  #recScreen .recTag { white-space: pre-line; color: rgba(255,255,255,0.78); font-size: 14px; line-height: 1.6; margin-bottom: 12px; }
+  #recRows .rr { display: flex; gap: 10px; align-items: flex-start; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 4px; padding: 8px 10px; margin-bottom: 7px; font-size: 13px; line-height: 1.5; }
+  #recRows .rr .ic { width: 16px; text-align: center; font-weight: 900; color: #e0a21a; }
+  #recRows .rr.eye .ic, #recRows .rr.snd .ic { color: #ff6b57; } #recRows .rr.burst .ic { color: #ff4a36; }
+  #recScreen .kh i, #recClose i { display: inline-flex; justify-content: center; min-width: 18px; border: 1px solid rgba(255,255,255,0.5); border-radius: 2px; font-style: normal; font-size: 11px; margin-right: 3px; padding: 0 3px; }
+  #recClose { background: none; border: none; color: rgba(255,255,255,0.85); font-weight: 800; }
+  /* 閉じるボタン：右上に、白くはっきり */
+  .closeBtn { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding: 7px 14px 7px 10px; min-height: 36px; border-radius: 999px;
+    background: #f2f2f2; color: #111; border: none; font-weight: 900; font-size: 14px; letter-spacing: 0.04em; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+  .closeBtn b { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #111; color: #fff; font-size: 12px; }
+  .closeBtn:active { transform: scale(0.95); }
+  #recScreen .recText { overflow: auto; min-height: 0; }
+  #recScreen .recBody { overflow: hidden; }
+  body.touch #recScreen .recFoot { display: none; }
+  /* ---- 遊び方 ---- */
+  #howScreen { position: fixed; inset: 0; z-index: 71; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; padding: 12px; }
+  #howScreen .howCard { width: min(920px, 100%); max-height: 100%; background: #101315; border: 10px solid #1c2023; border-radius: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); display: flex; flex-direction: column; overflow: hidden; }
+  #howScreen .recHead { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; font-size: 12px; font-weight: 800; color: rgba(255,255,255,0.8); border-bottom: 1px solid rgba(255,255,255,0.06); }
+  #howScreen .dot { width: 9px; height: 9px; border-radius: 50%; } #howScreen .dot.gold { background: #f2bd12; box-shadow: 0 0 6px #f2bd12; }
+  #howScreen .grow { flex: 1; }
+  #howScreen .howBody { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; padding: 14px 16px; min-height: 0; flex: 1; overflow: hidden; }
+  #howScreen .howImg svg { width: 100%; height: auto; max-height: 52vh; display: block; }
+  #howScreen .howText { overflow: auto; min-height: 0; font-family: 'Hiragino Maru Gothic ProN','Kosugi Maru','Zen Maru Gothic','BIZ UDPGothic',sans-serif; }
+  #howScreen .howImg svg { filter: drop-shadow(0 6px 12px rgba(0,0,0,0.5)); transform: rotate(-0.8deg); }
+  #howScreen h2 { font-size: 24px; margin: 4px 0 10px; }
+  #howLines p { margin: 0 0 8px; padding: 8px 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; font-size: 14px; line-height: 1.6; color: rgba(255,255,255,0.88); }
+  #howLines b { color: #ffd257; }
+  #howScreen .howFoot { display: flex; align-items: center; gap: 10px; padding: 8px 16px 10px; border-top: 1px solid rgba(255,255,255,0.06); }
+  #howScreen .howFoot button { min-width: 96px; min-height: 38px; font-weight: 900; }
+  #howDots { flex: 1; display: flex; justify-content: center; gap: 8px; }
+  #howDots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.25); }
+  #howDots i.on { background: #f2bd12; }
+  @media (max-height: 520px) {
+    #howScreen { padding: 6px; } #howScreen .howCard { border-width: 6px; border-radius: 16px; }
+    #howScreen .howBody { gap: 10px; padding: 8px 10px; } #howScreen .howImg svg { max-height: 58vh; }
+    #howScreen h2 { font-size: 18px; margin: 0 0 6px; } #howLines p { font-size: 12px; padding: 5px 8px; margin-bottom: 5px; line-height: 1.5; }
+    #howScreen .howFoot { padding: 5px 10px 6px; } #howScreen .howFoot button { min-height: 32px; min-width: 84px; }
+  }
+  @media (max-height: 360px) {
+    #howScreen .recHead { padding: 3px 8px 3px 12px; } #howScreen .howBody { grid-template-columns: 1fr 1fr; padding: 6px 8px; }
+    #howScreen h2 { font-size: 15px; } #howLines p { font-size: 11px; padding: 4px 7px; margin-bottom: 4px; line-height: 1.45; }
+    #howScreen .howFoot button { min-height: 28px; } .closeBtn { min-height: 28px; padding: 4px 10px 4px 6px; font-size: 12px; } .closeBtn b { width: 18px; height: 18px; }
+  }
+  @media (max-height: 520px) {
+    #recScreen .recBody { grid-template-columns: 0.9fr 0.8fr 1.4fr; gap: 10px; padding: 8px 10px; }
+    #recList { max-height: 62vh; } #recList li { padding: 3px 6px; font-size: 12px; } #recList li img { width: 22px; height: 28px; }
+    #recScreen h2 { font-size: 20px; margin-bottom: 4px; } #recScreen .recTag { font-size: 12px; margin-bottom: 6px; }
+    #recRows .rr { font-size: 11px; padding: 5px 8px; margin-bottom: 4px; } #recScreen .kh { display: none; }
+  }
+  /* ---- メニュー ---- */
+  #menuScreen { position: fixed; inset: 0; z-index: 65; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; }
+  #menuScreen .menuCard { width: min(360px, 92%); max-height: calc(100% - 16px); overflow: auto; background: rgba(16,18,20,0.96); border: 1px solid rgba(255,255,255,0.1); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  @media (max-height: 520px) { #menuScreen .menuCard { padding: 10px; gap: 6px; } #menuScreen button { padding: 8px 12px; } #mHelpText { font-size: 11px; line-height: 1.55; } }
+  #menuScreen .menuHead { font-weight: 900; font-size: 15px; text-align: center; margin-bottom: 4px; letter-spacing: 0.1em; }
+  #menuScreen button { text-align: left; padding: 10px 14px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); color: #fff; font-weight: 800; }
+  #menuScreen button:hover { background: rgba(255,255,255,0.12); }
+  #mHelpText { font-size: 12px; color: rgba(255,255,255,0.8); line-height: 1.7; white-space: pre-line; }
+  #prepScreen .card2 .q { position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%; padding: 0; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.4); color: #fff; font-weight: 900; font-size: 12px; }
+  /* スマホ：スティックと重ならない位置に */
+  body.touch #status { bottom: auto !important; top: calc(96px + env(safe-area-inset-top, 0px)) !important; min-width: 230px !important; padding: 6px 10px 7px !important; }
+  body.touch #status .symRow .pct { font-size: 20px; }
+  body.touch #tlInfo .meTag { display: none; }
+  body.touch #tlInfo .remain b { font-size: 20px; }
+  body.touch #dbgBox { top: calc(8px + env(safe-area-inset-top, 0px)) !important; right: calc(122px + env(safe-area-inset-right, 0px)) !important; }
+  body.touch #dbgBox > button { padding: 6px 10px; font-size: 12px; }
+  /* タッチボタンの大きさ（画面の高さで3段階） */
+  .tb { flex-direction: column; gap: 1px; transition: transform 0.06s; }
+  .tb b { font-weight: 800; white-space: nowrap; }
+  .tb small { font-size: 9px; font-weight: 700; opacity: 0.78; letter-spacing: 0.04em; white-space: nowrap; }
+  .tb.press { transform: scale(0.92); }
+  .tb.act.on, .tb.red.on { box-shadow: 0 0 0 3px rgba(255,255,255,0.9), 0 0 18px rgba(255,220,120,0.6); }
+  .tb.act.on { background: radial-gradient(circle at 50% 30%, #ffe680, #f0b414 75%); }
+  .tb.red.on { background: radial-gradient(circle at 50% 30%, #ff7a68, #d0281a 75%); }
+  #tbtns.sz0 .tb { width: 50px; height: 50px; font-size: 11px; } #tbtns.sz0 .tb.big { width: 58px; height: 58px; font-size: 12px; }
+  #tbtns.sz1 .tb { width: 56px; height: 56px; font-size: 12px; } #tbtns.sz1 .tb.big { width: 66px; height: 66px; font-size: 14px; }
+  #tbtns.sz2 .tb { width: 62px; height: 62px; font-size: 13px; } #tbtns.sz2 .tb.big { width: 76px; height: 76px; font-size: 15px; }
+  /* とても低い画面（アプリ内の横画面など）：左上をつめて、スティックと重ならないように */
+  body.touch.tsz0 #tlInfo { top: calc(6px + env(safe-area-inset-top, 0px)); }
+  /* スマホは左上をつめる（ボタンと重ならないように） */
+  body.touch #tlInfo .modeTag { display: none; }
+  body.touch #tlInfo .remain { margin-top: 0; display: flex; align-items: baseline; gap: 6px; }
+  body.touch #tlInfo .remain b { font-size: 17px; }
+  body.touch.tsz0 #status { top: calc(36px + env(safe-area-inset-top, 0px)) !important; min-width: 190px !important; padding: 4px 8px 5px !important; }
+  body.touch.tsz0 #status .symRow .sym { font-size: 13px; }
+  body.touch.tsz0 #status .symRow .pct { font-size: 17px; }
+  body.touch.tsz0 #status .segs { margin: 4px 0 3px; padding: 2px; }
+  body.touch.tsz0 #status .segs i { height: 7px; }
+  body.touch.tsz0 #status .stRow { font-size: 11px; }
+  body.touch.tsz0 #joy { width: 100px; height: 100px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); }
+  body.touch.tsz0 #joyKnob { left: 29px; top: 29px; width: 42px; height: 42px; }
+  body.touch.tsz0 #menuBtn, body.touch.tsz0 #recBtn { top: calc(6px + env(safe-area-inset-top, 0px)); }
+  body.touch.tsz0 #clock { font-size: 26px !important; }
+  @media (max-height: 520px) { #lobby { max-height: calc(100% - 160px) !important; } }
+
+  /* ===== スマホのボタン：色を使わず、白い絵で ===== */
+  :root { --tbA: 0.62; }
+  #tbtns, #joy { opacity: var(--tbA); }
+  .tb { background: rgba(14,16,18,0.62) !important; border: 1.5px solid rgba(255,255,255,0.32) !important; color: #f2f2f2 !important; box-shadow: none !important;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0; }
+  .tb svg { width: 56%; height: 56%; display: block; pointer-events: none; }
+  .tb small { font-size: 9px !important; font-weight: 700; opacity: 0.85; margin-top: -1px; pointer-events: none; }
+  .tb.big small { font-size: 10px !important; }
+  .tb.main { border-color: rgba(255,255,255,0.6) !important; }
+  .tb.on, .tb.press { background: rgba(255,255,255,0.88) !important; color: #111 !important; border-color: #fff !important; }
+  .tb.cd { opacity: 0.45; }
+  .tb.avail { border-color: #fff !important; box-shadow: 0 0 0 2px rgba(255,255,255,0.45), 0 0 12px rgba(255,255,255,0.35) !important; }
+  .tb .num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 22px; font-weight: 900; color: #fff; text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; }
+  .tb .num:empty { display: none; }
+  .tb .up { position: absolute; top: -2px; left: 50%; transform: translateX(-50%); font-size: 11px; line-height: 1; opacity: 0.8; pointer-events: none; }
+  #lvMeter { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 3px; pointer-events: none; }
+  #lvMeter .tip { padding: 3px 8px; font-size: 11px; font-weight: 800; color: #fff; text-align: center; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+  #lvMeter .tip.go { color: #111; background: #ffd23a; }
+  .tb.deny { transform: translateX(3px); }
+  .tb .lf { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); font-size: 16px; font-weight: 900; line-height: 1; opacity: 0.85; pointer-events: none; }
+  .tb.go { background: rgba(255,210,58,0.9) !important; color: #111 !important; }
+  /* 敬礼（監視員は点呼）：金色のふちで目立たせる。「Hey!」が聞こえたら光って知らせる */
+  .tb.sal { border: 2.5px solid #ffd23a !important; box-shadow: 0 0 10px rgba(255,210,58,0.35) !important; }
+  .tb.sal small { color: #ffe27a; font-size: 11px !important; }
+  .tb.sal.press, .tb.sal.press small { color: #111 !important; }
+  .tb.sal.call { background: rgba(255,210,58,0.55) !important; animation: salCall 0.42s ease-in-out infinite alternate; }
+  @keyframes salCall { from { transform: scale(1); filter: drop-shadow(0 0 3px #ffd23a); } to { transform: scale(1.1); filter: drop-shadow(0 0 14px #ffd23a); } }
+  .tb.go svg { filter: invert(1); }
+  #lvMeter .lv { min-width: 86px; padding: 4px 8px; background: rgba(14,16,18,0.96); border: 1px solid rgba(255,255,255,0.3); color: #ddd; font-size: 11px; font-weight: 800; text-align: left; white-space: nowrap; }
+  #lvMeter .lv b { display: inline-block; width: 30px; font-size: 9px; letter-spacing: -1px; }
+  #lvMeter .lv.on { background: #fff; color: #111; border-color: #fff; }
+  #safeProbe { position: fixed; visibility: hidden; pointer-events: none; padding-right: env(safe-area-inset-right, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  /* 設定画面 */
+  #optScreen { position: fixed; inset: 0; z-index: 66; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; }
+  #optScreen .menuCard { width: min(340px, 92%); max-height: 92%; overflow: auto; background: rgba(16,18,20,0.97); border: 1px solid rgba(255,255,255,0.1); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  #optScreen .menuHead { font-weight: 900; font-size: 15px; text-align: center; letter-spacing: 0.1em; }
+  #optScreen .menuCard { max-height: calc(100% - 12px); overflow-y: auto; }
+  #optTouch { display: flex; flex-direction: column; gap: 8px; }
+  /* 横向きのスマホ：2列にして、スクロールしなくても全部見えるように */
+  @media (max-height: 460px) {
+    #optScreen .menuCard { width: min(620px, 94%); display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 10px 14px; }
+    #optScreen .menuHead { grid-column: 1 / -1; }
+    #optTouch:not(.hidden) { display: contents; }
+    #optScreen button { padding: 7px; }
+  }
+  .optRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 700; gap: 4px; }
+  .optRow input[type=range] { width: 100%; accent-color: #e8c24a; }
+  .optRow.chk { justify-content: flex-start; gap: 8px; }
+  #optScreen button { padding: 9px; }
+  /* ボタン配置の変更 */
+  #layoutEdit { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,0.35); }
+  #leStage { position: absolute; inset: 0; }
+  .leItem { position: absolute; touch-action: none; cursor: grab; opacity: 0.95; }
+  .leItem.tb { pointer-events: auto; }
+  .leItem.joy { border-radius: 50%; border: 2px dashed rgba(255,255,255,0.6); background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 800; }
+  .leItem.drag { outline: 2px solid #e8c24a; }
+  .leBar { position: absolute; top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; background: rgba(14,16,18,0.92); padding: 6px 8px; border: 1px solid rgba(255,255,255,0.15); white-space: nowrap; }
+  .leBar span { font-size: 12px; font-weight: 700; color: #ccc; margin-right: 4px; }
+  .leBar button { padding: 6px 10px; font-size: 12px; }
+  .leSize { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
+  .leSize b { min-width: 40px; text-align: center; font-size: 12px; color: #e8c24a; }
+  .leSize.dim { opacity: 0.4; pointer-events: none; }
+  .leItem.sel { outline: 3px solid #e8c24a; outline-offset: 2px; }
+  /* 情報（時間・残りの保菌者・ゲージ）の大きさ：設定で変える */
+  #topbar { transform: translateX(-50%) scale(var(--hudS, 1)) !important; transform-origin: top center; }
+  #tlInfo, #status { transform: scale(var(--hudS, 1)); transform-origin: top left; }
+  body:not(.touch) #status { transform-origin: bottom left; }   /* PCはゲージの四角を左下に置く */
+  /* 行動ボタン：その行動ができるときだけ出す */
+  .tb.gone { display: none !important; }
+  /* 段階ボタン：いま選んでいる緩和行動の絵と名前、段階の点 */
+  .tb .lvdots { position: absolute; top: 6%; left: 0; right: 0; display: flex; justify-content: center; gap: 3px; pointer-events: none; }
+  .tb .lvdots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.3); }
+  .tb .lvdots i.on { background: #ffd54a; box-shadow: 0 0 4px rgba(255,213,74,0.8); }
+  .tb.lvswap { animation: lvSwap 0.22s ease-out; }
+  @keyframes lvSwap { from { transform: scale(0.86) rotate(-8deg); } to { transform: none; } }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="vignette"></div><div id="vig2"></div><div id="dangerEdge"></div>
+  <div id="topbar"><div id="clockBox" class="empty"><div class="hl">時間</div><div id="clock"></div></div><div id="frenzy" class="hidden">症状暴走！ゲージ2倍</div></div>
+  <div id="tlInfo" class="hidden">
+    <div class="modeTag">モード・スタンダード</div>
+    <div class="remain"><span class="lbl">残りの保菌者</span><div><b id="hzLeft">01</b><span id="hzAll"> / 01</span></div></div>
+    <div class="meTag"><span class="who">自分</span><span id="meName"></span><span id="meRole"></span></div>
+  </div>
+  <div id="status" class="hidden"></div>
+  <div id="prompts"></div>
+  <div id="keyhints"></div>
+  <button id="menuBtn" class="hidden">≡</button>
+  <button id="recBtn" class="hidden">記録</button>
+  <div id="cross" class="hidden"></div>
+
+  <div id="bigText"></div>
+  <div id="toast"></div>
+  <div id="specBar" class="hidden"><button id="specPrev">◀</button><span id="specName"></span><button id="specNext">▶</button></div>
+  <div id="help"></div>
+</div>
+
+<div id="dbgBox" class="hidden">
+  <button id="dbgToggle">テスト</button>
+  <div id="dbgPanel" class="hidden">
+    <div id="dbgHz">
+      <div class="sub" style="margin:0 0 4px">症状を変える</div>
+      <select id="dbgSym" style="width:100%"></select>
+      <div class="btnrow"><button id="dbgBurst" class="danger">すぐ暴発</button><button id="dbgGauge">ゲージ+30%</button></div>
+      <label class="dbgChk"><input type="checkbox" id="dbgGod"> 撃たれても捕まらない</label>
+    </div>
+    <div id="dbgW"><button id="dbgReload" style="width:100%">弾を補充</button></div>
+  </div>
+</div>
+
+<div id="touch" class="hidden">
+  <div id="joy"><div id="joyKnob"></div></div>
+  <div id="tbtns"></div>
+</div>
+
+<div id="lobby" class="hidden">
+  <div class="head"><b>ロビー</b><button id="lobbyMin" style="padding:4px 10px">－</button></div>
+  <div class="body">
+    <ul class="plist" id="plist"></ul>
+    <div class="btnrow">
+      <button id="btnWatcher">監視員を希望：しない</button>
+    </div>
+    <div class="btnrow"><button id="btnReady" class="primary">準備完了</button></div>
+    <div class="sub" id="lobbyHint" style="margin:8px 0 0"></div>
+    <div id="setSummary"></div>
+  </div>
+</div>
+<div id="readyBar" class="hidden"><button id="barWatcher">監視員希望：しない</button><button id="barReady" class="primary">準備完了</button></div>
+<div id="settingsModal" class="overlay hidden">
+  <div class="card">
+    <div class="row"><h2 class="grow">ゲーム設定</h2><button id="setClose" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
+    <div id="settingsBox">
+      
+      <div class="settings">
+        <label>難易度</label>
+        <select id="setPreset"><option value="easy">イージー</option><option value="normal">ノーマル</option><option value="hard">ハード</option><option value="custom">カスタム</option></select>
+        <label>制限時間</label><select id="setTime"></select>
+        <label>NPCの数</label><select id="setNpc"></select>
+        <label>監視員の数</label><select id="setWatchers"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+        <label id="setBotsRow" class="hidden" style="display:contents"><span>ボットの数</span><select id="setBots"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+      </div>
+    </div>
+    <div class="sub" id="setNote" style="margin:4px 0 0"></div>
+  </div>
+</div>
+<div id="qrBox" class="hidden">
+  <div class="row" style="justify-content:space-between"><b style="font-size:14px" id="qrTitle">参加用QRコード</b><button id="qrMin" style="padding:2px 8px">－</button></div>
+  <div id="roomCode" class="hidden"></div>
+  <div class="sub" style="margin:6px 0">スマホのカメラで読み込んで参加</div>
+  <img id="qrImg" alt="参加用QRコード">
+  <div class="url" id="qrUrl"></div>
+  <select id="qrSelect" class="hidden" style="width:100%"></select>
+  <div class="sub" id="qrNote" style="margin:6px 0 0">同じWi-Fiにつないでください</div>
+</div>
+
+<div id="nameScreen" class="overlay hidden">
+  <div class="card">
+    <h1 class="logo"><span class="r">LIAR</span></h1>
+    <div class="sub">試作版 ・ 衝動を隠して逃げ切れ</div>
+    <label class="sub" style="display:block;margin-bottom:6px">名前（12文字まで）</label>
+    <div class="row"><input id="nameInput" class="grow" maxlength="12" autocomplete="off" placeholder="なまえ"><button id="joinBtn" class="primary">参加する</button></div>
+    <!-- 部屋モード（インターネットのサーバー）：部屋番号で入る・部屋を作る -->
+    <div id="roomBox" class="hidden">
+      <label class="sub" style="display:block;margin:10px 0 6px">部屋番号（4けた）</label>
+      <div class="row"><input id="roomInput" class="grow" maxlength="4" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="1234"><button id="enterBtn" class="primary">部屋に入る</button></div>
+      <div class="roomOr"><span>または</span></div>
+      <button id="createBtn" style="width:100%">新しい部屋を作る（ホストになる）</button>
+    </div>
+    <div class="sub" id="nameErr" style="color:#ff7a6b;margin-top:8px"></div>
+  </div>
+</div>
+
+<div id="loadScreen" class="hidden">
+  <div class="lsImg" id="lsImg"></div>
+  <div class="lsText">
+    <div class="lsMode">スタンダード</div>
+    <div class="lsRole" id="lsRole">保菌者</div>
+    <div class="lsGoal" id="lsGoal"></div>
+  </div>
+</div>
+<div id="prepScreen" class="hidden">
+  <div class="pTop"><span class="brand">LIAR</span><span class="pRound">ラウンド準備</span></div>
+  <div class="pGrid">
+    <div class="pInfo">
+      <div class="pHead">ラウンド準備</div>
+      <h2 id="prepTitle">症状を選択</h2>
+      <div class="pRow"><span>あなたの役割</span><b id="piRole"></b></div>
+      <div class="pRow"><span>人数</span><b id="piPlayers"></b></div>
+      <div class="pRow"><span>NPC</span><b id="piNpc"></b></div>
+      <div class="pRow"><span>ラウンド時間</span><b id="piTime"></b></div>
+    </div>
+    <div class="pMap">
+      <div class="pTimerWrap"><div class="pSub">残り時間</div><div class="pTimer" id="prepTimer"></div><div class="pBar"><i id="prepBar"></i></div></div>
+      <div class="pSub" style="text-align:center">スポーン地点（エリア）を選ぶ</div>
+      <svg id="miniMap" viewBox="-32.5 -22.5 65 45"></svg>
+      <div class="pSub" id="prepNote" style="text-align:center"></div>
+    </div>
+    <div class="pSym" id="symBox">
+      <div class="pModeBanner"><span>モード</span><b>スタンダード</b></div>
+      <div class="cards">
+        <div class="card2" id="reel0"><div class="num">1</div><div class="img"></div><div class="nm"></div></div>
+        <div class="card2" id="reel1"><div class="num">2</div><div class="img"></div><div class="nm"></div></div>
+      </div>
+      <div class="pSub" id="symNote">カードを押して症状を決定。「？」で症状記録を見る</div>
+      <div class="pWatch hidden" id="watchBox">
+        <b>監視員に症状はありません</b>
+        <p>怪しい動き・音をさがして撃つ</p>
+        <p>点呼「Hey!」で、敬礼が遅い人・しない人をさがす</p>
+        <p>弾は3発（約23秒で1発回復）。NPCを撃つとむだ撃ち</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="resultScreen" class="overlay hidden">
+  <div class="card">
+    <h1 id="resultTitle"></h1>
+    <div class="sub" id="resultSub"></div>
+    <ul class="plist" id="resultList"></ul>
+    <div class="sub">まもなくロビーに戻ります</div>
+  </div>
+</div>
+
+<div id="recScreen" class="hidden">
+  <div class="recCard">
+    <div class="recHead"><span class="dot"></span><span>症状記録</span><span class="grow"></span><span id="recPage"></span><button id="recX" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
+    <div class="recBody">
+      <ul id="recList"></ul>
+      <div class="recImg"><img id="recImg" alt=""></div>
+      <div class="recText">
+        <h2 id="recName"></h2>
+        <div class="recCtl" id="recCtl"></div><div class="recTag" id="recTag"></div>
+        <div id="recRows"></div>
+      </div>
+    </div>
+    <div class="recFoot"><span class="kh"><i>A</i><i>D</i> ページ</span><span class="grow"></span><button id="recClose"><i>J</i> 閉じる</button></div>
+  </div>
+</div>
+<div id="howScreen" class="hidden">
+  <div class="howCard">
+    <div class="recHead"><span class="dot gold"></span><span>遊び方</span><span class="grow"></span><span id="howPage"></span><button id="howX" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
+    <div class="howBody">
+      <div class="howImg" id="howImg"></div>
+      <div class="howText"><h2 id="howTitle"></h2><div id="howLines"></div></div>
+    </div>
+    <div class="howFoot"><button id="howPrev" class="ghost">‹ 前へ</button><div id="howDots"></div><button id="howNext" class="primary">次へ ›</button></div>
+  </div>
+</div>
+<div id="menuScreen" class="hidden">
+  <div class="menuCard">
+    <div class="menuHead">メニュー</div>
+    <button id="mResume">再開</button>
+    <button id="mHowto">遊び方</button>
+    <button id="mRecord" class="hidden">症状記録</button>
+    <button id="mOpt">設定（感度・ボタン）</button>
+    <button id="mHelp">操作説明</button>
+    <button id="mLeave" class="hidden">部屋を出る</button>
+    <div id="mHelpText" class="hidden"></div>
+  </div>
+</div>
+<div id="optScreen" class="hidden">
+  <div class="menuCard">
+    <div class="menuHead">設定</div>
+    <label class="optRow">視点の感度 <b id="optSensV">1.0</b><input type="range" id="optSens" min="0.3" max="3" step="0.1"></label>
+    <label class="optRow chk"><input type="checkbox" id="optInv"> 上下の視点操作を反転</label>
+    <label class="optRow">情報の大きさ（時間・ゲージなど） <b id="optHudV">100%</b><input type="range" id="optHud" min="0.7" max="1.6" step="0.05"></label>
+    <div id="optTouch">
+      <label class="optRow">ボタンの大きさ（全部） <b id="optSizeV">100%</b><input type="range" id="optSize" min="0.7" max="1.4" step="0.05"></label>
+      <label class="optRow">ボタンの不透明度 <b id="optAlphaV">80%</b><input type="range" id="optAlpha" min="0.25" max="1" step="0.05"></label>
+      <button id="optLayout">配置と1つずつの大きさ</button>
+    </div>
+    <button id="optReset" class="ghost">元に戻す</button>
+    <button id="optClose" class="primary">閉じる</button>
+  </div>
+</div>
+<div id="layoutEdit" class="hidden">
+  <div id="leStage"></div>
+  <div class="leBar"><span>指で動かす・選んで大きさ</span><span id="leSizeBox" class="leSize"><button id="leMinus">－</button><b id="leSizeV">－</b><button id="lePlus">＋</button></span><button id="leReset">最初の配置</button><button id="leCancel">やめる</button><button id="leDone" class="primary">完了</button></div>
+</div>
+<div id="lvMeter" class="hidden"></div>
+<div id="safeProbe"></div>
+<div id="connScreen" class="overlay hidden">
+  <div class="card" style="text-align:center"><h2>サーバーに接続しています…</h2><div class="sub" id="connSub">サーバーのPCが起動しているか、同じWi-Fiにつながっているか確認してください</div></div>
+</div>
+
+<div id="rotate"><div class="ph"></div><h2>スマホを横向きにしてください</h2><div class="sub">このゲームは横画面で遊びます。画面の自動回転がオフの場合はオンにしてください。</div><button id="rotateSkip">縦のまま続ける</button></div>
+
+<div id="errScreen" class="overlay hidden"><div class="card"><h2>表示できません</h2><div class="sub" id="errMsg"></div></div></div>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,690 @@
+// 防護服キャラクターの組み立てとポーズ
+import { Xf, M4 } from './gl.js';
+import { drunkLurch } from './shared.js';
+import { BODY, QP } from './bodymesh.js';
+import { boneXfs, restInverse, NB, HIP } from './skel.js';
+// 保菌者・NPC はベージュ、監視員は赤
+// つやのあるゴムの防護服（黄土色）。監視員は赤
+const SUIT = {
+  y: { c: [0.7, 0.47, 0.24], s: 0.9, h: 48, r: 0.62, b: 0.05, ao: 1 },
+  r: { c: [0.78, 0.1, 0.06], s: 0.9, h: 55, r: 0.75, b: 0.06, ao: 1 },
+};
+const SUIT_SMOOTH = {
+  y: { c: [0.72, 0.49, 0.25], s: 1.0, h: 60, r: 0.7, ao: 1 },
+  r: { c: [0.8, 0.11, 0.07], s: 1.0, h: 70, r: 0.8, ao: 1 },
+};
+const PACK = {
+  y: { c: [0.7, 0.47, 0.24], s: 0.95, h: 52, r: 0.66, b: 0.03, ao: 1 },
+  r: { c: [0.76, 0.1, 0.06], s: 0.95, h: 60, r: 0.75, b: 0.03, ao: 1 },
+};
+// 体の大きさ（骨組みはそのままで、全体を少し大きくして人の背丈にする）
+const BODY_K = 1.1;
+const BLACK = { c: [0.025, 0.025, 0.03], s: 1.1, h: 110, r: 0.7, ao: 1 };
+const RUBBER = { c: [0.05, 0.05, 0.055], s: 0.25, h: 30, r: 0.2, ao: 1 };
+const SOLE = { c: [0.16, 0.16, 0.17], s: 0.1, h: 10, ao: 1 };
+const TAPE = { c: [0.45, 0.46, 0.48], s: 0.4, h: 40, r: 0.3, ao: 1 };
+const VISOR = { c: [0.008, 0.008, 0.01], s: 1.6, h: 140, r: 0.45 };
+const BADGE = { c: [0.95, 0.95, 0.93], s: 0.2, h: 20, ao: 1 };
+const LAMP = { c: [1, 1, 0.9], e: [1, 0.98, 0.85], ns: 1 };
+const CAN = { c: [0.15, 0.35, 0.85], s: 0.8, h: 60, r: 0.6 };
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = (t) => t * t * (3 - 2 * t);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ---- 歩き・走り：移動した距離で足を運び、接地中の足は地面に止める ----
+const THIGH = 0.42, SHIN = 0.40;
+function legIK(fz, fy, hipH) {
+  const dy = hipH - fy;
+  let d = Math.hypot(fz, dy);
+  d = Math.min(d, THIGH + SHIN - 0.002);
+  const line = Math.atan2(fz, dy);
+  const a = Math.acos(clamp((THIGH * THIGH + d * d - SHIN * SHIN) / (2 * THIGH * d), -1, 1));
+  const inner = Math.acos(clamp((THIGH * THIGH + SHIN * SHIN - d * d) / (2 * THIGH * SHIN), -1, 1));
+  return [line + a, Math.PI - inner];
+}
+function footPath(p, stroke, beta, lift) {
+  p = ((p % 1) + 1) % 1;
+  if (p < beta) return { z: stroke / 2 - (p / beta) * stroke, y: 0 };
+  const u = (p - beta) / (1 - beta);
+  return { z: -stroke / 2 + stroke * ease(u), y: lift * Math.sin(Math.PI * u) * (1 - 0.3 * u) };
+}
+// ch.gp：歩いた距離から決まる足運びの位相、ch.gs：移動の速さ
+function gaitPose(P, ch, t, run) {
+  // 1周期（2歩）で進む長さ。速くなったぶん歩幅も少し広げる（main.js の足の運びと同じ値）
+  const cyc = run ? 2.6 : 1.35, beta = run ? 0.3 : 0.58;
+  const gp = ch && ch.gp !== undefined ? ch.gp : t * (run ? 1.8 : 1.55);
+  const w = ch && ch.gs !== undefined ? clamp(ch.gs / (run ? 2.0 : 0.6), 0, 1) : 1;
+  const stroke = cyc * beta * w, half = Math.max(0.01, stroke / 2);
+  const lift = (run ? 0.24 : 0.11) * w;
+  const fl = footPath(gp, stroke, beta, lift), fr = footPath(gp + 0.5, stroke, beta, lift);
+  // 腰の上下：歩きは両足が着く瞬間に低く、走りは着地で沈んで空中で浮く
+  const reach = THIGH + SHIN - 0.01;
+  let hip;
+  if (!run) {
+    const low = Math.sqrt(Math.max(0.3, reach * reach - half * half));
+    const top = HIP - 0.015;
+    const k = 0.5 + 0.5 * Math.cos(4 * Math.PI * (gp - 0.05));
+    hip = top - Math.max(0, top - low + 0.005) * k * w - 0.005;
+  } else {
+    const k = 0.5 + 0.5 * Math.cos(4 * Math.PI * (gp - 0.15));
+    hip = HIP - 0.02 - 0.13 * k * w + 0.03 * (1 - k) * w;
+  }
+  P.y = hip - HIP;
+  const [hl, kl] = legIK(fl.z, fl.y, hip), [hr, kr] = legIK(fr.z, fr.y, hip);
+  P.ll = [hl, 0.04, kl]; P.rl = [hr, 0.04, kr];
+  // 腕は反対側の足と一緒に振る
+  const nl = fl.z / half * w, nr = fr.z / half * w;
+  const amp = run ? 0.85 : 0.36;
+  P.la = [0.06 - amp * nl, run ? 0.14 : 0.1, (run ? 1.45 : 0.32) + (run ? 0 : 0.22 * Math.max(0, -nl)), 0];
+  P.ra = [0.06 - amp * nr, run ? 0.14 : 0.1, (run ? 1.45 : 0.32) + (run ? 0 : 0.22 * Math.max(0, -nr)), 0];
+  P.twist = (run ? 0.16 : 0.09) * (nl - nr) / 2;
+  P.head[0] = -P.twist * 0.7;
+  P.lean = (run ? 0.24 : 0.05) * w + (run ? 0.03 : 0.015) * Math.cos(4 * Math.PI * gp);
+  P.side = 0.025 * Math.sin(2 * Math.PI * gp) * w;
+}
+
+// ジャンプ：踏み切り → 空中（止まって跳ぶとひざを抱え、走って跳ぶと脚を前後に開く）→ 着地の構え
+// 跳んでいる時間は約0.73秒（初速4.4m/s・重力12）
+function jumpPose(P, t, ch) {
+  const run = clamp(((ch && ch.gs) || 0) - 0.9, 0, 1.4) / 1.4;
+  const up = ease(clamp(t / 0.16, 0, 1));                  // 踏み切り
+  const tuck = ease(clamp((t - 0.06) / 0.24, 0, 1)) * (1 - ease(clamp((t - 0.42) / 0.26, 0, 1)));   // 空中で縮む
+  const fall = ease(clamp((t - 0.42) / 0.28, 0, 1));       // 着地に向けて脚を伸ばす
+  // 止まって跳ぶ：腕を振り上げ → ひざを抱える
+  const sll = [lerp(lerp(-0.12, 1.15, tuck), 0.35, fall), 0.1 + 0.06 * tuck, lerp(lerp(0.12, 1.75, tuck), 0.45, fall)];
+  const srl = [lerp(lerp(-0.08, 1.05, tuck), 0.3, fall), 0.1 + 0.06 * tuck, lerp(lerp(0.1, 1.65, tuck), 0.4, fall)];
+  const air = tuck * (1 - fall);
+  const sla = [lerp(0.3, 2.7, up * (1 - tuck) * (1 - fall)) + 0.1 * air + 0.25 * fall, 0.3 + 1.0 * air + 0.8 * fall, 0.25 + 0.35 * air + 0.2 * fall, 0];
+  // 走って跳ぶ：右足を前、左足を後ろに大きく開く
+  const sp = up * (1 - 0.65 * fall);
+  const rll = [lerp(0.2, -0.65, sp), 0.06, lerp(0.3, 1.45, sp) * (1 - 0.5 * fall)];
+  const rrl = [lerp(0.2, 1.25, sp) - 0.6 * fall, 0.06, lerp(0.3, 0.55, sp)];
+  const rla = [lerp(0.2, 1.7, sp), 0.25, lerp(0.4, 0.9, sp), 0];
+  const rra = [lerp(0.2, -0.75, sp), 0.3, lerp(0.4, 0.5, sp), 0];
+  const mix = (a, b) => a.map((v, i) => lerp(v, b[i], run));
+  P.ll = mix(sll, rll); P.rl = mix(srl, rrl);
+  P.la = mix(sla, rla); P.ra = mix(sla, rra);
+  P.lean = lerp(-0.08 * up * (1 - tuck) + 0.2 * tuck + 0.06 * fall, 0.3 * up - 0.12 * fall, run);
+  P.head[1] = lerp(-0.18 * up * (1 - tuck) + 0.08 * tuck, -0.05, run);
+  P.twist = run * 0.18 * sp;
+  P.y = 0.04 * tuck * (1 - run);
+}
+
+function basePose() {
+  return {
+    y: 0, pitch: 0, roll: 0, spin: 0, pivot: HIP, x: 0, z: 0,
+    lean: 0, twist: 0, side: 0, head: [0, 0],
+    la: [0.05, 0.12, 0.15, 0], ra: [0.05, 0.12, 0.15, 0],
+    ll: [0, 0.03, 0], rl: [0, 0.03, 0],
+    inflate: 1, jitter: 0, can: false, butt: 1,
+  };
+}
+
+// anim名と経過秒tからポーズを作る
+export function poseFor(anim, t, ch) {
+  const P = basePose();
+  const s = Math.sin, c = Math.cos;
+  let [kind, sym] = anim.includes(':') ? anim.split(':') : [anim, ''];
+  let amp = 1;
+  if (kind === 'relS') { kind = 'rel'; amp = 1.6; P.strong = true; }
+  else if (kind === 'relX') { kind = 'rel'; amp = 2.2; P.strong = true; }   // 3段階目（ブレイクダンスの大技）
+  switch (kind) {
+    case 'idle':
+      P.lean = 0.02 * s(t * 1.6); P.la[0] = P.ra[0] = 0.05 + 0.03 * s(t * 1.6);
+      break;
+    case 'look':
+      P.head[0] = 0.9 * s(t * 1.4); P.twist = 0.15 * s(t * 1.4);
+      break;
+    case 'walk': gaitPose(P, ch, t, false); break;
+    case 'run': gaitPose(P, ch, t, true); break;
+    case 'jump': jumpPose(P, t, ch); break;
+    case 'land': {
+      // 着地：ひざを曲げて受け止め、すっと戻る
+      const k = t < 0.07 ? ease(t / 0.07) : 1 - ease(clamp((t - 0.07) / 0.26, 0, 1));
+      P.y = -0.17 * k;
+      const [h, kn] = legIK(0.06, 0, HIP + P.y);
+      P.ll = [h, 0.07, kn]; P.rl = [h, 0.07, kn];
+      P.lean = 0.28 * k; P.head[1] = -0.12 * k;
+      P.la = [0.35 + 0.45 * k, 0.32 + 0.2 * k, 0.45 + 0.4 * k, 0]; P.ra = [0.35 + 0.45 * k, 0.32 + 0.2 * k, 0.45 + 0.4 * k, 0];
+      break;
+    }
+    case 'sit':
+      P.y = -0.37; P.ll = [1.57, 0.08, 1.57]; P.rl = [1.57, 0.08, 1.57];
+      P.la = [0.55, 0.15, 0.6]; P.ra = [0.55, 0.15, 0.6]; P.lean = -0.05;
+      break;
+    case 'salute': {
+      // 右目の上へゆっくり手を上げ、少し止めてから右下へ伸ばす
+      // 0〜0.6秒：腕を頭の上まで上げる → 〜1.25秒：右目の上で構える → 1.25〜1.75秒：右下へ伸ばす → そのままキープ
+      const k1 = ease(clamp(t / 0.6, 0, 1)), k2 = ease(clamp(t / 0.55, 0, 1)), k3 = ease(clamp((t - 0.12) / 0.48, 0, 1));
+      const k = ease(clamp((t - 1.25) / 0.5, 0, 1));
+      const up = [lerp(2.5, 2.8, k), lerp(-0.5, -1.1, k), lerp(1.7, 1.85, k), lerp(-1.9, -2.7, k)];
+      P.ra = [lerp(0.05, up[0], k1), lerp(0.14, up[1], k3), lerp(0.15, up[2], k2), lerp(0, up[3], k3)];
+      const st = ease(clamp(t / 0.3, 0, 1));
+      P.head[1] = -0.04 * st; P.lean = -0.02 * st;
+      P.la = [0.05 * (1 - st), 0.12 - 0.06 * st, 0.15 - 0.1 * st, 0]; P.ll = [0, 0.03 - 0.01 * st, 0]; P.rl = [0, 0.03 - 0.01 * st, 0];
+      break;
+    }
+    case 'drink':
+      if (t < 1.5) { P.ra = [1.35, 0.05, 0.25 + 0.2 * s(t * 8)]; }
+      else { P.ra = [1.25, 0.25, 2.25]; P.head[1] = -0.35; P.can = true; }
+      break;
+    case 'down': case 'knock':
+      P.pivot = 0.0; P.pitch = -1.5; P.y = 0.33;
+      P.la = [0.4, 1.0, 0.3]; P.ra = [0.4, 1.0, 0.3]; P.ll = [0.1, 0.25, 0.1]; P.rl = [0.1, 0.25, 0.1];
+      if (kind === 'knock' && t > 2.3) { const k = ease(clamp((t - 2.3) / 0.7, 0, 1)); P.pitch = lerp(-1.5, 0, k); P.y = lerp(0.33, 0, k); }
+      break;
+    case 'rel':
+      // 歩ける発散は、脚は歩きのまま上半身で発散する
+      if (ch && (ch.gs || 0) > 0.35 && sym !== 'breakdance' && sym !== 'moonwalk') { gaitPose(P, ch, t, false); relUpper(P, sym, t, amp); }
+      else relPose(P, sym, t, amp);
+      break;
+    case 'kick': {
+      // 右足の前蹴り（0.65秒）：腰を落として構える → ひざを胸まで引き上げる → 上体を大きく反らせて足裏で押し出す → 下ろす
+      const a = ease(clamp(t / 0.1, 0, 1));                 // 構え
+      const ch1 = ease(clamp((t - 0.07) / 0.12, 0, 1));     // ひざを引き上げる
+      const ex = ease(clamp((t - 0.19) / 0.08, 0, 1));      // 蹴り出す（速く）
+      const on = 1 - ease(clamp((t - 0.4) / 0.25, 0, 1));   // 戻す
+      P.rl = [lerp(lerp(0.15 * a, 1.8, ch1), 1.5, ex) * on, 0.05, lerp(lerp(0.3 * a, 2.15, ch1), 0.04, ex) * on];
+      P.ll = [(0.18 * a - 0.32 * ex) * on, 0.06, (0.35 * a - 0.1 * ex) * on];   // 軸足：ひざを曲げて踏ん張る
+      P.y = (-0.07 * a - 0.02 * ex) * on;
+      P.lean = (0.12 * a * (1 - ch1) - 0.16 * ch1 - 0.36 * ex) * on;        // 構えで少し前へ、蹴り出しで後ろへ反る
+      P.twist = (-0.18 * ch1 + 0.22 * ex) * on; P.side = -0.05 * ex * on;
+      P.head[1] = (0.1 * ch1 + 0.25 * ex) * on;                             // 反っても顔は相手へ
+      // 腕：構えでこぶしを胸の前に上げ、蹴り出しで横・後ろへ振ってバランスをとる
+      P.la = [lerp(0.95 * a, -0.45, ex) * on + 0.05 * (1 - on), lerp(0.3, 1.05, ex) * on + 0.12 * (1 - on), lerp(1.7 * a, 0.35, ex) * on + 0.15 * (1 - on), 0];
+      P.ra = [lerp(1.05 * a, -0.6, ex) * on + 0.05 * (1 - on), lerp(0.25, 0.85, ex) * on + 0.12 * (1 - on), lerp(1.8 * a, 0.3, ex) * on + 0.15 * (1 - on), 0];
+      break;
+    }
+    case 'ragdoll': {
+      // キックで吹っ飛ぶ：脱力した人形のように背中から飛び（0〜0.7秒）、あおむけに倒れて手足を投げ出し（〜1.9秒）、起き上がる（〜2.6秒）
+      const FLY = 0.7, UP = 1.9, END = 2.6;
+      const LIE = { la: [0.35, 1.25, 0.25, 0], ra: [0.15, 0.95, 0.55, 0], ll: [0.12, 0.32, 0.25], rl: [0.05, 0.22, 0.1] };
+      const FE = { la: [1.9, 0.55, 0.35, 0], ra: [2.2, 0.4, 0.6, 0], ll: [0.2, 0.18, 0.0], rl: [0.1, 0.25, 0.2] };
+      const mixA = (x, y, k) => x.map((v, i) => lerp(v, y[i], k));
+      P.pivot = 0;
+      if (t < FLY) {
+        const u = t / FLY, f = s(u * Math.PI);
+        P.pitch = -1.5 * ease(u) - 0.25 * f;          // 少し回りすぎてから落ちる
+        P.y = 0.33 * ease(u) + 0.75 * u * (1 - u) * 2;   // 放物線で浮く
+        P.roll = 0.35 * f; P.lean = 0.25 * f;
+        // 手足は体より遅れて、蹴られた側（前）へなびく
+        P.la = [1.9 + 0.3 * s(t * 17), 0.55 + 0.3 * f, 0.35, 0]; P.ra = [2.2 + 0.25 * s(t * 15 + 1), 0.4 + 0.2 * f, 0.6, 0];
+        P.ll = [0.2 + 0.9 * f, 0.18, 0.7 * f]; P.rl = [0.1 + 1.2 * f, 0.25, 0.2 + 0.4 * f];
+        P.head[1] = 0.55 * f - 0.2 * u;
+      } else if (t < UP) {
+        // 床に落ちて小さく弾み、手足がばたっと落ちて動かない
+        const v = t - FLY, k = ease(clamp(v / 0.3, 0, 1));
+        P.pitch = -1.5; P.y = 0.33 + 0.06 * Math.max(0, s(clamp(v / 0.22, 0, 1) * Math.PI));
+        P.la = mixA(FE.la, LIE.la, k); P.ra = mixA(FE.ra, LIE.ra, k); P.ll = mixA(FE.ll, LIE.ll, k); P.rl = mixA(FE.rl, LIE.rl, k);
+        P.head[0] = 0.55 * k; P.head[1] = -0.1;
+      } else {
+        // ゆっくり起き上がる
+        const k = ease(clamp((t - UP) / (END - UP), 0, 1)), B = basePose();
+        P.pitch = lerp(-1.5, 0, k); P.y = lerp(0.33, 0, k);
+        P.la = mixA(LIE.la, B.la, k); P.ra = mixA(LIE.ra, B.ra, k); P.ll = mixA(LIE.ll, B.ll, k); P.rl = mixA(LIE.rl, B.rl, k);
+        // 手で床を押して、ひざを曲げながら体を起こす
+        const m = s(k * Math.PI);
+        P.lean += 0.75 * m; P.ll = [P.ll[0] + 0.9 * m, P.ll[1], P.ll[2] + 1.3 * m]; P.rl = [P.rl[0] + 0.7 * m, P.rl[1], P.rl[2] + 1.0 * m];
+        P.la = [P.la[0] - 0.5 * m, P.la[1] + 0.3 * m, P.la[2], 0]; P.ra = [P.ra[0] - 0.5 * m, P.ra[1] + 0.3 * m, P.ra[2], 0];
+        P.head[0] = 0.55 * (1 - k); P.head[1] = -0.1 * (1 - k) + 0.2 * m;
+      }
+      break;
+    }
+    case 'flinch': {
+      // 撃たれた NPC：倒れずに、のけぞって少しよろけるだけ（0.7秒）
+      const k = s(clamp(t / 0.7, 0, 1) * Math.PI), k2 = s(clamp(t / 0.35, 0, 1) * Math.PI);
+      P.lean = -0.32 * k; P.head[1] = -0.25 * k2; P.roll = 0.1 * k * s(t * 11); P.twist = 0.2 * k;
+      P.la = [0.35 * k + 0.05, 0.22 * k + 0.12, 0.6 * k + 0.15, 0]; P.ra = [0.25 * k + 0.05, 0.3 * k + 0.12, 0.5 * k + 0.15, 0];
+      P.ll = [-0.25 * k, 0.06, 0.15 * k]; P.rl = [0.2 * k, 0.06, 0.35 * k];
+      break;
+    }
+    case 'stumble': {
+      // 蹴られてよろける
+      const k = Math.sin(clamp(t / 0.9, 0, 1) * Math.PI);
+      P.lean = -0.35 * k; P.roll = 0.12 * k * s(t * 9); P.head[1] = 0.3 * k;
+      P.la = [0.9 * k, 0.9 * k, 0.4]; P.ra = [1.1 * k, 0.7 * k, 0.3];
+      P.ll = [-0.3 * k, 0.1, 0.4 * k]; P.rl = [0.35 * k, 0.1, 0.2 * k];
+      break;
+    }
+    case 'burst': P.ch = ch; burstPose(P, sym, t); delete P.ch; break;
+    default: break;
+  }
+  if (ch && ch.type === 'r' && kind !== 'down') { P.ra = [1.3, 0.12, 0.25, 0]; P.la = [1.0, 0.05, 0.9, 0]; }
+  if (ch && ch.sway > 0 && kind !== 'burst' && kind !== 'down' && kind !== 'sit' && kind !== 'ragdoll') {
+    // 酔っぱらいの兆候：上半身がぐらぐら揺れ、ときどき横へよろめく（腕でバランスをとる）
+    const T = ch.clock !== undefined ? ch.clock : t, w = ch.sway, lu = drunkLurch(T);
+    const lk = lu.k * lu.dir;
+    P.roll += w * (0.14 * s(T * 2.1) + 0.32 * lk);
+    P.side += w * (0.06 * s(T * 1.6) + 0.12 * lk);
+    P.lean += w * (0.07 * s(T * 1.3 + 2) + 0.05 * lu.k);
+    P.head[0] += w * 0.3 * s(T * 1.1); P.head[1] += w * (0.16 * s(T * 1.7) - 0.08);
+    const flail = w * lu.k;
+    P.la = [P.la[0] + 0.5 * flail, (P.la[1] || 0) + (0.25 + 0.9 * flail * (lu.dir > 0 ? 1 : 0.4)) * w, (P.la[2] || 0) + 0.2 * w, P.la[3] || 0];
+    P.ra = [P.ra[0] + 0.5 * flail, (P.ra[1] || 0) + (0.25 + 0.9 * flail * (lu.dir < 0 ? 1 : 0.4)) * w, (P.ra[2] || 0) + 0.2 * w, P.ra[3] || 0];
+    // よろめく側の足を外へ踏み出す
+    if (lu.dir > 0) P.rl = [P.rl[0], (P.rl[1] || 0) + 0.3 * flail, P.rl[2]]; else P.ll = [P.ll[0], (P.ll[1] || 0) + 0.3 * flail, P.ll[2]];
+  }
+  return P;
+}
+
+// ビートボックス「小さく」（約0.9秒）：口元に両手を当て、少し前かがみで「ブッ … チッ・パッ！」（音の0 / 0.33 / 0.55秒）に合わせてうなずく
+function beatSmall(P, t) {
+  const s = Math.sin;
+  const k = ease(clamp(t / 0.12, 0, 1)) * (1 - ease(clamp((t - 0.7) / 0.2, 0, 1)));
+  let pu = 0;
+  for (const h of [0.02, 0.35, 0.57]) if (t >= h) pu = Math.max(pu, Math.exp(-(t - h) * 14));
+  P.lean = (0.14 + 0.06 * pu) * k; P.y = -0.035 * pu * k;
+  P.head[1] = (0.05 + 0.18 * pu) * k; P.head[0] = 0.12 * s(t * 11) * k; P.side = 0.05 * s(t * 11) * k;
+  // 両手を口元（バイザーの下）に当てる
+  P.ra = [lerp(0.05, 0.9, k), lerp(0.12, -0.2, k), lerp(0.15, 2.2, k), lerp(0, -0.8, k)];
+  P.la = [lerp(0.05, 0.95, k), lerp(0.12, -0.15, k), lerp(0.15, 2.15, k), lerp(0, -0.75, k)];
+}
+function relPose(P, sym, t, A = 1) {
+  const s = Math.sin;
+  const move = Math.floor(t / 2) % 3;    // 2秒ごとに技が変わる
+  switch (sym) {
+    case 'dance':
+      if (move === 0) {
+        P.la = [0.7 + 0.4 * A * s(t * 8), 0.4, 1.3]; P.ra = [0.7 - 0.4 * A * s(t * 8), 0.4, 1.3];
+        P.twist = 0.3 * A * s(t * 8); P.y = -0.03 * A * Math.abs(s(t * 8)); P.ll[2] = P.rl[2] = 0.2;
+      } else if (move === 1) {
+        const up = s(t * 6) > 0;
+        P.ra = up ? [2.7, 0.5, 0.1] : [0.5, 0.9, 0.1]; P.la = [0.4, 0.2, 1.6];
+        P.side = 0.1 * A * s(t * 6); P.ll = [0.25 * s(t * 6), 0.12, 0.3]; P.rl = [-0.25 * s(t * 6), 0.12, 0.3];
+      } else {
+        P.la = [1.4, 0.2 + 0.5 * s(t * 7), 1.4 + 0.3 * s(t * 7)]; P.ra = [1.4, 0.2 - 0.5 * s(t * 7), 1.4 - 0.3 * s(t * 7)];
+        P.side = 0.16 * A * s(t * 7); P.twist = -0.2 * s(t * 7); P.y = -0.06;
+        P.ll = [0.15, 0.2, 0.35]; P.rl = [0.15, 0.2, 0.35];
+      }
+      break;
+    case 'moonwalk': {
+      const ph = t * 5 * (A > 1 ? 1.3 : 1);
+      P.ll = [-0.25 * s(ph), 0.03, Math.max(0, s(ph)) * 0.6]; P.rl = [0.25 * s(ph), 0.03, Math.max(0, -s(ph)) * 0.6];
+      P.lean = -0.08; P.la = [0.15, 0.2, 0.6]; P.ra = [0.15, 0.2, 0.6];
+      break;
+    }
+    case 'breakdance': {
+      // 3段階：ステップ（トップロック）→ 床技（6歩）→ 大技（ウィンドミル・フリーズ）
+      const level = A > 2 ? 2 : A > 1 ? 1 : 0;
+      if (level === 2) {
+        const ph = t % 3.2;
+        if (ph < 2.0) {
+          // ウィンドミル：背中で転がりながら脚を大きく回す
+          P.pivot = 0.5; P.y = -0.35; P.pitch = -1.2; P.roll = 0.6 * s(t * 8); P.spin = t * 7;
+          P.ll = [0.7, 1.0 + 0.35 * s(t * 8), 0]; P.rl = [0.7, 1.0 - 0.35 * s(t * 8), 0];
+          P.la = [1.4, 0.5, 0.2]; P.ra = [1.4, 0.5, 0.2];
+        } else {
+          // フリーズ：片手で体を支えて止まる
+          P.y = -0.45; P.lean = 1.0; P.roll = 0.45; P.ll = [1.5, 0.7, 1.9]; P.rl = [0.5, 0.3, 0.2];
+          P.la = [1.7, 0.5, 0.2]; P.ra = [2.6, 1.0, 0.3]; P.head[1] = 0.25;
+        }
+        break;
+      }
+      if (level === 0) {
+        // トップロック：その場でステップ
+        const ph = t * 6;
+        P.ll = [0.35 * Math.max(0, s(ph)), 0.15 + 0.15 * s(ph), 0.5 * Math.max(0, s(ph))];
+        P.rl = [0.35 * Math.max(0, -s(ph)), 0.15 - 0.15 * s(ph), 0.5 * Math.max(0, -s(ph))];
+        P.la = [1.2, 0.3 + 0.3 * s(ph), 1.5]; P.ra = [1.2, 0.3 - 0.3 * s(ph), 1.5]; P.twist = 0.3 * s(ph); P.lean = 0.1;
+      } else {
+        // 6歩：しゃがんで手をつき、足を回す
+        P.y = -0.4; P.ll = [0.9, 0.35 + 0.35 * s(t * 8), 1.5]; P.rl = [0.9, 0.35 - 0.35 * s(t * 8), 1.5]; P.lean = 0.6;
+        P.la = [1.0 + 0.7 * s(t * 8), 0.4, 0.4]; P.ra = [1.0 - 0.7 * s(t * 8), 0.4, 0.4]; P.twist = 0.45 * s(t * 8); P.spin = 0.6 * s(t * 4);
+      }
+      break;
+    }
+    case 'beatbox': {
+      if (A > 1) {
+        // 大きく（約1.6秒）：前かがみで片手を口元に、もう片方の腕でリズムを取り、体をひねりながら激しく刻む
+        const k = ease(clamp(t / 0.18, 0, 1)) * (1 - ease(clamp((t - 1.35) / 0.25, 0, 1)));
+        const ph = t / 0.19, pu = Math.exp(-(ph - Math.floor(ph)) * 4);   // 8分のビートごとの跳ね
+        P.lean = (0.62 + 0.1 * pu) * k; P.y = (-0.13 - 0.05 * pu) * k;
+        const [h, kn] = legIK(0.06, 0, HIP + P.y);
+        P.ll = [h, 0.12, kn]; P.rl = [h, 0.12, kn];
+        P.twist = 0.45 * s(t * 4.2) * k; P.spin = 0.35 * s(t * 2.1) * k; P.side = 0.06 * s(t * 8.3) * k;
+        P.head[1] = (-0.35 + 0.22 * pu) * k;   // 前かがみでも顔は前へ。ビートでうなずく
+        P.ra = [lerp(0.05, 0.9, k), lerp(0.12, -0.2, k), lerp(0.15, 2.2, k), lerp(0, -0.8, k)];   // 片手は口元
+        P.la = [lerp(0.05, 0.7 + 0.6 * pu, k), lerp(0.12, 0.55, k), lerp(0.15, 1.3, k), 0];
+      } else beatSmall(P, t);
+      break;
+    }
+    case 'bulb':
+      P.jitter = 0.03 * A; P.la = [0.25, 0.45 + 0.2 * s(t * 30), 0.2]; P.ra = [0.25, 0.45 - 0.2 * s(t * 30), 0.2];
+      P.twist = 0.12 * A * s(t * 26);
+      break;
+    case 'curse':
+      // 中指を立てる（全力は両手で）
+      P.ra = [1.25 + 0.12 * s(t * 9), 0.15, 1.35, 0]; P.fingR = true;
+      if (A > 1) { P.la = [1.25 + 0.12 * s(t * 9 + 1), 0.15, 1.35, 0]; P.fingL = true; P.lean = 0.12 + 0.05 * s(t * 9); }
+      else { P.la = [0.1, 0.1, 0.2, 0]; P.lean = 0.06; }
+      P.head[1] = 0.08 * s(t * 5);
+      break;
+    case 'fart': {
+      // 押している間：おしりを突き出して踏ん張る。長くなるほど体がぶるぶる震える
+      const k = ease(clamp(t / 0.2, 0, 1)), buri = clamp((t - 0.55) / 0.3, 0, 1);
+      P.y = -0.1 * k - 0.03 * buri * Math.abs(s(t * 47)); P.lean = 0.34 * k; P.head[1] = 0.15 * k;
+      P.ll = [0.35 * k, 0.14, 0.55 * k]; P.rl = [0.35 * k, 0.14, 0.55 * k];
+      P.la = [0.25, 0.25 + 0.2 * k, 0.9 * k, 0]; P.ra = [0.25, 0.25 + 0.2 * k, 0.9 * k, 0];
+      P.jitter = 0.012 * buri; P.side = 0.03 * buri * s(t * 30);
+      break;
+    }
+    case 'drunk':
+      if (t < 0.7) { P.head[1] = -0.35 * A * Math.sin((t / 0.7) * Math.PI); P.la = [0.9, 0.1, 1.9]; P.lean = -0.08 * A; }
+      break;
+    case 'sneeze':
+      if (t < 0.25) { P.head[1] = -0.25 * A * (t / 0.25); }
+      else if (t < 0.45) { P.head[1] = 0.35 * A; P.lean = 0.2 * A; }
+      break;
+    case 'bigbutt':
+      // しゃがんでお尻を振る
+      P.y = -0.16; P.lean = 0.38; P.ll = [0.55, 0.22, 0.9]; P.rl = [0.55, 0.22, 0.9];
+      P.side = 0.2 * A * s(t * 14); P.twist = 0.22 * A * s(t * 14);
+      P.la = [0.7, 0.3, 0.8]; P.ra = [0.7, 0.3, 0.8];
+      break;
+    default: break;
+  }
+}
+
+function relUpper(P, sym, t, A = 1) {
+  const s = Math.sin;
+  const move = Math.floor(t / 2) % 3;
+  switch (sym) {
+    case 'dance':
+      if (move === 1) { const up = s(t * 6) > 0; P.ra = up ? [2.7, 0.5, 0.1, 0] : [0.5, 0.9, 0.1, 0]; P.la = [0.4, 0.2, 1.6, 0]; }
+      else if (move === 2) { P.la = [1.4, 0.2 + 0.5 * s(t * 7), 1.4, 0]; P.ra = [1.4, 0.2 - 0.5 * s(t * 7), 1.4, 0]; P.side += 0.1 * s(t * 7); }
+      else { P.la = [0.8 + 0.45 * A * s(t * 8), 0.45, 1.35, 0]; P.ra = [0.8 - 0.45 * A * s(t * 8), 0.45, 1.35, 0]; }
+      P.twist += 0.25 * s(t * 8); P.y -= 0.025 * Math.abs(s(t * 8)); P.head[1] = 0.08 * s(t * 16);
+      break;
+    case 'beatbox': {
+      // 歩きながら：上半身だけ（「大きく」は止まって刻むので、ここでは小さくと同じ動き）
+      const lean0 = P.lean, side0 = P.side; beatSmall(P, t); P.lean += lean0; P.side += side0; P.y = 0;
+      break;
+    }
+    case 'bulb':
+      P.jitter = 0.03 * A; P.la = [0.3, 0.45, 0.25, 0]; P.ra = [0.3, 0.45, 0.25, 0]; P.twist += 0.1 * s(t * 26);
+      break;
+    case 'curse':
+      P.ra = [1.25 + 0.12 * s(t * 9), 0.15, 1.35, 0]; P.fingR = true;
+      if (A > 1) { P.la = [1.25 + 0.12 * s(t * 9 + 1), 0.15, 1.35, 0]; P.fingL = true; }
+      break;
+    case 'fart': {
+      const k = ease(clamp(t / 0.2, 0, 1)), buri = clamp((t - 0.55) / 0.3, 0, 1);
+      P.lean += 0.18 * k; P.y -= 0.03 * k; P.jitter = 0.01 * buri; P.side += 0.03 * buri * s(t * 30);
+      break;
+    }
+    case 'drunk':
+      if (t < 0.7) { P.head[1] = -0.35 * A * Math.sin((t / 0.7) * Math.PI); P.la = [0.9, 0.1, 1.9, 0]; }
+      break;
+    case 'sneeze':
+      if (t < 0.25) P.head[1] = -0.25 * A * (t / 0.25);
+      else if (t < 0.45) { P.head[1] = 0.35 * A; P.lean += 0.15 * A; }
+      break;
+    case 'bigbutt':
+      P.side += 0.16 * A * s(t * 16); P.twist += 0.18 * A * s(t * 16); P.lean += 0.08;
+      break;
+    default: break;
+  }
+}
+
+function burstPose(P, sym, t) {
+  const s = Math.sin, c = Math.cos;
+  switch (sym) {
+    case 'dance': {
+      if (t < 5.1) {
+        const beat = Math.floor(t * 2) % 2;
+        P.ra = beat ? [2.6, 0.7, 0.1] : [0.6, 0.9, 0.1];
+        P.la = [0.3, 0.5, 1.9];
+        P.twist = 0.35 * s(t * Math.PI * 2); P.side = 0.12 * s(t * Math.PI * 4);
+        P.ll = [0.3 * s(t * Math.PI * 2), 0.15, 0.4 + 0.3 * s(t * Math.PI * 4)];
+        P.rl = [-0.3 * s(t * Math.PI * 2), 0.15, 0.4 - 0.3 * s(t * Math.PI * 4)];
+        P.y = -0.05 * Math.abs(s(t * Math.PI * 4));
+      } else {
+        P.ra = [3.05, 0.35, 0]; P.la = [0.3, 0.5, 1.9]; P.lean = -0.18; P.side = -0.12;
+        P.ll = [0.2, 0.3, 0.1]; P.rl = [-0.1, 0.05, 0];
+      }
+      break;
+    }
+    case 'moonwalk': {
+      const ph = t * 6;
+      const a = s(ph) > 0;
+      P.ll = a ? [-0.35, 0.03, 0.05] : [0.05, 0.03, 0.9];
+      P.rl = a ? [0.05, 0.03, 0.9] : [-0.35, 0.03, 0.05];
+      P.lean = -0.16 + 0.06 * s(t * 3); P.roll = 0.12 * s(t * 2.3); P.head[1] = 0.15;
+      P.la = [0.6 + 0.4 * s(t * 5), 0.6 + 0.3 * s(t * 3.3), 0.5, 0]; P.ra = [0.6 - 0.4 * s(t * 5), 0.6 - 0.3 * s(t * 3.3), 0.5, 0];
+      break;
+    }
+    case 'breakdance': {
+      if (t < 7.2) t = t % 4.4;            // 滑り回っている間はウィンドミルとヘッドスピンを繰り返す
+      if (t < 2.5) {
+        // ウィンドミル：背中で転がりながら回る
+        P.pivot = 0.5; P.y = -0.35; P.pitch = -1.25; P.roll = 0.6 * s(t * 7); P.spin = t * 6.5;
+        P.ll = [0.6, 0.9 + 0.3 * s(t * 7), 0]; P.rl = [0.6, 0.9 - 0.3 * s(t * 7), 0];
+        P.la = [1.4, 0.4, 0.2]; P.ra = [1.4, 0.4, 0.2];
+      } else if (t < 5.0) {
+        // ヘッドスピン：逆立ちで回転
+        P.roll = Math.PI; P.y = 0.33; P.spin = (t - 2.5) * 9;
+        P.ll = [0.1, 0.55, 0]; P.rl = [0.1, 0.55, 0]; P.la = [2.6, 0.6, 0.6]; P.ra = [2.6, 0.6, 0.6];
+      } else {
+        // フリーズ：片手逆立ち
+        P.roll = Math.PI - 0.35; P.y = 0.15; P.spin = 2.5 * 9;
+        P.la = [3.1, 0.1, 0]; P.ra = [1.0, 1.2, 1.2]; P.ll = [0.6, 0.4, 1.2]; P.rl = [-0.3, 0.2, 0.1];
+      }
+      break;
+    }
+    case 'beatbox': {
+      if (t < 5.2) {
+        P.ra = [1.55, 0.05, 2.35]; P.la = [1.45, 0.05, 2.2];
+        const b = Math.abs(s(t * Math.PI * 2.4));
+        P.head[1] = 0.25 * b - 0.1; P.lean = 0.12 * b; P.y = -0.06 * b; P.side = 0.1 * s(t * Math.PI * 1.2);
+        P.ll[2] = P.rl[2] = 0.3 * b; P.ll[0] = P.rl[0] = 0.15 * b;
+      } else {
+        const k = clamp((t - 5.2) / 0.35, 0, 1);
+        P.ra = [lerp(1.5, 0.2, k), lerp(0.4, 0.6, k), 0]; P.la = [0.1, 0.2, 0.2]; P.lean = -0.1; P.head[1] = -0.15;
+      }
+      break;
+    }
+    case 'bulb':
+      P.la = [3.1, 0.12, 0]; P.ra = [3.1, 0.12, 0]; P.ll = [0, 0, 0]; P.rl = [0, 0, 0];
+      P.jitter = 0.01; P.y = 0.04 * Math.abs(s(t * 6));
+      break;
+    case 'fart': {
+      P.y = -0.3; P.lean = 0.42; P.ll = [1.0, 0.35, 1.6]; P.rl = [1.0, 0.35, 1.6];
+      P.la = [0.5, 0.8, 0.3]; P.ra = [0.5, 0.8, 0.3]; P.head[1] = -0.2;
+      const up = clamp(t / 0.6, 0, 1), down = clamp((t - 4.2) / 1.2, 0, 1);
+      P.inflate = 1 + 0.35 * ease(up) * (1 - ease(down)) + 0.03 * s(t * 20) * (1 - down);
+      break;
+    }
+    case 'curse': {
+      // キレて両手の中指を突き出し、足を踏み鳴らす
+      const ph = t * 5;
+      P.fingL = P.fingR = true;
+      P.ra = [1.5 + 0.35 * Math.max(0, s(ph)), 0.2, 1.0 - 0.6 * Math.max(0, s(ph)), 0];
+      P.la = [1.5 + 0.35 * Math.max(0, -s(ph)), 0.2, 1.0 - 0.6 * Math.max(0, -s(ph)), 0];
+      P.lean = 0.22 + 0.08 * s(ph * 2); P.head[0] = 0.25 * s(t * 3.3); P.head[1] = 0.15 * s(ph * 2);
+      P.ll = [0.5 * Math.max(0, s(ph)), 0.08, 0.8 * Math.max(0, s(ph))]; P.rl = [0.5 * Math.max(0, -s(ph)), 0.08, 0.8 * Math.max(0, -s(ph))];
+      P.y = -0.02 * Math.abs(s(ph));
+      break;
+    }
+    case 'drunk': {
+      // 四つんばいで這い回る：右手と左ひざ、左手と右ひざが一緒に前へ出る（進んだ距離で手足を運ぶ）
+      const k = ease(clamp(t / 0.8, 0, 1));
+      const gs = (P.ch && P.ch.gs) || 0, mv = clamp(gs / 0.5, 0, 1);
+      const ph = 2 * Math.PI * (((P.ch && P.ch.gp) || 0) * 1.9);
+      const sw = s(ph), lift = (v) => Math.max(0, v);
+      P.y = lerp(0, -0.3, k) - 0.02 * mv * Math.abs(c(ph)); P.lean = lerp(0, 1.32, k);
+      P.head[1] = lerp(0, -0.7, k) + 0.08 * s(t * 2.1); P.head[0] = (0.25 * s(t * 1.3) + 0.1 * mv * sw) * k;
+      P.la = [lerp(0.2, 1.32 + 0.38 * mv * sw, k), 0.14, lerp(0.3, 0.1 + 0.5 * mv * lift(sw), k), 0];
+      P.ra = [lerp(0.2, 1.32 - 0.38 * mv * sw, k), 0.14, lerp(0.3, 0.1 + 0.5 * mv * lift(-sw), k), 0];
+      P.ll = [lerp(0, 0.05 - 0.35 * mv * sw, k), 0.12, lerp(0, 1.5 + 0.25 * mv * lift(-sw), k)];
+      P.rl = [lerp(0, 0.05 + 0.35 * mv * sw, k), 0.12, lerp(0, 1.5 + 0.25 * mv * lift(sw), k)];
+      P.roll = (0.08 * s(t * 1.7) + 0.06 * mv * sw) * k; P.twist = 0.1 * mv * sw * k;
+      break;
+    }
+    case 'drunkOld': {
+      if (t < 3) {
+        const ph = t * 4;
+        P.roll = 0.28 * s(t * 2.6); P.head[1] = 0.25 * s(t * 2.1); P.head[0] = 0.3 * s(t * 1.3);
+        P.ll = [0.4 * s(ph), 0.2, Math.max(0, -s(ph)) * 0.8]; P.rl = [-0.4 * s(ph), 0.2, Math.max(0, s(ph)) * 0.8];
+        P.la = [0.4, 0.8 + 0.3 * s(t * 3), 0.5]; P.ra = [0.6, 0.6, 0.8];
+      } else if (t < 4.4) {
+        const k = ease(clamp((t - 3) / 1.2, 0, 1));
+        P.y = lerp(0, -0.62, k); P.ll = [lerp(0, 1.45, k), 0.25, lerp(0, 0.2, k)]; P.rl = [lerp(0, 1.45, k), 0.25, lerp(0, 0.2, k)];
+        P.lean = lerp(0, -0.35, k); P.roll = 0.15 * (1 - k); P.la = [0.3, 0.6, 0.3]; P.ra = [0.3, 0.6, 0.3];
+      } else {
+        P.y = -0.62; P.ll = [1.45, 0.25, 0.2]; P.rl = [1.45, 0.25, 0.2]; P.lean = -0.35; P.head[0] = 0.2;
+        P.la = [0.3, 0.6, 0.3]; P.ra = [2.6, 0.45 + 0.3 * s(t * 9), 0.5];
+      }
+      break;
+    }
+    case 'sneeze': {
+      if (t < 1.6) {
+        const h1 = Math.max(0, s(clamp(t / 0.7, 0, 1) * Math.PI)), h2 = Math.max(0, s(clamp((t - 0.75) / 0.75, 0, 1) * Math.PI));
+        const k = Math.max(h1, h2);
+        P.head[1] = -0.5 * k; P.lean = -0.2 * k; P.la = [0.5, 0.3, 0.4]; P.ra = [0.5, 0.3, 0.4];
+      } else if (t < 2.1) {
+        const k = ease(clamp((t - 1.6) / 0.5, 0, 1));
+        P.pivot = 0; P.pitch = -1.3 * k; P.y = 0.25 * k; P.lean = 0.5 * (1 - k); P.head[1] = 0.4;
+        P.la = [1.6, 0.8, 0.2]; P.ra = [1.6, 0.8, 0.2]; P.ll = [0.9 * k, 0.2, 0]; P.rl = [0.7 * k, 0.2, 0];
+      } else {
+        P.y = -0.62; P.ll = [1.45, 0.25, 0.15]; P.rl = [1.45, 0.25, 0.15]; P.lean = -0.4;
+        P.head[0] = 0.25 * s(t * 3); P.head[1] = 0.15 * s(t * 2.2); P.la = [0.2, 0.7, 0.2]; P.ra = [0.2, 0.7, 0.2];
+      }
+      break;
+    }
+    case 'bigbutt': {
+      const ph = t * 7.5;
+      P.y = -0.62; P.ll = [1.45, 0.15, 0.1 + 0.15 * Math.max(0, s(ph))]; P.rl = [1.45, 0.15, 0.1 + 0.15 * Math.max(0, -s(ph))];
+      P.roll = 0.22 * s(ph); P.twist = 0.25 * s(ph); P.lean = 0.1;
+      P.la = [0.8, 0.6, 0.5 + 0.3 * s(ph)]; P.ra = [0.8, 0.6, 0.5 - 0.3 * s(ph)];
+      break;
+    }
+    default: break;
+  }
+}
+
+// 前のポーズから次のポーズへなめらかにつなぐ（キャラごとに状態を持つ）
+const ARR = ['head', 'la', 'ra', 'll', 'rl'];
+const NUMS = ['y', 'pitch', 'pivot', 'x', 'z', 'lean', 'twist', 'side', 'inflate', 'jitter'];
+const ANGS = ['roll', 'spin'];
+const wrap = (d) => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
+export function blendPose(st, target, anim, dt) {
+  if (!st.cur) { st.cur = JSON.parse(JSON.stringify(target)); st.anim = anim; st.since = 1; return st.cur; }
+  if (anim !== st.anim) { st.anim = anim; st.since = 0; }
+  st.since += dt;
+  const rate = st.since < 0.4 ? 11 : 26;
+  // 歩き・走りは足が滑らないよう、切り替え直後以外はそのまま使う
+  const k = (st.since >= 0.4 && (anim === 'walk' || anim === 'run')) ? 1 : 1 - Math.exp(-dt * rate);
+  const cur = st.cur;
+  for (const n of NUMS) cur[n] += (target[n] - cur[n]) * k;
+  for (const n of ANGS) cur[n] += wrap(target[n] - cur[n]) * k;
+  for (const n of ARR) {
+    const a = cur[n], b = target[n];
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) a[i] = (a[i] || 0) + ((b[i] || 0) - (a[i] || 0)) * k;
+  }
+  cur.can = target.can;
+  return cur;
+}
+
+const HSV = (h, sat, v) => {
+  const f = (n) => { const k = (n + h * 6) % 6; return v - v * sat * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)];
+};
+export { HSV };
+
+// 1体描画。ch = {x,y,z,yaw,type,anim,animT,glow,butt,sway,flags}
+export function drawChar(R, ch, time, lod = 0) {
+  const P = ch.pose || poseFor(ch.anim || 'idle', ch.animT || 0, ch);
+  const armed = ch.type === 'r' && !(ch.anim || '').startsWith('down');
+  const detail = !R.shadowPass && lod === 0;
+  const SPH = lod > 0 || R.shadowPass ? 'sphereLo' : 'sphere';
+  const suitBase = SUIT[ch.type] || SUIT.y;
+  const smoothBase = SUIT_SMOOTH[ch.type] || SUIT_SMOOTH.y;
+  const packMat = PACK[ch.type] || PACK.y;
+  let emis = null;
+  if (ch.glow > 0.01) {
+    const fl = 0.85 + 0.15 * Math.sin(time * 23) * Math.sin(time * 7);
+    if (ch.anim === 'burst:bulb') {
+      const hc = HSV((time * 0.8) % 1, 0.55, 1);
+      emis = hc.map((v) => v * 0.9 * fl);
+    } else emis = [1.0 * ch.glow * fl, 0.62 * ch.glow * fl, 0.22 * ch.glow * fl];
+  }
+  const suit = emis ? Object.assign({}, suitBase, { e: emis }) : suitBase;
+  const smooth = emis ? Object.assign({}, smoothBase, { e: emis }) : smoothBase;
+
+  let jx = 0, jz = 0, jy = 0;
+  if (P.jitter) { jx = (Math.random() - 0.5) * P.jitter * 2; jz = (Math.random() - 0.5) * P.jitter * 2; jy = (Math.random() - 0.5) * P.jitter; }
+  if (ch.flags & 1) { jx += (Math.random() - 0.5) * 0.025; jz += (Math.random() - 0.5) * 0.025; }
+
+  const root = new Xf().t(ch.x + jx, (ch.y || 0) + jy, ch.z + jz).s(BODY_K).ry(ch.yaw || 0).t(P.x, P.y, P.z)
+    .t(0, P.pivot, 0).ry(P.spin).rz(P.roll).rx(P.pitch).t(0, -P.pivot, 0);
+
+  // 体：1枚の皮（服）と、長靴・手袋（黒）。骨の動きに合わせて曲げる
+  const xs = boneXfs(root, P, XFS);
+  const inv = restInverse();
+  for (let b = 0; b < NB; b++) { M4.mul(xs[b].m, inv[b], TMP); BONE_BUF.set(TMP, b * 16); }
+  const meshes = bodyMeshes(R);
+  const low = lod > 0 || R.shadowPass;
+  R.drawSkinned(low ? meshes.suitLo : meshes.suit, BONE_BUF, suit);
+  R.drawSkinned(low ? meshes.blackLo : meshes.black, BONE_BUF, BLACK);
+  // 顔：首の付け根まである、上が広く下がすぼまる黒いバイザー（フードの窓にはまっている）
+  R.drawSkinned(low ? meshes.visorLo : meshes.visor, BONE_BUF, VISOR);
+  // 大きくなったお尻（デカ尻）
+  const butt = Math.max(1, ch.butt || 1);
+  if (butt > 1.05) {
+    const bw = root.clone().t(0, HIP + 0.0, -0.07 - 0.07 * (butt - 1)).rz(P.side * 0.8).s(0.36 * butt, 0.28 * Math.sqrt(butt), 0.25 * butt);
+    R.draw(SPH, bw.m, smooth);
+  }
+  const torso = xs[1], head = xs[2];
+  if (detail) {
+    // 胸の黒い排気弁
+    R.draw(SPH, torso.clone().t(0, 0.37, 0.128).rx(-0.2).s(0.062, 0.062, 0.04).m, BLACK);
+    if (ch.type === 'r') {
+      R.draw('box', torso.clone().t(0.12, 0.42, 0.13).rx(-0.3).s(0.12, 0.08, 0.02).m, BADGE);
+      R.draw(SPH, head.clone().t(0, 0.2, 0.13).s(0.06).m, LAMP);
+    }
+  }
+  // 手に持つもの・指
+  for (const side of [1, -1]) {
+    const el = xs[side > 0 ? 8 : 10];
+    if ((side < 0 && P.fingR) || (side > 0 && P.fingL)) R.draw('cyl', el.clone().t(0, -0.47, 0.02).s(0.035, 0.15, 0.035).m, BLACK);
+    if (P.can && side < 0) R.draw('cyl', el.clone().t(0, -0.38, 0.06).s(0.08, 0.14, 0.08).m, CAN);
+    if (armed && side < 0) {
+      // 監視員の銃
+      R.draw('box', el.clone().t(0, -0.42, 0.05).s(0.08, 0.42, 0.12).m, BLACK);
+      R.draw('box', el.clone().t(0, -0.3, -0.08).s(0.06, 0.1, 0.17).m, BLACK);
+      if (detail) R.draw('cyl', el.clone().t(0, -0.64, 0.07).s(0.04, 0.06, 0.04).m, TAPE);
+    }
+  }
+}
+const XFS = new Array(NB), BONE_BUF = new Float32Array(NB * 16), TMP = new Float32Array(16);
+// 圧縮した体のデータを解いて、レンダラーごとに1回だけ作る
+const MESH_CACHE = new WeakMap();
+function b64(s) {
+  if (typeof atob === 'function') { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  return new Uint8Array(Buffer.from(s, 'base64'));
+}
+function decode(d) {
+  const pb = b64(d.pos), nb = b64(d.nrm), sb = b64(d.sk), ib = b64(d.idx);
+  const p16 = new Int16Array(pb.buffer, pb.byteOffset, d.n * 3), n8 = new Int8Array(nb.buffer, nb.byteOffset, d.n * 3);
+  const pos = new Float32Array(d.n * 3), nrm = new Float32Array(d.n * 3), sk = new Float32Array(d.n * 4);
+  for (let i = 0; i < d.n * 3; i++) { pos[i] = p16[i] / QP; nrm[i] = n8[i] / 127; }
+  for (let v = 0; v < d.n; v++) { sk[v * 4] = sb[v * 3]; sk[v * 4 + 1] = sb[v * 3 + 1]; sk[v * 4 + 2] = sb[v * 3 + 2] / 255; }
+  const idx = new Uint16Array(ib.buffer.slice(ib.byteOffset, ib.byteOffset + d.t * 6));
+  return { n: d.n, pos, nrm, sk, idx };
+}
+function bodyMeshes(R) {
+  let m = MESH_CACHE.get(R);
+  if (m) return m;
+  m = { suit: R.makeSkinned(decode(BODY.suit)), black: R.makeSkinned(decode(BODY.black)), visor: R.makeSkinned(decode(BODY.visor)),
+    suitLo: R.makeSkinned(decode(BODY.suitLo)), blackLo: R.makeSkinned(decode(BODY.blackLo)), visorLo: R.makeSkinned(decode(BODY.visorLo)) };
+  MESH_CACHE.set(R, m);
+  return m;
+}
+
+// 床に落とす接地影（シャドウマップが使えないとき用）
+export function drawBlob(R, ch) {
+  const s = 1.0 - Math.min(0.5, ch.y || 0);
+  R.draw('disc', new Xf().t(ch.x, 0.015, ch.z).s(s, 1, s).m, { c: [0, 0, 0], a: 0.3, u: 1 });
+}

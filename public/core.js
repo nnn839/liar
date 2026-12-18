@@ -1,0 +1,1289 @@
+// LIAR のゲーム処理（サーバーとオフライン版で共用）
+import {
+  TICK_HZ, WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, SYMPTOM_KEYS, PRESETS, BOXES, SEATS, VENDING, BLOCKS, DOORS,
+  segmentBlocked, segBox, rayWallDist, angleDiff, inBox, collide, LOBBY, HALF_W, HALF_D, NPC_MIN, NPC_MAX, drunkAmount, sweepCollide, BODY_GAP, MAX_PLAYERS,
+} from './shared.js';
+
+export function createGame(opts = {}) {
+const log = opts.log || (() => {});
+// ------------------------------------------------------------
+// ナビゲーション（NPCの移動用グラフ）
+// ------------------------------------------------------------
+const NODES = [];
+for (let x = -HALF_W + 1; x < HALF_W; x += 2) for (let z = -HALF_D + 1; z < HALF_D; z += 2) {
+  if (BOXES.some((b) => inBox(x, z, b, 0.55))) continue;
+  NODES.push({ x, z, kind: 'grid', adj: [] });
+}
+// 出入り口の真ん中にも点を置く（エリアの壁をまたぐ道になる）
+for (const d of DOORS) {
+  if (BOXES.some((b) => inBox(d.x, d.z, b, 0.4))) continue;
+  NODES.push({ x: d.x, z: d.z, kind: 'grid', adj: [] });
+}
+const GRID_COUNT = NODES.length;
+for (const s of SEATS) { s.node = NODES.length; NODES.push({ x: s.ax, z: s.az, kind: 'seat', seat: s.id, adj: [] }); }
+for (const v of VENDING) { v.node = NODES.length; NODES.push({ x: v.ax, z: v.az, kind: 'vend', adj: [] }); }
+function clearPath(a, b) {
+  return !BOXES.some((bx) => segBox(a.x, a.z, b.x, b.z, bx, 0.42));
+}
+for (let i = 0; i < NODES.length; i++) for (let j = i + 1; j < NODES.length; j++) {
+  const a = NODES[i], b = NODES[j];
+  const d = Math.hypot(a.x - b.x, a.z - b.z);
+  const lim = (a.kind === 'grid' && b.kind === 'grid') ? 2.9 : 3.2;
+  if (d <= lim && clearPath(a, b)) { a.adj.push(j); b.adj.push(i); }
+}
+// 曲がった壁の裏など、ほかとつながっていない点は使わない（いちばん大きなつながりだけ残す）
+{
+  const comp = new Array(NODES.length).fill(-1);
+  let bestC = -1, bestN = 0;
+  for (let i = 0; i < NODES.length; i++) {
+    if (comp[i] !== -1) continue;
+    const q = [i]; comp[i] = i; let n = 0;
+    while (q.length) { const k = q.pop(); n++; for (const m of NODES[k].adj) if (comp[m] === -1) { comp[m] = i; q.push(m); } }
+    if (n > bestN) { bestN = n; bestC = i; }
+  }
+  for (let i = 0; i < NODES.length; i++) if (comp[i] !== bestC) NODES[i].dead = true;
+}
+const LIVE = [];
+for (let i = 0; i < GRID_COUNT; i++) if (!NODES[i].dead) LIVE.push(i);
+const liveNode = () => LIVE[Math.floor(Math.random() * LIVE.length)];
+function nearestNode(x, z) {
+  let best = LIVE[0], bd = Infinity;
+  for (let i = 0; i < GRID_COUNT; i++) {
+    const n = NODES[i];
+    if (n.dead) continue;
+    const d = (n.x - x) ** 2 + (n.z - z) ** 2;
+    if (d < bd && !segmentBlocked(x, z, n.x, n.z, 0)) { bd = d; best = i; }
+  }
+  return best;
+}
+function bfs(from, to) {
+  if (from === to) return [to];
+  const prev = new Array(NODES.length).fill(-1);
+  prev[from] = from;
+  const q = [from];
+  while (q.length) {
+    const n = q.shift();
+    for (const m of NODES[n].adj) {
+      if (prev[m] !== -1) continue;
+      prev[m] = n;
+      if (m === to) {
+        const path = [m];
+        let c = n;
+        while (c !== from) { path.unshift(c); c = prev[c]; }
+        return path;
+      }
+      q.push(m);
+    }
+  }
+  return null;
+}
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const newId = () => 'c' + Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
+
+// ------------------------------------------------------------
+// ゲーム状態
+// ------------------------------------------------------------
+const players = new Map();   // token -> player
+let pidSeq = 1;
+const G = {
+  phase: 'lobby',
+  settings: { preset: 'normal', time: PRESETS.normal.time, npc: PRESETS.normal.npc, watchers: 1, bots: opts.offline ? 2 : 0 },
+  phaseEnd: 0, endsAt: 0, rollCdUntil: 0,
+  npcs: [], seatTaken: new Map(), result: null, round: 0,
+};
+
+function newChar(x, z) {
+  return { id: newId(), x, y: 0, z, yaw: rand(-Math.PI, Math.PI), cy: 0, anim: 'idle', dash: false, moving: false, seat: -1 };
+}
+function randomSpawnInBlock(blockId) {
+  const b = BLOCKS.find((k) => k.id === blockId) || pick(BLOCKS);
+  const cand = NODES.filter((n, i) => i < GRID_COUNT && !n.dead && n.x >= b.x0 && n.x < b.x1 && n.z >= b.z0 && n.z < b.z1);
+  const n = cand.length ? pick(cand) : NODES[liveNode()];
+  const [x, z] = collide(n.x + rand(-0.8, 0.8), n.z + rand(-0.8, 0.8));
+  return { x, z };
+}
+
+function lobbySpawn() {
+  const [x, z] = collide(rand(-LOBBY.hw + 1.5, LOBBY.hw - 1.5), rand(-LOBBY.hd + 1.5, LOBBY.hd - 2), 0.35, { map: 'lobby' });
+  return { x, z };
+}
+function resetRoundState(p) {
+  p.inGame = false; p.role = null; p.sym = null; p.choices = null; p.spawnBlock = null; p.picked = false;
+  p.gauge = 0; p.alive = true; p.endureUntil = 0; p.endureCdUntil = 0;
+  p.drinkStart = 0; p.drinkCdUntil = 0; p.relCdUntil = 0; p.releasing = false; p.relAnimUntil = 0;
+  p.burstUntil = 0; p.bullets = RULES.bulletsMax; p.regenAcc = 0; p.shotCdUntil = 0;
+  p.presneezeAt = 0; p.knockAt = 0; p.drainLeft = 0; p.ragdollUntil = 0; p.ragdoll = null; p.beatAt = 0; p.beatN = 0; p.relStrong = false; p.relStart = 0; p.relAnimStrong = false;
+  p.relLv = 0; p.enduring = false; p.bdir = 0; p.bnext = 0;
+  p.hiccupAt = 0; p.mutterAt = 0; p.soberAt = 0; p.kickCdUntil = 0; p.kickUntil = 0; p.mul = 1;
+}
+
+function lobbyInfo() {
+  return {
+    t: 'lobby', phase: G.phase, settings: G.settings,
+    players: [...players.values()].map((p) => ({
+      pid: p.pid, name: p.name, ready: p.ready, ww: p.wantWatcher, conn: !!p.conn || !!p.bot, host: p.host, inGame: p.inGame, bot: !!p.bot,
+    })),
+  };
+}
+function broadcast(obj) {
+  const s = JSON.stringify(obj);
+  for (const p of players.values()) if (p.conn) p.conn.send(s);
+}
+function broadcastLobby() { broadcast(lobbyInfo()); }
+
+function sendPhase(p) {
+  if (!p.conn) return;
+  const now = Date.now();
+  const msg = { t: 'phase', phase: G.phase, inGame: p.inGame, role: p.role };
+  if (G.phase === 'prep' && p.inGame) {
+    msg.choices = p.choices; msg.sym = p.sym; msg.block = p.spawnBlock; msg.picked = p.picked;
+    msg.endsIn = G.phaseEnd - now;
+    const inG = [...players.values()].filter((q) => q.inGame);
+    msg.info = { players: inG.length, watchers: inG.filter((q) => q.role === 'watcher').length, npc: G.settings.npc, time: G.settings.time };
+  }
+  if (G.phase === 'countdown' || G.phase === 'game' || G.phase === 'result') {
+    msg.endsIn = (G.phase === 'game' ? G.endsAt : G.phaseEnd) - now;
+    if (p.inGame) {
+      msg.sym = p.sym; msg.charId = p.char.id; msg.alive = p.alive;
+      msg.x = p.char.x; msg.z = p.char.z; msg.yaw = p.char.yaw; msg.seat = p.char.seat;
+    }
+    if (!p.inGame || !p.alive || G.phase === 'result') msg.roster = roster();
+    // 保菌者には、ほかの保菌者が誰か教える（白い光で縁どって見せる）
+    if (p.inGame && p.role === 'hazmat') msg.mates = [...players.values()].filter((q) => q !== p && q.inGame && q.role === 'hazmat').map((q) => q.char.id);
+  }
+  if (G.phase === 'result') msg.result = G.result;
+  if (G.phase === 'lobby') { msg.charId = p.char.id; msg.x = p.char.x; msg.z = p.char.z; msg.yaw = p.char.yaw; }
+  p.conn.send(msg);
+}
+function roster() {
+  return [...players.values()].filter((p) => p.inGame).map((p) => ({ charId: p.char.id, name: p.name, role: p.role }));
+}
+
+function setPhase(phase) {
+  G.phase = phase;
+  for (const p of players.values()) sendPhase(p);
+  broadcastLobby();
+}
+
+// ------------------------------------------------------------
+// 接続とメッセージ
+// ------------------------------------------------------------
+function connect(conn) {
+  let p = null;
+  const onMessage = (raw) => {
+    let m;
+    try { m = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { return; }
+    if (!m || typeof m.t !== 'string') return;
+    if (!p) {
+      if (m.t !== 'hello') return;
+      const token = String(m.token || '').slice(0, 64);
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(token)) return;
+      p = players.get(token);
+      if (p) {
+        if (p.conn && p.conn !== conn) p.conn.close();
+        p.conn = conn;
+        if (m.name) p.name = cleanName(m.name);
+      } else {
+        const name = cleanName(m.name);
+        if (!name) { conn.send({ t: 'needName' }); return; }
+        // 満員（最大6人）なら入れない。だれかが抜けたら、もう一度「参加する」で入れる
+        if (players.size >= MAX_PLAYERS) { conn.send({ t: 'full', max: MAX_PLAYERS }); log(`満員のため参加できず: ${name}`); return; }
+        p = { token, pid: pidSeq++, name, conn, host: false, ready: false, wantWatcher: false, lastSeen: Date.now() };
+        resetRoundState(p);
+        const s = lobbySpawn();
+        p.char = newChar(s.x, s.z);
+        players.set(token, p);
+        log(`参加: ${name}`);
+      }
+      p.host = !!conn.isLocal;
+      p.lastSeen = Date.now();
+      conn.send({ t: 'welcome', pid: p.pid, name: p.name, host: p.host, offline: !!opts.offline });
+      sendPhase(p);
+      broadcastLobby();
+      return;
+    }
+    p.lastSeen = Date.now();
+    handle(p, m);
+  };
+  const onClose = () => {
+    if (p && p.conn === conn) {
+      p.conn = null;
+      p.lastSeen = Date.now();
+      if (G.phase === 'lobby') p.ready = false;
+      broadcastLobby();
+      checkStart();
+    }
+  };
+  return { onMessage, onClose };
+}
+function cleanName(n) {
+  return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12);
+}
+
+function handle(p, m) {
+  const now = Date.now();
+  switch (m.t) {
+    case 'name': { const n = cleanName(m.name); if (n) { p.name = n; broadcastLobby(); } break; }
+    case 'ready': if (G.phase === 'lobby') { p.ready = !!m.v; broadcastLobby(); checkStart(); } break;
+    case 'wantWatcher': if (G.phase === 'lobby') { p.wantWatcher = !!m.v; broadcastLobby(); } break;
+    case 'settings': if (p.host && G.phase === 'lobby') { applySettings(m); broadcastLobby(); } break;
+    case 'pickSym':
+      if (G.phase === 'prep' && p.inGame && p.role === 'hazmat' && p.choices && p.choices.includes(m.sym)) {
+        p.sym = m.sym; checkPrepDone(); sendPhase(p);
+      }
+      break;
+    case 'pickBlock':
+      if (G.phase === 'prep' && p.inGame && BLOCKS.some((b) => b.id === m.block)) {
+        p.spawnBlock = m.block; checkPrepDone(); sendPhase(p);
+      }
+      break;
+    case 'st': onState(p, m, now); break;
+    case 'sit': onSit(p); break;
+    case 'stand': freeSeat(p); break;
+    case 'vend': onVend(p, now); break;
+    case 'endureOn':
+      // 我慢は押している間だけ（最長 endureTime 秒）。離すと endureCd 秒は使えない
+      if (G.phase === 'game' && p.inGame && p.role === 'hazmat' && p.alive && now >= p.burstUntil && now >= p.endureCdUntil && !p.enduring) {
+        p.enduring = true; p.endureUntil = now + RULES.endureTime * 1000;
+      }
+      break;
+    case 'endureOff': endEndure(p, now); break;
+    case 'relOn': case 'relOff': case 'rel': onRelease(p, m.t, now, m.s); break;
+    case 'kick': onKick(p, now); break;
+    case 'rollcall': onRollCall(p, now); break;
+    case 'shoot': onShoot(p, m, now); break;
+    case 'dbg': if (opts.offline) onDebug(p, m, now); break;
+    default: break;
+  }
+}
+
+function applySettings(m) {
+  const s = G.settings;
+  if (m.preset && (PRESETS[m.preset] || m.preset === 'custom')) {
+    s.preset = m.preset;
+    if (PRESETS[m.preset]) { s.time = PRESETS[m.preset].time; s.npc = PRESETS[m.preset].npc; }
+  }
+  if (s.preset === 'custom') {
+    if (Number.isFinite(m.time)) s.time = Math.max(60, Math.min(600, Math.round(m.time / 30) * 30));
+    if (Number.isFinite(m.npc)) s.npc = Math.max(NPC_MIN, Math.min(NPC_MAX, Math.round(m.npc / 5) * 5));
+  }
+  if (Number.isFinite(m.watchers)) s.watchers = Math.max(1, Math.min(4, Math.round(m.watchers)));
+  if (opts.offline && Number.isFinite(m.bots)) { s.bots = Math.max(1, Math.min(MAX_PLAYERS - 1, Math.round(m.bots))); syncBots(); }
+}
+
+function canMove(p) {
+  if (G.phase === 'lobby') return true;
+  if (G.phase === 'game') return p.inGame && p.alive;
+  return false;
+}
+
+function onState(p, m, now) {
+  if (!canMove(p)) return;
+  const c = p.char;
+  const num = (v, d) => (Number.isFinite(v) ? v : d);
+  let x = num(m.x, c.x), z = num(m.z, c.z);
+  // 速度の上限チェック（ワープ防止のゆるい制限）
+  const dist = Math.hypot(x - c.x, z - c.z);
+  if (dist > 6) { x = c.x; z = c.z; }
+  const lob = G.phase === 'lobby';
+  const lw = lob ? LOBBY.hw : HALF_W, ld = lob ? LOBBY.hd : HALF_D;
+  if (!p.bot) {
+    // 背中の方向へ動いた（ムーンウォーク）
+    const yw = num(m.yaw, c.yaw), mx = x - c.x, mz = z - c.z, md = Math.hypot(mx, mz);
+    if (md > 0.01 && (Math.sin(yw) * mx + Math.cos(yw) * mz) / md < -0.7) c.backAt = now;
+  }
+  c.x = Math.max(-lw, Math.min(lw, x)); c.z = Math.max(-ld, Math.min(ld, z));
+  if (p.bot) return;
+  c.y = Math.max(0, Math.min(3, num(m.y, 0)));
+  c.yaw = num(m.yaw, c.yaw); c.cy = num(m.cy, c.cy);
+  c.anim = typeof m.a === 'string' ? m.a.slice(0, 16) : 'idle';
+  c.dash = !!m.d && !!m.m; c.moving = !!m.m;
+  if (c.seat >= 0 && c.anim !== 'sit') freeSeat(p);
+  if (p.drinkStart && now - p.drinkStart < (RULES.drinkBuy + RULES.drinkSip) * 1000 && c.moving) {
+    // 飲んでいる途中で動いたら中断
+    p.drinkStart = 0;
+  }
+}
+
+function seatOwner(seatId) { return G.seatTaken.get(seatId); }
+function freeSeat(p) {
+  const c = p.char;
+  if (c.seat >= 0 && G.seatTaken.get(c.seat) === p.char.id) G.seatTaken.delete(c.seat);
+  c.seat = -1;
+}
+function onSit(p) {
+  if (!canMove(p)) return;
+  const c = p.char;
+  let best = null, bd = 1.6;
+  for (const s of SEATS) {
+    if (G.seatTaken.has(s.id)) continue;
+    const d = Math.min(Math.hypot(s.ax - c.x, s.az - c.z), Math.hypot(s.x - c.x, s.z - c.z));
+    if (d < bd) { bd = d; best = s; }
+  }
+  if (!best) { p.conn && p.conn.send({ t: 'ev', k: 'toast', msg: '近くに空いている席がありません' }); return; }
+  freeSeat(p);
+  c.seat = best.id; G.seatTaken.set(best.id, c.id);
+  c.x = best.x; c.z = best.z; c.yaw = best.face; c.anim = 'sit';
+  p.conn && p.conn.send({ t: 'ev', k: 'seat', seat: best.id, x: best.x, z: best.z, yaw: best.face });
+}
+function onVend(p, now) {
+  if (!canMove(p)) return;
+  const c = p.char;
+  const v = VENDING.find((k) => Math.hypot(k.ax - c.x, k.az - c.z) < 1.6);
+  if (!v) { p.conn && p.conn.send({ t: 'ev', k: 'toast', msg: '自販機の前で使えます' }); return; }
+  if (now < p.drinkCdUntil) { p.conn && p.conn.send({ t: 'ev', k: 'toast', msg: 'まだ飲めません' }); return; }
+  const dur = (RULES.drinkBuy + RULES.drinkSip) * 1000;
+  if (p.sym === 'drunk' && p.role === 'hazmat') p.soberAt = now + dur;
+  p.drinkStart = now;
+  p.drinkCdUntil = now + dur + RULES.drinkCd * 1000;
+  c.yaw = v.face + Math.PI;
+  p.conn && p.conn.send({ t: 'ev', k: 'drink', dur, yaw: c.yaw });
+  emitSound('vend', c.x, c.z);
+}
+function drinking(p, now) { return p.drinkStart && now - p.drinkStart < (RULES.drinkBuy + RULES.drinkSip) * 1000; }
+function drinkActive(p, now) {
+  const t0 = p.drinkStart + (RULES.drinkBuy + RULES.drinkSip) * 1000;
+  return p.drinkStart && now >= t0 && now < t0 + RULES.drinkEffect * 1000;
+}
+
+function endEndure(p, now) {
+  if (!p.enduring) return;
+  p.enduring = false; p.endureUntil = Math.min(p.endureUntil, now);
+  p.endureCdUntil = now + RULES.endureCd * 1000;
+}
+// lvIn：レベルを選べる症状のレベル（0〜）。ほかの症状では無視
+function onRelease(p, kind, now, lvIn = 0) {
+  if (G.phase !== 'game' || !p.inGame || p.role !== 'hazmat' || !p.alive || !p.sym) return;
+  const S = SYMPTOMS[p.sym];
+  if (now < p.burstUntil) return;
+  const lv = S.ctrl === 'level' ? Math.max(0, Math.min(S.lv.length - 1, Math.floor(Number(lvIn) || 0))) : 0;
+  if (S.type === 'hold') setReleasing(p, kind === 'relOn', now, lv);
+  else if (kind === 'rel') {
+    if (now < p.relCdUntil) return;
+    const amt = S.ctrl === 'tap' ? RULES.singleTap : lv ? RULES.singleStrong : RULES.singleWeak;
+    // ビートボックスはフレーズに合わせて少しずつ減る（drainDur 秒で減りきる）。ほかはすぐ減る
+    if (S.drainDur) { p.drainLeft = amt; p.drainRate = amt / S.drainDur[lv]; }
+    else p.gauge = Math.max(0, p.gauge - amt);
+    p.relCdUntil = now + S.cd * 1000;
+    p.relAnimUntil = now + (S.relAnim ? S.relAnim[lv] : 1.3) * 1000; p.relAnimStrong = lv > 0;
+    if (p.char.seat >= 0) freeSeat(p);
+    const snd = { drunk: 'burp', sneeze: 'sneezeS', beatbox: 'beat' }[p.sym];
+    if (snd) emitSound(snd, p.char.x, p.char.z, { small: !lv });
+  }
+}
+// 長押し発散の開始・終了（プレイヤーもボットもここを通る）
+function setReleasing(p, on, now, lv = 0) {
+  const S = SYMPTOMS[p.sym], c = p.char;
+  if (!S) return;
+  if (on) {
+    if (!p.releasing) {
+      if (now < p.relCdUntil) return;                  // おならは出したあと少し出せない
+      p.relStart = now;
+      if (S.relStart) p.gauge = Math.max(0, p.gauge - S.relStart);
+      if (p.sym === 'fart') emitSound('fartOn', c.x, c.z, { id: c.id });
+    }
+    p.releasing = true; p.relLv = lv; p.relStrong = lv > 0;
+    if (c.seat >= 0) freeSeat(p);
+  } else if (p.releasing) {
+    p.releasing = false; p.relLv = 0; p.relStrong = false;
+    if (S.cd) p.relCdUntil = now + S.cd * 1000;
+    if (p.sym === 'fart') emitSound('fartOff', c.x, c.z, { id: c.id, dur: now - p.relStart });
+  }
+}
+// 長押し発散の減り方（1秒あたり%）
+function holdRelief(p, now) {
+  const S = SYMPTOMS[p.sym], c = p.char;
+  let r = S.lvRate ? S.lvRate[p.relLv || 0] : S.ctrl === 'level' ? (p.relStrong ? RULES.relStrong : RULES.relWeak) : (S.relRate || RULES.relHold);
+  if (S.moves) r *= S.moves[Math.floor((now - p.relStart) / 2000) % S.moves.length];
+  if (p.sym === 'moonwalk') r = now - (c.backAt || 0) < 500 ? r : 0;  // 進む方向に背を向けて動いている間だけ
+  if (p.sym === 'bigbutt') r *= 1.25 - 0.75 * p.gauge / 100;        // 大きいほど戻りにくい
+  if (p.sym === 'curse' && facingWatcher(p)) r *= 1.5;               // 監視員に向けるとすっきり
+  return r;
+}
+function facingWatcher(p) {
+  const c = p.char;
+  for (const w of players.values()) {
+    if (!w.inGame || w.role !== 'watcher') continue;
+    const dx = w.char.x - c.x, dz = w.char.z - c.z, d = Math.hypot(dx, dz);
+    if (d > RULES.nearWatcher) continue;
+    if (Math.abs(angleDiff(Math.atan2(dx, dz), c.yaw)) > Math.PI / 3) continue;
+    if (!segmentBlocked(c.x, c.z, w.char.x, w.char.z, 1.7)) return true;
+  }
+  return false;
+}
+
+// キック（保菌者。ロビーでは誰でも）
+function onKick(p, now) {
+  if (!canMove(p)) return;
+  if (G.phase === 'game' && (p.role !== 'hazmat' || now < p.burstUntil)) return;
+  if (now < (p.kickCdUntil || 0)) return;
+  p.kickCdUntil = now + RULES.kickCd * 1000; p.kickUntil = now + 650;
+  const c = p.char, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+  const lob = G.phase === 'lobby';
+  // 試合中に蹴れるのは保菌者だけ（NPC・監視員には当たらない）。ロビーではだれでも
+  const cand = [];
+  for (const q of players.values()) {
+    if (q === p || now < (q.ragdollUntil || 0)) continue;
+    if (lob ? (q.conn || q.bot) : (q.inGame && q.alive && q.role === 'hazmat' && now >= q.burstUntil)) cand.push({ q, x: q.char.x, z: q.char.z });
+  }
+  let best = null, bd = RULES.kickRange;
+  for (const o of cand) {
+    const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz);
+    if (d < 0.05 || d > bd || (dx * fx + dz * fz) / d < 0.45) continue;
+    bd = d; best = o;
+  }
+  broadcast({ t: 'ev', k: 'kick', id: c.id, hit: !!best });
+  emitSound(best ? 'kickHit' : 'kickSwing', c.x, c.z, { small: !best });
+  if (best && hasBots() && !lob) for (const w of players.values()) if (w.bot && w.role === 'watcher' && w.inGame) noteKick(w, c, now);
+  if (!best) return;
+  // 当たった人は、人形のように脱力して蹴られた方向へ吹っ飛び、あおむけに倒れてから起き上がる
+  const ux = (best.x - c.x) / bd, uz = (best.z - c.z) / bd;
+  const q = best.q;
+  q.ragdollUntil = now + RULES.ragdollTime * 1000;
+  q.stumbleUntil = 0; q.kickUntil = 0;
+  if (!lob) { setReleasing(q, false, now); freeSeat(q); if (drinking(q, now)) q.drinkStart = 0; }
+  q.char.yaw = Math.atan2(-ux, -uz);   // 蹴った人の方を向いたまま、背中から飛ぶ
+  if (q.conn) q.conn.send({ t: 'ev', k: 'ragdoll', dx: ux, dz: uz });
+  else q.ragdoll = { ux, uz, t0: now, done: 0 };
+}
+// ボットが蹴られて飛んでいる間の動き（人はブラウザ側で動かす）
+function moveRagdollBot(p, now) {
+  const r = p.ragdoll, c = p.char;
+  if (!r) return false;
+  if (now >= (p.ragdollUntil || 0)) { p.ragdoll = null; if (G.phase === 'lobby') c.anim = 'idle'; return false; }
+  const u = Math.min(1, (now - r.t0) / (RULES.ragdollFly * 1000)), d = RULES.ragdollDist * (1 - (1 - u) * (1 - u));
+  const step = d - r.done; r.done = d;
+  if (step > 0) {
+    const opt = G.phase === 'lobby' ? { map: 'lobby' } : {};
+    [c.x, c.z] = sweepCollide(c.x, c.z, c.x + r.ux * step, c.z + r.uz * step, 0.35, opt);
+    if (p.walker) { p.walker.x = c.x; p.walker.z = c.z; }
+  }
+  c.moving = false; c.dash = false;
+  if (G.phase === 'lobby') c.anim = 'ragdoll';
+  return true;
+}
+
+function onRollCall(p, now) {
+  if (G.phase !== 'game' || p.role !== 'watcher' || !p.inGame) return;
+  if (now < G.rollCdUntil) return;
+  G.rollCdUntil = now + RULES.rollCd * 1000;
+  G.lastRoll = now;
+  for (const q of players.values()) {
+    if (!q.bot || q.role !== 'hazmat') continue;
+    q.rollHandled = false; q.rollReactAt = now + rand(400, 1000); q.rollForget = Math.random() < 0.1;
+  }
+  // NPCは「Hey!」を聞いてから0.4秒ほどで敬礼する（人と同じくらいの反応）
+  for (const n of G.npcs) {
+    if (n.state === 'sit' || now < n.knockUntil) continue;
+    n.saluteAt = now + 400 + rand(0, 80);
+  }
+  broadcast({ t: 'ev', k: 'hey', x: p.char.x, z: p.char.z });
+}
+
+function onShoot(p, m, now) {
+  if (G.phase !== 'game' || p.role !== 'watcher' || !p.inGame) return;
+  if (now < p.shotCdUntil || p.bullets <= 0) return;
+  const c = p.char;
+  let { ox, oy, oz, dx, dy, dz } = m;
+  if (![ox, oy, oz, dx, dy, dz].every(Number.isFinite)) return;
+  if (Math.hypot(ox - c.x, oz - c.z) > 4.5) return;
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  dx /= dl; dy /= dl; dz /= dl;
+  p.shotCdUntil = now + RULES.shotCd * 1000;
+  // 射程は監視員の位置から10m
+  const startT = Math.max(0, (c.x - ox) * dx + (c.z - oz) * dz);
+  const maxT = startT + RULES.shootRange;
+  const wallT = rayWallDist(ox, oy, oz, dx, dy, dz, maxT);
+  let hitT = wallT, hit = null;
+  const test = (obj, x, z, isDown) => {
+    // 円柱（半径0.42、高さ1.9。倒れている場合は低い）との交差
+    const h = isDown ? 0.5 : 1.9;
+    const fx = ox - x, fz = oz - z;
+    const a = dx * dx + dz * dz;
+    if (a < 1e-9) return;
+    const b = 2 * (fx * dx + fz * dz);
+    const cc = fx * fx + fz * fz - 0.42 * 0.42;
+    const disc = b * b - 4 * a * cc;
+    if (disc < 0) return;
+    const sq = Math.sqrt(disc);
+    for (const t of [(-b - sq) / (2 * a), (-b + sq) / (2 * a)]) {
+      if (t < startT - 1.5 || t >= hitT) continue;
+      const y = oy + dy * t;
+      if (y >= 0 && y <= h) { hitT = t; hit = obj; return; }
+    }
+  };
+  for (const q of players.values()) {
+    if (!q.inGame || q === p || !q.alive) continue;
+    test({ kind: 'player', p: q }, q.char.x, q.char.z, false);
+  }
+  for (const n of G.npcs) test({ kind: 'npc', n }, n.x, n.z, now < n.knockUntil);
+  const ex = ox + dx * hitT, ey = oy + dy * hitT, ez = oz + dz * hitT;
+  broadcast({ t: 'ev', k: 'shot', ox: c.x, oy: 1.4, oz: c.z, ex, ey, ez });
+  if (hit && hit.kind === 'player' && hit.p.role === 'hazmat' && hit.p.god) {
+    hit.p.conn && hit.p.conn.send({ t: 'ev', k: 'toast', msg: '撃たれた！（テスト：捕まらない設定）' });
+  } else if (hit && hit.kind === 'player' && hit.p.role === 'hazmat') {
+    const q = hit.p;
+    setReleasing(q, false, now); q.alive = false; q.enduring = false; q.endureUntil = 0; freeSeat(q);
+    broadcast({ t: 'ev', k: 'caught', name: q.name, id: q.char.id });
+    sendPhase(q);
+    checkWin();
+  } else {
+    p.bullets -= 1;
+    // NPC に当たったら、倒れずに少しよろけるだけ（座っている NPC はそのまま）
+    if (hit && hit.kind === 'npc' && hit.n.state !== 'sit') { hit.n.flinchUntil = now + 700; hit.n.saluteUntil = 0; }
+  }
+}
+
+// ------------------------------------------------------------
+// フェーズ進行
+// ------------------------------------------------------------
+function activePlayers() { return [...players.values()].filter((p) => p.conn || p.bot); }
+
+function checkStart() {
+  if (G.phase !== 'lobby') return;
+  const act = activePlayers();
+  if (act.length < 2 || !act.every((p) => p.ready)) return;
+  startPrep(act);
+}
+
+function startPrep(list) {
+  G.round++;
+  for (const p of players.values()) resetRoundState(p);
+  const n = list.length;
+  const wCount = Math.max(1, Math.min(G.settings.watchers, n - 1));
+  const vol = shuffle(list.filter((p) => p.wantWatcher));
+  // 監視員の枠が余ったら、ボットを優先して割り当てる
+  const rest = [...shuffle(list.filter((p) => !p.wantWatcher && p.bot)), ...shuffle(list.filter((p) => !p.wantWatcher && !p.bot))];
+  const watchers = vol.slice(0, wCount);
+  while (watchers.length < wCount) watchers.push(rest.shift());
+  for (const p of list) {
+    p.inGame = true;
+    p.role = watchers.includes(p) ? 'watcher' : 'hazmat';
+    if (p.role === 'hazmat') p.choices = shuffle([...SYMPTOM_KEYS]).slice(0, 2);
+    p.char = newChar(0, 0);
+    p.ready = false;
+    if (p.bot) { if (p.role === 'hazmat') p.sym = pick(p.choices); p.spawnBlock = pick(BLOCKS).id; }
+  }
+  G.phaseEnd = Date.now() + RULES.prepTime * 1000;
+  log(`準備フェーズ開始（${n}人、監視員${wCount}人）`);
+  setPhase('prep');
+}
+
+function checkPrepDone() {
+  if (G.phase !== 'prep') return;
+  const list = [...players.values()].filter((p) => p.inGame);
+  if (list.every((p) => p.spawnBlock && (p.role === 'watcher' || p.sym))) startCountdown();
+}
+
+function startCountdown() {
+  const now = Date.now();
+  G.seatTaken.clear();
+  for (const p of players.values()) {
+    if (!p.inGame) continue;
+    if (p.role === 'hazmat' && !p.sym) p.sym = pick(p.choices);
+    if (!p.spawnBlock) p.spawnBlock = pick(BLOCKS).id;
+    p.picked = true;
+    const s = randomSpawnInBlock(p.spawnBlock);
+    p.char = newChar(s.x, s.z);
+    p.gauge = 0;
+    if (p.bot) initWalker(p);
+  }
+  spawnNpcs(G.settings.npc);
+  G.rollCdUntil = 0;
+  G.phaseEnd = now + RULES.countdown * 1000;
+  setPhase('countdown');
+}
+
+function startGame() {
+  G.endsAt = Date.now() + G.settings.time * 1000;
+  log('ゲーム開始');
+  setPhase('game');
+}
+
+function checkWin() {
+  if (G.phase !== 'game') return;
+  const hz = [...players.values()].filter((p) => p.inGame && p.role === 'hazmat');
+  if (hz.length && hz.every((p) => !p.alive)) endGame('watcher');
+}
+
+function endGame(winner) {
+  G.result = {
+    winner,
+    list: [...players.values()].filter((p) => p.inGame).map((p) => ({
+      name: p.name, role: p.role, sym: p.sym ? SYMPTOMS[p.sym].name : '', alive: p.alive,
+    })),
+  };
+  G.phaseEnd = Date.now() + RULES.resultTime * 1000;
+  log(`ゲーム終了：${winner === 'hazmat' ? '保菌者' : '監視員'}の勝ち`);
+  setPhase('result');
+}
+
+function backToLobby() {
+  G.npcs = [];
+  G.seatTaken.clear();
+  for (const p of players.values()) {
+    resetRoundState(p);
+    p.ready = !!p.bot;
+    const s = lobbySpawn();
+    p.char = newChar(s.x, s.z);
+    if (p.bot) initWalker(p);
+  }
+  setPhase('lobby');
+}
+
+
+// ------------------------------------------------------------
+// ボット（オフライン確認用）
+// ------------------------------------------------------------
+let botSeq = 1;
+const BOT_NAMES = ['ボットA', 'ボットB', 'ボットC', 'ボットD', 'ボットE'];
+function hasBots() { for (const p of players.values()) if (p.bot) return true; return false; }
+function syncBots() {
+  if (!opts.offline) return;
+  const want = Math.max(1, Math.min(MAX_PLAYERS - 1, G.settings.bots ?? 2));
+  const bots = [...players.values()].filter((p) => p.bot);
+  while (bots.length < want) bots.push(addBot());
+  while (bots.length > want) { const b = bots.pop(); players.delete(b.token); }
+  broadcastLobby();
+}
+function addBot() {
+  const i = botSeq++;
+  const token = 'botplayer' + i;
+  const used = new Set([...players.values()].map((p) => p.name));
+  const name = BOT_NAMES.find((n) => !used.has(n)) || 'ボット' + i;
+  const p = { token, pid: pidSeq++, name, conn: null, bot: true, host: false, ready: true, wantWatcher: false, lastSeen: Date.now() };
+  resetRoundState(p);
+  const s = lobbySpawn();
+  p.char = newChar(s.x, s.z);
+  initWalker(p);
+  players.set(token, p);
+  return p;
+}
+function initWalker(p) {
+  const c = p.char, now = Date.now();
+  p.walker = {
+    id: c.id, x: c.x, z: c.z, yaw: c.yaw, path: [], goal: null, state: 'idle', timer: now + rand(300, 1500),
+    nextLook: now + rand(3000, 12000), saluteUntil: 0, knockUntil: 0, seat: -1, anim: 'idle', noSit: p.role === 'watcher', bot: p,
+  };
+  p.sus = new Map(); p.nextRoll = now + rand(12000, 22000); p.aimAt = 0; p.aimId = null; p.repathAt = 0;
+  p.relThreshold = rand(45, 70); p.panicUntil = 0; p.rollHandled = true; p.relTarget = 10;
+}
+function lobbyWander(p, dt, now) {
+  const c = p.char;
+  if (!p.lw) p.lw = { tx: c.x, tz: c.z, until: now + rand(500, 2500) };
+  const w = p.lw;
+  const dx = w.tx - c.x, dz = w.tz - c.z, d = Math.hypot(dx, dz);
+  if (d < 0.1) {
+    c.anim = 'idle'; c.moving = false;
+    if (now > w.until) { const s = lobbySpawn(); w.tx = s.x; w.tz = s.z; w.until = now + rand(1500, 5000); }
+    return;
+  }
+  const step = Math.min(d, WALK_SPEED * dt);
+  const [nx, nz] = collide(c.x + (dx / d) * step, c.z + (dz / d) * step, 0.35, { map: 'lobby' });
+  if (Math.hypot(nx - c.x, nz - c.z) < step * 0.3) { w.tx = c.x; w.tz = c.z; }
+  c.x = nx; c.z = nz;
+  c.yaw += angleDiff(Math.atan2(dx, dz), c.yaw) * Math.min(1, dt * 8);
+  c.anim = 'walk'; c.moving = true;
+}
+function mirrorWalker(p, dash) {
+  const w = p.walker, c = p.char;
+  c.x = w.x; c.z = w.z; c.yaw = w.yaw; c.y = 0;
+  let a = w.anim;
+  if (a === 'walk' && dash) a = 'run';
+  if (a === 'knock') a = 'idle';
+  c.anim = a; c.moving = w.anim === 'walk'; c.dash = !!dash && c.moving;
+  c.seat = w.seat;
+  if (p.role !== 'watcher') c.cy = w.yaw;
+}
+// 暴発で滑り回る：壁や人にぶつかると跳ね返り、ときどき向きが変わる
+function bounceMove(c, p, sp, dt, now) {
+  if (now > (p.bnext || 0)) { p.bdir += rand(-1.2, 1.2); p.bnext = now + rand(900, 2200); }
+  const vx = Math.sin(p.bdir), vz = Math.cos(p.bdir);
+  const nx = c.x + vx * sp * dt, nz = c.z + vz * sp * dt;
+  const [cx, cz] = collide(nx, nz);
+  let bx = vx, bz = vz, hit = false;
+  if (Math.hypot(cx - c.x, cz - c.z) < sp * dt * 0.5) {
+    // どちらの向きでぶつかったかを調べて反射
+    const [ax] = collide(nx, c.z), [, az] = collide(c.x, nz);
+    if (Math.abs(ax - nx) > 1e-3) bx = -vx;
+    if (Math.abs(az - nz) > 1e-3) bz = -vz;
+    if (bx === vx && bz === vz) { bx = -vx; bz = -vz; }
+    hit = true;
+  }
+  // 人やNPCにぶつかっても跳ね返る
+  for (const o of bumpTargets(c)) {
+    const dx = c.x - o.x, dz = c.z - o.z, d = Math.hypot(dx, dz);
+    if (d > 0.01 && d < 0.6 && (vx * dx + vz * dz) < 0) {
+      const dot = bx * dx / d + bz * dz / d;
+      bx -= 2 * dot * dx / d; bz -= 2 * dot * dz / d; hit = true; break;
+    }
+  }
+  if (hit) { p.bdir = Math.atan2(bx, bz) + rand(-0.5, 0.5); p.bnext = now + rand(700, 1600); }
+  else { c.x = cx; c.z = cz; }
+}
+function bumpTargets(c) {
+  const out = [];
+  for (const q of players.values()) if (q.inGame && q.char !== c && q.alive !== false) out.push(q.char);
+  for (const n of G.npcs) out.push(n);
+  return out;
+}
+function botHazmat(p, dt, now) {
+  const w = p.walker, c = p.char, S = SYMPTOMS[p.sym];
+  if (!p.alive || !S) return;
+  if (now < p.burstUntil) {
+    // 暴発中の強制移動（ムーンウォーク・ブレイクダンスは速く滑って跳ね返る）
+    let sp = 0;
+    if (p.sym === 'moonwalk' || p.sym === 'breakdance') {
+      bounceMove(c, p, p.sym === 'moonwalk' ? 2.6 : 2.3, dt, now);
+      if (p.sym === 'moonwalk') c.yaw = p.bdir + Math.PI;
+    } else if (p.sym === 'bigbutt') sp = 0.45;
+    else if (p.sym === 'drunk') sp = 0.9; else if (p.sym === 'curse') sp = 0.9;
+    if (p.sym === 'drunk' && !p.soberAt) {
+      // 這って自販機へ向かう
+      const v = VENDING.reduce((a, k) => (Math.hypot(k.ax - c.x, k.az - c.z) < Math.hypot(a.ax - c.x, a.az - c.z) ? k : a));
+      if (Math.hypot(v.ax - c.x, v.az - c.z) < 1.2) { onVend(p, now); }
+      else c.yaw += angleDiff(Math.atan2(v.ax - c.x, v.az - c.z), c.yaw) * Math.min(1, dt * 2);
+    } else if (p.sym === 'curse') c.yaw += Math.sin(now / 700) * dt * 1.5;
+    if (sp) {
+      const nx = c.x + Math.sin(c.yaw) * sp * dt, nz = c.z + Math.cos(c.yaw) * sp * dt;
+      const [cx, cz] = collide(nx, nz);
+      if (Math.hypot(cx - c.x, cz - c.z) < Math.abs(sp) * dt * 0.4) c.yaw += Math.PI;
+      c.x = cx; c.z = cz;
+    }
+    if (w.seat >= 0) { npcLeaveSeat(w); }
+    w.x = c.x; w.z = c.z; w.yaw = c.yaw; w.path = []; w.state = 'idle'; w.timer = p.burstUntil + 400; w.saluteUntil = 0;
+    c.anim = 'idle'; c.moving = false; c.dash = false;
+    return;
+  }
+  // 点呼への反応（人間らしく少し遅れる。たまに忘れる）
+  if (!p.rollHandled && now >= p.rollReactAt) {
+    p.rollHandled = true;
+    if (w.state !== 'sit' && !p.rollForget) w.saluteUntil = now + RULES.saluteTime * 1000;
+  }
+  // 発散：見られていないときに
+  if (!p.releasing) {
+    if (p.gauge > p.relThreshold && !p.x2 && w.state !== 'sit' && now >= w.saluteUntil && !drinking(p, now)) {
+      // レベルを選べる症状は、たいてい弱め（たまに強く）
+      const lv = S.ctrl === 'level' ? (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * (S.lv.length - 1))) : 0;
+      if (S.type === 'hold') { setReleasing(p, true, now, lv); p.relTarget = rand(5, 25); }
+      else if (now >= p.relCdUntil) onRelease(p, 'rel', now, lv);
+    }
+  } else if (p.gauge <= p.relTarget || (p.x2 && Math.random() < 0.04)) {
+    setReleasing(p, false, now); p.relThreshold = rand(45, 75);
+  }
+  // 我慢
+  if (p.gauge > 93 && now >= p.endureCdUntil) { p.endureUntil = now + RULES.endureTime * 1000; p.endureCdUntil = now + RULES.endureCd * 1000; }
+  // あせってダッシュ（不自然な動き）
+  if (p.gauge > 80 && p.x2 && now > p.panicUntil + 5000 && Math.random() < 0.01) p.panicUntil = now + rand(800, 1800);
+  const panic = now < p.panicUntil;
+  if (p.releasing && S.type === 'hold' && (p.sym === 'moonwalk' || p.sym === 'breakdance')) {
+    // ムーンウォークは後ろへ滑り、ブレイクダンスはその場で発散
+    if (p.sym === 'moonwalk') {
+      // 背中の方向へ滑る。ぶつかったら向きを変える
+      const [cx, cz] = collide(c.x - Math.sin(c.yaw) * 1.0 * dt, c.z - Math.cos(c.yaw) * 1.0 * dt);
+      if (Math.hypot(cx - c.x, cz - c.z) < 0.4 * dt) c.yaw += rand(1.5, 3);
+      else c.backAt = now;
+      c.x = cx; c.z = cz; w.x = cx; w.z = cz; w.yaw = c.yaw;
+    }
+    if (w.seat >= 0) npcLeaveSeat(w);
+    c.anim = 'idle'; c.moving = p.sym === 'moonwalk'; c.dash = false;
+    return;
+  }
+  if (p.releasing && w.seat >= 0) npcLeaveSeat(w);
+  updateNpc(w, dt * (panic ? DASH_SPEED / WALK_SPEED : 1), now);
+  mirrorWalker(p, panic);
+}
+// 見えている情報（監視員ボット用）。中身が人かNPCかは使わない
+function observe(now) {
+  const list = [];
+  for (const q of players.values()) {
+    if (!q.inGame || q.role !== 'hazmat') continue;
+    const c = q.char, bursting = now < q.burstUntil;
+    let glow = 0, butt = 1, sway = 0, flags = 0;
+    if (q.alive) {
+      if (q.sym === 'bulb') glow = bursting ? 1 : Math.max(0, (q.gauge - 30) / 70) * (q.releasing ? 0.35 : 1);
+      if (q.sym === 'bigbutt') butt = bursting ? 2.6 : 1 + (q.gauge / 100) * 1.4;
+      if (q.sym === 'drunk') sway = bursting ? 1 : drunkAmount(q.gauge);
+      if (now < q.endureUntil) flags |= 1;
+    }
+    list.push({ id: c.id, x: c.x, z: c.z, anim: playerAnim(q, now), glow, butt, sway, flags, dead: !q.alive });
+  }
+  for (const n of G.npcs) list.push({ id: n.id, x: n.x, z: n.z, anim: n.anim, glow: 0, butt: 1, sway: 0, flags: 0, dead: false });
+  return list;
+}
+function noteKick(w, c, now) {
+  const dx = c.x - w.char.x, dz = c.z - w.char.z, d = Math.hypot(dx, dz);
+  if (d > RULES.viewDist || segmentBlocked(w.char.x, w.char.z, c.x, c.z, 1.7)) return;
+  if (d > 4 && Math.abs(angleDiff(Math.atan2(dx, dz), w.char.cy)) > RULES.viewHalfAngle) return;
+  w.sus.set(c.id, (w.sus.get(c.id) || 0) + 3);
+}
+function botHear(s, x, z) {
+  if (!['fartOn', 'fart', 'burp', 'sneezeS', 'presneeze', 'beat', 'hiccup', 'curse', 'wiggle', 'bulbShake'].includes(s)) return;
+  const obs = observe(Date.now());
+  for (const p of players.values()) {
+    if (!p.bot || p.role !== 'watcher' || !p.inGame) continue;
+    if (Math.hypot(p.char.x - x, p.char.z - z) > 9) continue;
+    const near = obs.filter((o) => !o.dead && Math.hypot(o.x - x, o.z - z) < 2.5);
+    for (const o of near) p.sus.set(o.id, (p.sus.get(o.id) || 0) + (s === 'presneeze' ? 0.5 : s === 'beat' ? 1.0 : 1.4) / near.length);
+  }
+}
+function botWatcher(p, dt, now, obs) {
+  const w = p.walker, c = p.char;
+  let visible = 0;
+  const sinceRoll = now - (G.lastRoll || -1e9);
+  for (const o of obs) {
+    if (o.dead) continue;
+    const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz);
+    let seen = false;
+    if (d < 4) seen = true;
+    else if (d <= RULES.viewDist && Math.abs(angleDiff(Math.atan2(dx, dz), c.cy)) <= RULES.viewHalfAngle) seen = true;
+    if (!seen || segmentBlocked(c.x, c.z, o.x, o.z, 1.7)) continue;
+    visible++;
+    const a = o.anim || '';
+    let s = 0;
+    if (a.startsWith('burst:')) s += 8;
+    else if (a.startsWith('relX:')) s += 6;
+    else if (a.startsWith('relS:')) s += 4.5;
+    else if (a.startsWith('rel:')) s += 3;
+    if (a === 'kick') s += 4;
+    if (a === 'run' || a === 'jump') s += 1.6;
+    if (o.glow > 0.3) s += o.glow * 2.5;
+    if (o.butt > 1.3) s += (o.butt - 1) * 2;
+    if (o.sway > 0.3) s += o.sway * 2;
+    if (o.flags & 1) s += 1.2;
+    const salMs = RULES.saluteTime * 1000;
+    if (sinceRoll > 900 && sinceRoll < salMs - 300 && !['salute', 'sit', 'knock', 'down', 'drink'].includes(a) && !a.startsWith('burst')) s += 3;
+    if (a === 'salute' && sinceRoll > salMs + 1500) s += 2;
+    if (d > 12) s *= 0.6;
+    if (s > 0) p.sus.set(o.id, (p.sus.get(o.id) || 0) + s * dt);
+  }
+  for (const [id, v] of p.sus) { const nv = v * (1 - 0.1 * dt); if (nv < 0.05) p.sus.delete(id); else p.sus.set(id, nv); }
+  // 点呼
+  if (now >= G.rollCdUntil && now >= p.nextRoll && visible >= 3) { onRollCall(p, now); p.nextRoll = now + rand(22000, 40000); }
+  // いちばん怪しい相手
+  let tgt = null, best = 5.5;
+  for (const [id, v] of p.sus) {
+    if (v <= best) continue;
+    const o = obs.find((x) => x.id === id && !x.dead);
+    if (o) { best = v; tgt = o; }
+  }
+  if (tgt) {
+    const dx = tgt.x - c.x, dz = tgt.z - c.z, d = Math.hypot(dx, dz) || 0.01;
+    const los = !segmentBlocked(c.x, c.z, tgt.x, tgt.z, 0.9);
+    c.yaw += angleDiff(Math.atan2(dx, dz), c.yaw) * Math.min(1, dt * 6); c.cy = c.yaw;
+    if (!los) {
+      if (!w.path.length || now > p.repathAt) {
+        w.path = bfs(nearestNode(c.x, c.z), nearestNode(tgt.x, tgt.z)) || [];
+        w.state = 'walk'; w.goal = { type: 'chase' }; p.repathAt = now + 1500;
+      }
+      updateNpc(w, dt * (best > 9 ? DASH_SPEED / WALK_SPEED : 1), now);
+      mirrorWalker(p, best > 9); c.cy = c.yaw;
+      return;
+    }
+    if (d > 8.5) {
+      const sp = best > 9 ? DASH_SPEED : WALK_SPEED;
+      const [cx, cz] = collide(c.x + (dx / d) * sp * dt, c.z + (dz / d) * sp * dt);
+      c.x = cx; c.z = cz;
+      c.anim = best > 9 ? 'run' : 'walk'; c.moving = true; c.dash = best > 9;
+    } else {
+      c.anim = 'idle'; c.moving = false; c.dash = false;
+      if (p.aimId !== tgt.id) { p.aimId = tgt.id; p.aimAt = now + rand(700, 1400); }
+      if (now >= p.aimAt && p.bullets > 0 && now >= p.shotCdUntil) {
+        const ay = Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.22;
+        const dy = (1.0 - 1.5) / d + (Math.random() - 0.5) * 0.06;
+        onShoot(p, { ox: c.x, oy: 1.5, oz: c.z, dx: Math.sin(ay), dy, dz: Math.cos(ay) }, now);
+        p.sus.set(tgt.id, best * 0.35);
+        p.aimId = null; p.aimAt = now + 900;
+      }
+    }
+    w.x = c.x; w.z = c.z; w.yaw = c.yaw; w.path = []; w.state = 'idle'; w.timer = now + 600;
+    return;
+  }
+  p.aimId = null;
+  updateNpc(w, dt, now);
+  mirrorWalker(p, false);
+  c.cy = (w.anim === 'look' || w.anim === 'idle') ? w.yaw + Math.sin(now / 900) * 0.9 : w.yaw;
+}
+// テスト用（オフラインのみ）
+function onDebug(p, m, now) {
+  if (G.phase !== 'game' || !p.inGame) return;
+  if (p.role === 'hazmat') {
+    if (m.k === 'burst' && p.alive && now >= p.burstUntil) startBurst(p, now);
+    if (m.k === 'gauge') p.gauge = Math.min(100, p.gauge + (Number(m.v) || 30));
+    if (m.k === 'sym' && SYMPTOMS[m.sym]) { setReleasing(p, false, now); p.relCdUntil = 0; p.sym = m.sym; p.burstUntil = 0; p.releasing = false; p.gauge = 0; p.soberAt = 0; broadcast({ t: 'ev', k: 'burstEnd', id: p.char.id }); sendPhase(p); }
+  }
+  if (m.k === 'reload' && p.role === 'watcher') p.bullets = RULES.bulletsMax;
+  if (m.k === 'god' && opts.offline) p.god = !!m.v;
+}
+
+// ------------------------------------------------------------
+// NPC
+// ------------------------------------------------------------
+function spawnNpcs(count) {
+  G.npcs = [];
+  for (let i = 0; i < count; i++) {
+    const node = liveNode();
+    const n = NODES[node];
+    const [x, z] = collide(n.x + rand(-1, 1), n.z + rand(-1, 1));
+    const npc = {
+      id: newId(), x, z, yaw: rand(-Math.PI, Math.PI), node, path: [], goal: null,
+      state: 'walk', timer: 0, nextLook: Date.now() + rand(3000, 15000), saluteUntil: 0, knockUntil: 0,
+      seat: -1, anim: 'walk',
+    };
+    npcNewGoal(npc);
+    G.npcs.push(npc);
+  }
+}
+function npcNewGoal(n) {
+  const r = Math.random();
+  let target = null, goal = null;
+  if (!n.noSit && r < 0.18) {
+    const free = SEATS.filter((s) => !G.seatTaken.has(s.id));
+    if (free.length) { const s = pick(free); target = s.node; goal = { type: 'seat', seat: s.id }; G.seatTaken.set(s.id, n.id); }
+  } else if (!n.noSit && r < 0.24) {
+    const v = pick(VENDING); target = v.node; goal = { type: 'vend', v };
+  }
+  if (target === null) { target = liveNode(); goal = { type: 'node' }; }
+  const from = nearestNode(n.x, n.z);
+  const path = bfs(from, target);
+  if (!path) {
+    if (goal.type === 'seat') G.seatTaken.delete(goal.seat);
+    n.path = []; n.goal = { type: 'node' }; n.state = 'idle'; n.timer = Date.now() + 1000; return;
+  }
+  n.path = path; n.goal = goal; n.state = 'walk';
+}
+function npcLeaveSeat(n) {
+  if (n.seat >= 0) {
+    const s = SEATS[n.seat];
+    if (G.seatTaken.get(s.id) === n.id) G.seatTaken.delete(s.id);
+    n.x = s.ax; n.z = s.az; n.seat = -1;
+    n.state = 'idle'; n.timer = Date.now() + 500;
+  } else if (n.goal && n.goal.type === 'seat') {
+    if (G.seatTaken.get(n.goal.seat) === n.id) G.seatTaken.delete(n.goal.seat);
+    n.goal = { type: 'node' };
+  }
+}
+function updateNpc(n, dt, now) {
+  if (now < n.knockUntil) { n.anim = 'knock'; return; }
+  if (now < (n.flinchUntil || 0)) { n.anim = 'flinch'; return; }
+  if (now < (n.stumbleUntil || 0)) { n.anim = 'stumble'; return; }
+  if (n.saluteAt && now >= n.saluteAt) { n.saluteUntil = n.saluteAt + RULES.saluteTime * 1000; n.saluteAt = 0; }
+  if (now < n.saluteUntil) { n.anim = 'salute'; return; }
+  switch (n.state) {
+    case 'walk': {
+      if (!n.path.length) { npcArrive(n, now); return; }
+      if (now > n.nextLook && n.goal.type === 'node') {
+        n.state = 'look'; n.timer = now + rand(2000, 3000); n.nextLook = now + rand(8000, 15000); n.anim = 'look'; return;
+      }
+      const tgt = NODES[n.path[0]];
+      const dx = tgt.x - n.x, dz = tgt.z - n.z;
+      const d = Math.hypot(dx, dz);
+      const step = WALK_SPEED * dt;
+      if (d <= step) { n.x = tgt.x; n.z = tgt.z; n.path.shift(); }
+      else { n.x += (dx / d) * step; n.z += (dz / d) * step; }
+      const want = Math.atan2(dx, dz);
+      n.yaw += angleDiff(want, n.yaw) * Math.min(1, dt * 8);
+      n.anim = 'walk';
+      break;
+    }
+    case 'look': n.anim = 'look'; if (now > n.timer) { if (n.path.length) n.state = 'walk'; else npcNewGoal(n); } break;
+    case 'idle': n.anim = 'idle'; if (now > n.timer) npcNewGoal(n); break;
+    case 'sit': n.anim = 'sit'; if (now > n.timer) npcLeaveSeat(n); break;
+    case 'vend': n.anim = 'drink'; if (now > n.timer) { n.state = 'idle'; n.timer = now + 500; } break;
+    default: n.state = 'idle'; break;
+  }
+}
+function npcArrive(n, now) {
+  const g = n.goal || { type: 'node' };
+  if (g.type === 'seat') {
+    const s = SEATS[g.seat];
+    // プレイヤーに取られていたら諦める
+    if (G.seatTaken.get(s.id) !== n.id) { n.state = 'idle'; n.timer = now + 500; return; }
+    n.seat = s.id; n.x = s.x; n.z = s.z; n.yaw = s.face;
+    n.state = 'sit'; n.timer = now + rand(10000, 20000);
+  } else if (g.type === 'vend') {
+    n.yaw = g.v.face + Math.PI;
+    n.state = 'vend'; n.timer = now + (RULES.drinkBuy + RULES.drinkSip) * 1000;
+    if (n.bot) { n.bot.char.x = n.x; n.bot.char.z = n.z; onVend(n.bot, now); }
+    else emitSound('vend', n.x, n.z);
+  } else {
+    n.state = 'look'; n.timer = now + rand(2000, 3000); n.nextLook = now + rand(8000, 15000);
+    n.goal = { type: 'done' };
+    n.path = [];
+  }
+}
+
+// ------------------------------------------------------------
+// 保菌者のゲージ
+// ------------------------------------------------------------
+function emitSound(s, x, z, extra = {}) {
+  broadcast({ t: 'ev', k: 'snd', s, x, z, ...extra });
+  if (hasBots() && G.phase === 'game') botHear(s, x, z);
+}
+
+function startBurst(p, now) {
+  const S = SYMPTOMS[p.sym];
+  setReleasing(p, false, now);
+  p.burstUntil = now + S.burst * 1000;
+  p.gauge = 100; p.drainLeft = 0; p.releasing = false; p.enduring = false; p.endureUntil = 0; p.drinkStart = 0; p.soberAt = 0;
+  p.bdir = c0Yaw(p) + Math.PI;
+  freeSeat(p);
+  broadcast({ t: 'ev', k: 'burst', id: p.char.id, sym: p.sym, dur: S.burst * 1000, x: p.char.x, z: p.char.z });
+  // くしゃみは「はっ…はっ…」のあと、ハクションの瞬間（RULES.sneezeAt 秒後）に周りを吹き飛ばす
+  if (p.sym === 'sneeze') p.knockAt = now + RULES.sneezeAt * 1000;
+}
+
+function sneezeKnock(p) {
+  {
+    const R = RULES.sneezeRadius;
+    for (const n of G.npcs) {
+      const dx = n.x - p.char.x, dz = n.z - p.char.z, d = Math.hypot(dx, dz);
+      if (d > 0.01 && d < R) {
+        npcLeaveSeat(n);
+        [n.x, n.z] = sweepCollide(n.x, n.z, n.x + (dx / d) * RULES.sneezeKnock, n.z + (dz / d) * RULES.sneezeKnock);
+        n.stumbleUntil = Date.now() + 700; n.yaw = Math.atan2(-dx, -dz);
+        const nn = nearestNode(n.x, n.z);
+        if (n.path.length) n.path = bfs(nn, n.path[n.path.length - 1]) || [];
+      }
+    }
+    for (const q of players.values()) {
+      if (q === p || !q.inGame || !q.conn) continue;
+      const dx = q.char.x - p.char.x, dz = q.char.z - p.char.z, d = Math.hypot(dx, dz);
+      if (d > 0.01 && d < R) q.conn.send({ t: 'ev', k: 'knock', dx: (dx / d) * RULES.sneezeKnock, dz: (dz / d) * RULES.sneezeKnock });
+    }
+  }
+}
+
+function updateHazmat(p, dt, now, watchers, frenzy) {
+  if (p.knockAt && now >= p.knockAt) { p.knockAt = 0; if (p.alive && p.sym === 'sneeze') sneezeKnock(p); }
+  if (!p.alive || !p.sym) return;
+  if (!p.conn && !p.bot) return; // 切断中はゲージを止める
+  const S = SYMPTOMS[p.sym];
+  const c = p.char;
+  // 酔っぱらいは自販機のドリンクで酔いが抜ける（暴発もここで終わる）
+  if (p.soberAt && now >= p.soberAt) {
+    p.soberAt = 0; p.gauge = 0;
+    if (now < p.burstUntil) { p.burstUntil = 0; broadcast({ t: 'ev', k: 'burstEnd', id: c.id }); }
+  }
+  if (now < p.burstUntil) return;
+  if (p.burstUntil && now >= p.burstUntil) { p.burstUntil = 0; p.gauge = 0; }
+  if (p.releasing && S.maxHold && now - p.relStart > S.maxHold * 1000) setReleasing(p, false, now);
+  if (p.enduring && now >= p.endureUntil) endEndure(p, now);
+
+  let watched = false;
+  for (const w of watchers) {
+    const dx = c.x - w.char.x, dz = c.z - w.char.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= RULES.nearWatcher) { watched = true; break; }
+    if (d <= RULES.viewDist) {
+      const ang = Math.atan2(dx, dz);
+      if (Math.abs(angleDiff(ang, w.char.cy)) <= RULES.viewHalfAngle &&
+          !segmentBlocked(w.char.x, w.char.z, c.x, c.z, 1.7)) { watched = true; break; }
+    }
+  }
+  let mul = (c.dash ? RULES.dashMul : 1) * (watched ? RULES.watchMul : 1) * (frenzy ? RULES.frenzyMul : 1);
+  mul = Math.min(RULES.maxMul, mul);
+  // 発散している間は、ゲージは上がらない（症状暴走や監視員の近くでも、発散したぶんだけ減る）
+  //  長押しの症状は実際に減っている間（ムーンウォークは後ろ歩きの間だけ）、1回ずつの症状は動きの間
+  const relief = p.releasing && S.type === 'hold' ? holdRelief(p, now) : 0;
+  const relieving = relief > 0 || p.drainLeft > 0 || (S.type !== 'hold' && now < p.relAnimUntil);
+  // 我慢している間もゲージは上がらない（暴発もしない）
+  const enduring = now < p.endureUntil;
+  let rate = relieving || enduring ? 0 : RULES.gaugeBase * S.rate * mul * (drinkActive(p, now) ? 0.5 : 1);
+  rate -= relief;
+  p.gauge = Math.max(0, Math.min(100, p.gauge + rate * dt));
+  if (p.drainLeft > 0) { const d = Math.min(p.drainLeft, p.drainRate * dt); p.drainLeft -= d; p.gauge = Math.max(0, p.gauge - d); }
+  p.x2 = watched || frenzy; p.mul = mul;
+
+  if (p.gauge >= 100 && !enduring) { startBurst(p, now); return; }
+
+  if (p.sym === 'sneeze' && p.gauge > 50 && now > p.presneezeAt) {
+    emitSound('presneeze', c.x, c.z);
+    p.presneezeAt = now + rand(3000, 5000);
+  }
+  if (p.sym === 'drunk' && p.gauge > 35 && now > p.hiccupAt) {
+    if (p.hiccupAt) emitSound('hiccup', c.x, c.z, { small: p.gauge < 70 });
+    p.hiccupAt = now + rand(3500, 7000) * (1.4 - p.gauge / 100);
+  }
+  if (p.releasing && now > p.mutterAt) {
+    const snd = { curse: 'curse', bigbutt: 'wiggle', bulb: 'bulbShake' }[p.sym];
+    // 口悪の1段階め（片手）は声を出さない。「Fuck you!」は2段階め（両手）から
+    if (snd && !(p.sym === 'curse' && !p.relStrong)) emitSound(snd, c.x, c.z, { small: !p.relStrong });
+    p.mutterAt = now + (p.sym === 'curse' ? rand(1500, 2400) : 900);
+  }
+}
+
+const REL_ANIM = ['rel:', 'relS:', 'relX:'];
+function c0Yaw(p) { return p.char.yaw || 0; }
+function playerAnim(p, now) {
+  const c = p.char;
+  if (G.phase === 'game' || G.phase === 'countdown' || G.phase === 'result') {
+    if (!p.alive) return 'down';
+    if (now < p.burstUntil) return 'burst:' + p.sym;
+    if (now < (p.ragdollUntil || 0)) return 'ragdoll';
+    if (drinking(p, now)) return 'drink';
+    if (now < (p.stumbleUntil || 0)) return 'stumble';
+    if (now < (p.kickUntil || 0)) return 'kick';
+    if (p.sym && p.releasing && SYMPTOMS[p.sym].type === 'hold') return REL_ANIM[p.relLv || 0] + p.sym;
+    if (p.sym && now < p.relAnimUntil) return (p.relAnimStrong ? 'relS:' : 'rel:') + p.sym;
+  }
+  return c.anim || 'idle';
+}
+
+// ------------------------------------------------------------
+// メインループ
+// ------------------------------------------------------------
+let lastTick = Date.now();
+function tick() {
+  const now = Date.now();
+  const dt = Math.min(0.2, (now - lastTick) / 1000);
+  lastTick = now;
+
+  if (G.phase === 'lobby') {
+    for (const [tok, p] of players) {
+      if (!p.conn && !p.bot && now - p.lastSeen > 60000) { players.delete(tok); broadcastLobby(); }
+      if (p.bot && !moveRagdollBot(p, now)) lobbyWander(p, dt, now);
+    }
+  } else if (G.phase === 'prep') {
+    if (now >= G.phaseEnd) startCountdown();
+  } else if (G.phase === 'countdown') {
+    // カウントダウンの間は NPC も動かない（座っている NPC はそのまま）
+    for (const n of G.npcs) if (n.state !== 'sit') n.anim = 'idle';
+    if (now >= G.phaseEnd) startGame();
+  } else if (G.phase === 'game') {
+    for (const n of G.npcs) updateNpc(n, dt, now);
+    const timeLeft = G.endsAt - now;
+    const frenzy = timeLeft <= RULES.frenzyTime * 1000;
+    const watchers = [...players.values()].filter((p) => p.inGame && p.role === 'watcher');
+    if (hasBots()) {
+      const obs = observe(now);
+      for (const p of players.values()) {
+        if (!p.bot || !p.inGame) continue;
+        if (moveRagdollBot(p, now)) continue;
+        if (p.role === 'hazmat') botHazmat(p, dt, now); else botWatcher(p, dt, now, obs);
+      }
+    }
+    for (const p of players.values()) {
+      if (!p.inGame) continue;
+      if (p.role === 'hazmat') updateHazmat(p, dt, now, watchers, frenzy);
+      else if (p.bullets < RULES.bulletsMax) {
+        p.regenAcc += dt;
+        if (p.regenAcc >= RULES.bulletRegen) { p.bullets++; p.regenAcc = 0; }
+      } else p.regenAcc = 0;
+    }
+    if (timeLeft <= 0) endGame('hazmat');
+  } else if (G.phase === 'result') {
+    if (now >= G.phaseEnd) backToLobby();
+  }
+
+  if (G.phase === 'game' || G.phase === 'countdown') separateBodies();
+  if (G.phase !== 'prep') sendSnapshots(now);
+}
+
+// 体の当たり判定：NPC・ボットどうしは押し合い、人間のプレイヤー（位置は各端末が決める）からはNPCが避ける
+//  座っているNPCや倒れた人は動かさない。押したあとは壁に埋まらないよう押し戻す
+function separateBodies() {
+  const mov = [];
+  for (const n of G.npcs) if (n.state !== 'sit') mov.push({ o: n, c: null });
+  for (const p of players.values()) if (p.bot && p.inGame && p.walker && p.alive !== false && p.walker.state !== 'sit') mov.push({ o: p.walker, c: p.char });
+  const fixed = [];
+  for (const p of players.values()) if (p.inGame && !p.bot && p.alive !== false) fixed.push(p.char);
+  for (const n of G.npcs) if (n.state === 'sit') fixed.push(n);
+  const G2 = BODY_GAP * BODY_GAP;
+  for (let i = 0; i < mov.length; i++) {
+    const a = mov[i].o;
+    for (let j = i + 1; j < mov.length; j++) {
+      const b = mov[j].o, dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
+      if (d2 >= G2) continue;
+      const d = Math.sqrt(d2) || 0.01, push = (BODY_GAP - d) / 2, ux = d2 > 1e-6 ? dx / d : Math.cos(i), uz = d2 > 1e-6 ? dz / d : Math.sin(i);
+      a.x -= ux * push; a.z -= uz * push; b.x += ux * push; b.z += uz * push;
+    }
+    for (const f of fixed) {
+      const dx = a.x - f.x, dz = a.z - f.z, d2 = dx * dx + dz * dz;
+      if (d2 >= G2) continue;
+      const d = Math.sqrt(d2) || 0.01, push = BODY_GAP - d;
+      a.x += (d2 > 1e-6 ? dx / d : 1) * push; a.z += (d2 > 1e-6 ? dz / d : 0) * push;
+    }
+  }
+  for (const m of mov) {
+    [m.o.x, m.o.z] = collide(m.o.x, m.o.z);
+    if (m.c) { m.c.x = m.o.x; m.c.z = m.o.z; }
+  }
+}
+
+function sendSnapshots(now) {
+  const chars = [];
+  const r2 = (v) => Math.round(v * 100) / 100;
+  if (G.phase === 'lobby') {
+    for (const p of players.values()) {
+      if (!p.conn && !p.bot) continue;
+      const c = p.char;
+      chars.push([c.id, 'y', r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), c.anim, 0, 1, 0, 0]);
+    }
+  } else {
+    for (const p of players.values()) {
+      if (!p.inGame) continue;
+      const c = p.char;
+      let glow = 0, butt = 1, sway = 0, flags = 0;
+      const bursting = now < p.burstUntil;
+      if (p.role === 'hazmat' && p.alive) {
+        if (p.sym === 'bulb') glow = bursting ? 1 : Math.max(0, (p.gauge - 30) / 70) * (p.releasing ? 0.35 : 1);
+        if (p.sym === 'bigbutt') butt = bursting ? 2.6 : 1 + (p.gauge / 100) * 1.4;
+        if (p.sym === 'drunk') sway = bursting ? 1 : drunkAmount(p.gauge);
+        if (now < p.endureUntil) flags |= 1;
+        if (bursting) flags |= 2;
+      }
+      chars.push([c.id, p.role === 'watcher' ? 'r' : 'y', r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), playerAnim(p, now),
+        Math.round(glow * 100) / 100, Math.round(butt * 100) / 100, Math.round(sway * 100) / 100, flags]);
+    }
+    for (const n of G.npcs) chars.push([n.id, 'y', r2(n.x), 0, r2(n.z), r2(n.yaw), n.anim, 0, 1, 0, 0]);
+    // 保菌者とNPCを区別できないように並びを混ぜる
+    chars.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  }
+  // みんなに同じ内容（位置）を送るので、1つの文字列にしておく（サーバーで1回だけ圧縮できる）
+  const snapStr = `{"t":"snap","ph":"${G.phase}","c":${JSON.stringify(chars)}}`;
+  const timeLeft = G.phase === 'game' ? Math.max(0, G.endsAt - now) : (G.phase === 'countdown' || G.phase === 'result') ? Math.max(0, G.phaseEnd - now) : 0;
+  const frenzy = G.phase === 'game' && timeLeft <= RULES.frenzyTime * 1000;
+  let hzAlive = 0, hzAll = 0;
+  for (const q of players.values()) if (q.inGame && q.role === 'hazmat') { hzAll++; if (q.alive) hzAlive++; }
+  for (const p of players.values()) {
+    if (!p.conn || p.conn.congested()) continue;
+    let me = { tl: timeLeft, fr: frenzy, hz: [hzAlive, hzAll] };
+    if (p.inGame && G.phase !== 'lobby') {
+      me.alive = p.alive;
+      if (p.role === 'hazmat') {
+        const dEnd = p.drinkStart ? p.drinkStart + (RULES.drinkBuy + RULES.drinkSip) * 1000 : 0;
+        Object.assign(me, {
+          g: Math.round(p.gauge * 10) / 10, x2: !!p.x2, mul: Math.round((p.mul || 1) * 10) / 10,
+          kcd: Math.max(0, (p.kickCdUntil || 0) - now),
+          end: Math.max(0, p.endureUntil - now), endCd: Math.max(0, p.endureCdUntil - now),
+          drk: drinkActive(p, now) ? dEnd + RULES.drinkEffect * 1000 - now : 0,
+          drkCd: Math.max(0, p.drinkCdUntil - now), relCd: Math.max(0, p.relCdUntil - now),
+          burst: Math.max(0, p.burstUntil - now), rel: p.releasing,
+        });
+      } else if (p.role === 'watcher') {
+        Object.assign(me, {
+          b: p.bullets, rg: p.regenAcc / RULES.bulletRegen,
+          rcd: Math.max(0, G.rollCdUntil - now), scd: Math.max(0, p.shotCdUntil - now),
+        });
+      }
+    }
+    // 自分だけの情報（ゲージなど）を先に、続けて全員共通の位置
+    p.conn.send(`{"t":"me","me":${JSON.stringify(me)}}`);
+    p.conn.send(snapStr);
+  }
+}
+
+
+
+let lobbyTimer = 0;
+function step() {
+  tick();
+  lobbyTimer += 1 / TICK_HZ;
+  if (lobbyTimer >= 3) { lobbyTimer = 0; if (G.phase === 'lobby') broadcastLobby(); }
+}
+if (opts.offline) syncBots();
+return { players, G, connect, step, TICK_HZ };
+}

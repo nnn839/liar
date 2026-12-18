@@ -1,0 +1,766 @@
+// キャンバスで描くテクスチャ（画像ファイルなし）
+import { BOXES, BLOCKS, HALF_W, HALF_D, LOBBY, LOBBY_BOXES, LOBBY_PC, WALL_H } from './shared.js';
+
+function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+let seed = 12345;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+function noise(ctx, w, h, amt, mono = true) {
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (rnd() - 0.5) * amt;
+    d[i] += n; d[i + 1] += mono ? n : (rnd() - 0.5) * amt; d[i + 2] += mono ? n : (rnd() - 0.5) * amt;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+function hazard(ctx, x, y, w, h, step = 18) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillStyle = '#e6b31c'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#1c1c1c';
+  for (let i = -h * 2; i < w + h * 2; i += step * 2) {
+    ctx.beginPath(); ctx.moveTo(x + i, y + h); ctx.lineTo(x + i + step, y + h); ctx.lineTo(x + i + step + h, y); ctx.lineTo(x + i + h, y); ctx.fill();
+  }
+  ctx.restore();
+}
+// バイオハザード標識（簡略形）
+export function trefoil(ctx, cx, cy, r, color = '#111') {
+  const [c2, x2] = cv(Math.ceil(r * 2.6), Math.ceil(r * 2.6));
+  const o = r * 1.3;
+  x2.fillStyle = color;
+  for (let k = 0; k < 3; k++) {
+    const a = (k * 2 * Math.PI) / 3 - Math.PI / 2;
+    x2.beginPath(); x2.arc(o + Math.cos(a) * r * 0.52, o + Math.sin(a) * r * 0.52, r * 0.56, 0, Math.PI * 2); x2.fill();
+  }
+  x2.globalCompositeOperation = 'destination-out';
+  for (let k = 0; k < 3; k++) {
+    const a = (k * 2 * Math.PI) / 3 - Math.PI / 2;
+    x2.beginPath(); x2.arc(o + Math.cos(a) * r * 0.68, o + Math.sin(a) * r * 0.68, r * 0.4, 0, Math.PI * 2); x2.fill();
+  }
+  x2.beginPath(); x2.arc(o, o, r * 0.16, 0, Math.PI * 2); x2.fill();
+  x2.lineWidth = r * 0.07;
+  x2.beginPath(); x2.arc(o, o, r * 0.36, 0, Math.PI * 2); x2.stroke();
+  x2.globalCompositeOperation = 'source-over';
+  x2.strokeStyle = color; x2.lineWidth = r * 0.09;
+  x2.beginPath(); x2.arc(o, o, r * 0.36, 0, Math.PI * 2); x2.stroke();
+  ctx.drawImage(c2, cx - o, cy - o);
+}
+
+const FONT = '"Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif';
+
+// 床（マップ全体に1枚）
+export function floorTex() {
+  const W = 2048, H = 1024;
+  const [c, x] = cv(W, H);
+  // 南から北を見たときに文字が正しく読めるよう、x は左右反転して貼る
+  const PX = (wx) => ((HALF_W - wx) / (HALF_W * 2)) * W;
+  const PY = (wz) => ((HALF_D - wz) / (HALF_D * 2)) * H;
+  const sx = W / (HALF_W * 2), sy = H / (HALF_D * 2);
+  x.fillStyle = '#b4b1a9'; x.fillRect(0, 0, W, H);
+  // タイル（0.6m角）ごとの色むら
+  const T = 0.6;
+  for (let tx = -HALF_W; tx < HALF_W; tx += T) for (let tz = -HALF_D; tz < HALF_D; tz += T) {
+    const v = 168 + Math.floor(rnd() * 14);
+    x.fillStyle = `rgb(${v + 9},${v + 6},${v})`;
+    x.fillRect(PX(tx + T), PY(tz + T), T * sx, T * sy);
+  }
+  noise(x, W, H, 16);
+  // 目地
+  x.fillStyle = 'rgba(70,66,60,0.55)';
+  for (let tx = -HALF_W; tx <= HALF_W; tx += T) x.fillRect(PX(tx) - 0.8, 0, 1.6, H);
+  for (let tz = -HALF_D; tz <= HALF_D; tz += T) x.fillRect(0, PY(tz) - 0.8, W, 1.6);
+  // 天井照明の下の明るいところ
+  for (const lz of [-6, 6]) for (const lx of [-12, -4, 4, 12]) {
+    const g = x.createRadialGradient(PX(lx), PY(lz), 0, PX(lx), PY(lz), 5 * sx);
+    g.addColorStop(0, 'rgba(255,252,240,0.16)'); g.addColorStop(1, 'rgba(255,252,240,0)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+  }
+  // 区画の文字
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `900 ${Math.round(1.6 * sy)}px ${FONT}`;
+  x.fillStyle = 'rgba(255,255,255,0.22)';
+  for (const b of BLOCKS) {
+    const cxw = (b.x0 + b.x1) / 2 + (b.x0 < -10 ? 2 : b.x1 > 10 ? -2 : 3.2), czw = (b.z0 + b.z1) / 2 + (b.z0 < 0 ? -2.5 : 2.5);
+    x.fillText(b.id, PX(cxw), PY(czw));
+  }
+  // 中央の円
+  x.strokeStyle = 'rgba(40,110,170,0.5)'; x.lineWidth = 0.14 * sx;
+  x.beginPath(); x.ellipse(PX(0), PY(0), 3.6 * sx, 3.6 * sy, 0, 0, Math.PI * 2); x.stroke();
+  // 仕切りと自販機のまわりの警告テープ
+  for (const b of BOXES) {
+    if (b.kind !== 'wall' && b.kind !== 'vending') continue;
+    const pad = 0.28;
+    const rx = PX(b.x + b.w / 2 + pad), ry = PY(b.z + b.d / 2 + pad), rw = (b.w + pad * 2) * sx, rh = (b.d + pad * 2) * sy;
+    hazard(x, rx, ry, rw, rh, 10);
+  }
+  // 床の標識
+  trefoil(x, PX(-15.5), PY(-9), 1.0 * sy, 'rgba(25,25,25,0.55)');
+  trefoil(x, PX(15.5), PY(9), 1.0 * sy, 'rgba(25,25,25,0.55)');
+  x.font = `800 ${Math.round(0.55 * sy)}px ${FONT}`;
+  x.fillStyle = 'rgba(200,40,30,0.55)';
+  x.fillText('RESTRICTED AREA', PX(-15.5), PY(-10.6));
+  x.fillText('CONTROLLED AREA', PX(15.5), PY(10.6));
+  // 物の足元の影（にじませる）
+  const aoRect = (x0, z0, x1, z1, steps, spread, alpha) => {
+    for (let i = steps; i >= 1; i--) {
+      const p = (spread * i) / steps;
+      x.fillStyle = `rgba(20,18,15,${alpha / steps})`;
+      x.fillRect(PX(x1 + p), PY(z1 + p), (x1 - x0 + p * 2) * sx, (z1 - z0 + p * 2) * sy);
+    }
+  };
+  for (const b of BOXES) {
+    const s = b.kind === 'bench' ? 0.35 : b.kind === 'planter' ? 0.4 : 0.6;
+    aoRect(b.x - b.w / 2, b.z - b.d / 2, b.x + b.w / 2, b.z + b.d / 2, 8, s, b.kind === 'bench' ? 0.35 : 0.5);
+  }
+  for (let i = 10; i >= 1; i--) {
+    const p = 0.07 * i;
+    x.fillStyle = 'rgba(20,18,15,0.05)';
+    x.fillRect(0, 0, W, p * sy); x.fillRect(0, H - p * sy, W, p * sy);
+    x.fillRect(0, 0, p * sx, H); x.fillRect(W - p * sx, 0, p * sx, H);
+  }
+  // こすれ跡
+  x.strokeStyle = 'rgba(40,36,30,0.08)'; x.lineCap = 'round';
+  for (let i = 0; i < 90; i++) {
+    const a = rnd() * Math.PI, l = 10 + rnd() * 50, px = rnd() * W, py = rnd() * H;
+    x.lineWidth = 1 + rnd() * 3;
+    x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+  }
+  return c;
+}
+
+// 外周の壁（6m×壁の高さで繰り返し）
+export function wallTex() {
+  const W = 1024, H = 512;
+  const [c, x] = cv(W, H);
+  const Y = (m) => H - (m / WALL_H) * H;
+  x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 10);
+  // 腰壁
+  x.fillStyle = '#6d8384'; x.fillRect(0, Y(1.0), W, H - Y(1.0));
+  noise(x, W, H, 4);
+  x.fillStyle = '#e1ad19'; x.fillRect(0, Y(1.09), W, Y(1.0) - Y(1.09));
+  x.fillStyle = '#4c5d5e'; x.fillRect(0, Y(1.0) - 2, W, 4);
+  x.fillStyle = '#26292c'; x.fillRect(0, Y(0.1), W, H - Y(0.1));
+  // パネルの継ぎ目
+  x.fillStyle = 'rgba(60,58,52,0.35)';
+  for (let i = 0; i <= 4; i++) x.fillRect((i * W) / 4 - 1, 0, 2, Y(1.09));
+  x.fillRect(0, Y(2.6) - 1, W, 2);
+  // 下の汚れ
+  const g = x.createLinearGradient(0, Y(1.0), 0, Y(0.1));
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.25)');
+  x.fillStyle = g; x.fillRect(0, Y(1.0), W, Y(0.1) - Y(1.0));
+  const g2 = x.createLinearGradient(0, 0, 0, Y(2.6));
+  g2.addColorStop(0, 'rgba(0,0,0,0.18)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g2; x.fillRect(0, 0, W, Y(2.6));
+  return c;
+}
+
+// 柱（コンクリート＋足元の警告帯）
+export function pillarTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  const Y = (m) => H - (m / WALL_H) * H;
+  x.fillStyle = '#a9a8a3'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 26);
+  x.fillStyle = 'rgba(0,0,0,0.08)';
+  for (let i = 0; i < 40; i++) x.fillRect(rnd() * W, rnd() * H, 2 + rnd() * 6, 1 + rnd() * 2);
+  hazard(x, 0, Y(0.5), W, Y(0.08) - Y(0.5), 22);
+  x.fillStyle = '#222'; x.fillRect(0, Y(0.08), W, H - Y(0.08));
+  return c;
+}
+
+// 仕切り（下はパネル、上はすりガラス）
+export function partitionTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  const Y = (m) => H - (m / 2.6) * H;
+  const g = x.createLinearGradient(0, 0, 0, Y(0.95));
+  g.addColorStop(0, '#dfe8ec'); g.addColorStop(1, '#c4d2d8');
+  x.fillStyle = g; x.fillRect(0, 0, W, Y(0.95));
+  noise(x, W, H, 6);
+  x.fillStyle = '#7b878d'; x.fillRect(0, Y(0.95), W, H - Y(0.95));
+  x.fillStyle = '#9aa4a8';
+  for (let i = 0; i < 2; i++) x.fillRect(0, Y(0.95) + 8 + i * 60, W, 3);
+  x.fillStyle = '#5b6266';
+  for (let i = 0; i <= 2; i++) x.fillRect((i * W) / 2 - 5, 0, 10, H);
+  x.fillRect(0, Y(0.95) - 5, W, 10);
+  x.fillStyle = 'rgba(255,255,255,0.35)';
+  x.fillRect(20, 30, 8, Y(1.2));
+  x.fillRect(W / 2 + 20, 30, 8, Y(1.2));
+  return c;
+}
+
+// 自販機の正面
+export function vendTex() {
+  const W = 256, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#c11d16'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#f4f6f8'; x.fillRect(14, 14, W - 28, 60);
+  x.fillStyle = '#c11d16'; x.font = `900 40px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('DRINK', W / 2, 46);
+  x.fillStyle = '#20262c'; x.fillRect(14, 86, W - 28, 250);
+  const cols = ['#2a6fd6', '#e8e8e8', '#f0a21a', '#2fa34a', '#d12d2d', '#6a3fbf'];
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 6; k++) {
+    const cx = 32 + k * 38, cy = 112 + r * 60;
+    x.fillStyle = cols[(k + r * 2) % cols.length]; x.fillRect(cx - 11, cy - 20, 22, 40);
+    x.fillStyle = 'rgba(255,255,255,0.45)'; x.fillRect(cx - 8, cy - 18, 4, 36);
+    x.fillStyle = '#111'; x.fillRect(cx - 12, cy + 24, 24, 6);
+    x.fillStyle = '#e33'; x.fillRect(cx - 4, cy + 25, 8, 4);
+  }
+  x.fillStyle = '#9aa3aa'; x.fillRect(W - 70, 350, 46, 70);
+  x.fillStyle = '#222'; x.fillRect(W - 54, 362, 14, 30);
+  x.fillStyle = '#111'; x.fillRect(24, 430, W - 48, 56);
+  x.fillStyle = '#333'; x.fillRect(30, 436, W - 60, 44);
+  return c;
+}
+
+// ロッカー
+export function lockerTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#8c969b'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 8);
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    const x0 = (i * W) / n;
+    x.fillStyle = '#4f585c'; x.fillRect(x0, 0, 3, H);
+    x.fillStyle = '#3a4246';
+    for (let v = 0; v < 5; v++) x.fillRect(x0 + 22, 40 + v * 12, W / n - 44, 5);
+    x.fillStyle = '#2c3134'; x.fillRect(x0 + W / n - 26, H * 0.48, 8, 40);
+    x.fillStyle = '#f2f2f2'; x.fillRect(x0 + 24, H * 0.32, 40, 18);
+    x.fillStyle = '#333'; x.font = `700 14px ${FONT}`; x.fillText(`${i + 1}`, x0 + 38, H * 0.32 + 14);
+  }
+  return c;
+}
+
+// 看板類
+export function signTex(kind) {
+  const W = 512, H = 256;
+  const [c, x] = cv(W, H);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  const border = (bg, fg) => { x.fillStyle = bg; x.fillRect(0, 0, W, H); x.strokeStyle = fg; x.lineWidth = 10; x.strokeRect(10, 10, W - 20, H - 20); };
+  if (kind === 'bio') {
+    border('#f0c21b', '#111');
+    trefoil(x, 120, H / 2, 82);
+    x.fillStyle = '#111'; x.font = `900 44px ${FONT}`; x.fillText('BIOHAZARD', 340, 100);
+    x.font = `800 28px ${FONT}`; x.fillText('AUTHORIZED ONLY', 340, 165);
+  } else if (kind === 'disinfect') {
+    border('#1f5fa8', '#fff');
+    x.fillStyle = '#fff'; x.font = `900 60px ${FONT}`; x.fillText('DISINFECTION', W / 2, 105);
+    x.font = `700 32px ${FONT}`; x.fillText('DECONTAMINATION AREA', W / 2, 180);
+  } else if (kind === 'exit') {
+    x.fillStyle = '#17924a'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#fff'; x.font = `900 96px ${FONT}`; x.fillText('EXIT', 320, 110);
+    x.font = `800 30px ${FONT}`; x.fillText('EMERGENCY', 320, 188);
+    x.beginPath(); x.moveTo(60, H / 2); x.lineTo(130, 70); x.lineTo(130, 105); x.lineTo(185, 105); x.lineTo(185, 151); x.lineTo(130, 151); x.lineTo(130, 186); x.closePath(); x.fill();
+  } else if (kind === 'staff') {
+    border('#f4f4f2', '#c8221a');
+    x.fillStyle = '#c8221a'; x.fillRect(10, 10, W - 20, 80);
+    x.fillStyle = '#fff'; x.font = `900 52px ${FONT}`; x.fillText('STAFF ONLY', W / 2, 52);
+    x.fillStyle = '#c8221a'; x.font = `800 34px ${FONT}`; x.fillText('AUTHORIZED PERSONNEL', W / 2, 150);
+    x.font = `700 26px ${FONT}`; x.fillText('NO ENTRY', W / 2, 198);
+  } else if (kind === 'wash') {
+    border('#ffffff', '#2c8a8f');
+    x.fillStyle = '#2c8a8f'; x.font = `900 44px ${FONT}`; x.fillText('WASH YOUR HANDS', W / 2, 90);
+    x.font = `700 24px ${FONT}`; x.fillStyle = '#444'; x.fillText('SUIT UP IN DESIGNATED AREAS', W / 2, 165);
+  } else if (kind === 'lobby') {
+    x.fillStyle = '#1d2329'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#f2bd12'; x.font = `900 92px ${FONT}`; x.fillText('LOBBY', W / 2, 100);
+    x.fillStyle = '#fff'; x.font = `800 36px ${FONT}`; x.fillText('WAITING ROOM', W / 2, 190);
+  } else if (kind === 'howto') {
+    x.fillStyle = '#f2bd12'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#111'; x.font = `900 64px ${FONT}`; x.fillText('HOW TO PLAY', W / 2, 100);
+    x.font = `800 30px ${FONT}`; x.fillText('NEW HERE? READ THE BOOK ▼', W / 2, 186);
+  } else if (kind === 'setting') {
+    x.fillStyle = '#1f5fa8'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#fff'; x.font = `900 56px ${FONT}`; x.fillText('GAME SETTINGS', W / 2, 92);
+    x.font = `700 32px ${FONT}`; x.fillText('HOST PC', W / 2, 172);
+  } else if (kind === 'tolab') {
+    x.fillStyle = '#c8221a'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#fff'; x.font = `900 60px ${FONT}`; x.fillText('TEST ZONE', W / 2 - 40, 100);
+    x.font = `700 26px ${FONT}`; x.fillText('LEAVES WHEN ALL READY', W / 2 - 40, 180);
+    x.beginPath(); x.moveTo(W - 40, H / 2); x.lineTo(W - 100, 60); x.lineTo(W - 100, H - 60); x.closePath(); x.fill();
+  } else if (kind === 'records') {
+    x.fillStyle = '#2b3136'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#7fd3ff'; x.font = `900 76px ${FONT}`; x.fillText('RECORDS', W / 2, 100);
+    x.fillStyle = '#fff'; x.font = `800 28px ${FONT}`; x.fillText('SYMPTOM FILES ▼', W / 2, 186);
+  } else if (kind.startsWith('lab')) {
+    x.fillStyle = '#2b3136'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#fff'; x.font = `900 110px ${FONT}`; x.fillText(kind.toUpperCase().replace('LAB', 'LAB-'), W / 2, H / 2 + 6);
+  }
+  return c;
+}
+
+// 書見台の開いた本（左ページに題名、右ページに防護服の人）
+export function bookTex() {
+  const W = 512, H = 256;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#f3ecd8'; x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(0,0,0,0.12)'; x.fillRect(W / 2 - 6, 0, 12, H);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#222'; x.font = `900 44px ${FONT}`; x.fillText('HOW TO', W / 4, 80);
+  x.fillText('PLAY', W / 4, 130);
+  x.fillStyle = '#c8221a'; x.fillRect(W / 4 - 60, 182, 120, 6);
+  // 右ページ：防護服の人
+  const cx = (W * 3) / 4;
+  x.fillStyle = '#d98a3a';
+  x.beginPath(); x.ellipse(cx, 92, 34, 38, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.roundRect ? x.roundRect(cx - 36, 124, 72, 78, 24) : x.rect(cx - 36, 124, 72, 78); x.fill();
+  x.fillStyle = '#16191b'; x.beginPath(); x.ellipse(cx, 95, 21, 26, 0, 0, Math.PI * 2); x.fill();
+  return c;
+}
+
+export function clockTex() {
+  const S = 256;
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#222'; x.beginPath(); x.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#f6f6f2'; x.beginPath(); x.arc(S / 2, S / 2, S / 2 - 14, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#222';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    x.save(); x.translate(S / 2, S / 2); x.rotate(a); x.fillRect(-3, -S / 2 + 22, 6, i % 3 ? 14 : 26); x.restore();
+  }
+  return c;
+}
+
+// ---- ロビー ----
+export function lobbyFloorTex() {
+  const W = 1024, H = 1024;
+  const [c, x] = cv(W, H);
+  const sx = W / (LOBBY.hw * 2), sy = H / (LOBBY.hd * 2);
+  const PX = (wx) => (LOBBY.hw - wx) * sx, PY = (wz) => (LOBBY.hd - wz) * sy;
+  x.fillStyle = '#c9c4b8'; x.fillRect(0, 0, W, H);
+  const T = 0.8;
+  for (let tx = -LOBBY.hw; tx < LOBBY.hw; tx += T) for (let tz = -LOBBY.hd; tz < LOBBY.hd; tz += T) {
+    const v = 186 + Math.floor(rnd() * 12);
+    x.fillStyle = `rgb(${v + 8},${v + 4},${v - 4})`; x.fillRect(PX(tx + T), PY(tz + T), T * sx, T * sy);
+  }
+  noise(x, W, H, 12);
+  x.fillStyle = 'rgba(80,72,60,0.5)';
+  for (let tx = -LOBBY.hw; tx <= LOBBY.hw; tx += T) x.fillRect(PX(tx) - 1, 0, 2, H);
+  for (let tz = -LOBBY.hd; tz <= LOBBY.hd; tz += T) x.fillRect(0, PY(tz) - 1, W, 2);
+  // 中央のロゴ
+  x.save(); x.translate(PX(0), PY(-0.6)); x.scale(1, sy / sx);
+  x.fillStyle = 'rgba(30,30,30,0.16)'; x.beginPath(); x.arc(0, 0, 2.6 * sx, 0, Math.PI * 2); x.fill();
+  trefoil(x, 0, -0.55 * sx, 1.1 * sx, 'rgba(30,30,30,0.55)');
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `900 ${Math.round(0.62 * sx)}px ${FONT}`;
+  x.font = `900 ${Math.round(0.86 * sx)}px ${FONT}`;
+  x.fillStyle = 'rgba(200,40,30,0.9)'; x.fillText('LIAR', 0, 1.2 * sx);
+  x.restore();
+  // PCへの案内
+  const px = PX(LOBBY_PC.ax), py = PY(LOBBY_PC.az);
+  x.strokeStyle = 'rgba(40,120,200,0.8)'; x.lineWidth = 6; x.setLineDash([18, 12]);
+  x.beginPath(); x.ellipse(px, py, 0.75 * sx, 0.75 * sy, 0, 0, Math.PI * 2); x.stroke(); x.setLineDash([]);
+  // 実験エリアへの矢印
+  x.fillStyle = 'rgba(200,40,30,0.55)';
+  for (let i = 0; i < 3; i++) {
+    // 東（扉）向きの矢印。反転して貼るのでキャンバス上は左向き
+    const ax = PX(4.6 + i * 0.9), ay = PY(0);
+    x.beginPath(); x.moveTo(ax, ay - 0.4 * sy); x.lineTo(ax - 0.45 * sx, ay); x.lineTo(ax, ay + 0.4 * sy); x.lineTo(ax - 0.15 * sx, ay); x.fill();
+  }
+  // 足元の影
+  for (const b of LOBBY_BOXES) {
+    for (let i = 8; i >= 1; i--) {
+      const p = 0.05 * i;
+      x.fillStyle = 'rgba(20,18,15,0.05)';
+      x.fillRect(PX(b.x + b.w / 2 + p), PY(b.z + b.d / 2 + p), (b.w + p * 2) * sx, (b.d + p * 2) * sy);
+    }
+  }
+  for (let i = 10; i >= 1; i--) {
+    const p = 0.06 * i;
+    x.fillStyle = 'rgba(20,18,15,0.045)';
+    x.fillRect(0, 0, W, p * sy); x.fillRect(0, H - p * sy, W, p * sy); x.fillRect(0, 0, p * sx, H); x.fillRect(W - p * sx, 0, p * sx, H);
+  }
+  return c;
+}
+export function pcScreenTex() {
+  const W = 512, H = 256;
+  const [c, x] = cv(W, H);
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0f3550'); g.addColorStop(1, '#0a1f30');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#f2bd12'; x.font = `900 46px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('GAME SETTINGS', W / 2, 62);
+  x.fillStyle = '#cfe6f5'; x.font = `700 26px ${FONT}`;
+  ['DIFFICULTY / TIME LIMIT', 'NPCs / WATCHERS'].forEach((t, i) => x.fillText(t, W / 2, 126 + i * 40));
+  x.fillStyle = 'rgba(255,255,255,0.08)'; for (let y = 0; y < H; y += 4) x.fillRect(0, y, W, 1);
+  return c;
+}
+// 積み上げたテレビの中央の画面（タイトルの絵だけ。ロビーの状況は電光掲示板に出す）
+const monCanvas = cv(1024, 512);
+export function monitorTex() {
+  const [c, x] = monCanvas;
+  const W = c.width, H = c.height;
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#14181d'); g.addColorStop(1, '#0a0c0f');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  trefoil(x, W / 2, H / 2 - 60, 110, 'rgba(242,189,18,0.9)');
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = '#e8e2cf'; x.font = `900 120px ${FONT}`; x.fillText('LIAR', W / 2, H - 120);
+  x.fillStyle = 'rgba(232,226,207,0.6)'; x.font = `800 30px ${FONT}`; x.fillText('STAND BY', W / 2, H - 46);
+  for (let y = 0; y < H; y += 4) { x.fillStyle = 'rgba(255,255,255,0.05)'; x.fillRect(0, y, W, 1); }
+  return c;
+}
+// ロビーの電光掲示板（LEDの点で文字を出す）：各プレイヤーの準備・監視員希望と、やることの案内
+const LED_W = 1024, LED_H = 384, LED_P = 3;   // 点の間隔3px → 341×128 の点
+const ledCanvas = cv(LED_W, LED_H), ledLow = cv(Math.floor(LED_W / LED_P), Math.floor(LED_H / LED_P));
+let ledBack = null;
+export function ledBoardTex(info) {
+  const [c, x] = ledCanvas;
+  const [lc, lx] = ledLow;
+  const GW = lc.width, GH = lc.height;
+  // 消えている点（毎回同じなので一度だけ作る）
+  if (!ledBack) {
+    ledBack = cv(LED_W, LED_H);
+    const bx = ledBack[1];
+    bx.fillStyle = '#070605'; bx.fillRect(0, 0, LED_W, LED_H);
+    bx.fillStyle = '#160e07';
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { bx.beginPath(); bx.arc(i * LED_P + 1.5, j * LED_P + 1.5, 1.05, 0, Math.PI * 2); bx.fill(); }
+  }
+  // 低い解像度で文字を書き、色ごとに点を光らせる
+  lx.clearRect(0, 0, GW, GH);
+  lx.textBaseline = 'middle'; lx.imageSmoothingEnabled = false;
+  const AMBER = '#ffb21e', GREEN = '#46ff6a', RED = '#ff4a3a', CYAN = '#5fd8ff';
+  const T = (t, px, py, col, size = 11, align = 'left', w = 800) => { lx.textAlign = align; lx.fillStyle = col; lx.font = `${w} ${size}px ${FONT}`; lx.fillText(t, px, py); };
+  const list = info ? info.players.slice(0, 6) : [];
+  T(info && info.room ? `ROOM ${info.room}` : 'LOBBY', 4, 8, AMBER, 14, 'left', 900);
+  T(info ? `READY ${info.ready}/${info.total}` : '', GW - 4, 8, info && info.total && info.ready === info.total ? GREEN : AMBER, 13, 'right', 900);
+  lx.fillStyle = AMBER; lx.fillRect(4, 16, GW - 8, 1);
+  // 表の見出し
+  T('PLAYER', 14, 22, AMBER, 8, 'left', 700);
+  T('STATUS', 206, 22, AMBER, 8, 'center', 700);
+  T('WATCHER', 294, 22, AMBER, 8, 'center', 700);
+  list.forEach((p, i) => {
+    const y = 32 + i * 12.6;
+    lx.fillStyle = p.ready ? GREEN : RED; lx.beginPath(); lx.arc(7, y, 2.8, 0, Math.PI * 2); lx.fill();
+    // 名前は長ければ切る
+    let nm = p.name;
+    lx.font = `800 12px ${FONT}`;
+    while (nm.length > 1 && lx.measureText(nm).width > 150) nm = nm.slice(0, -1);
+    T(nm, 14, y, '#ffe2a0', 12);
+    T(p.ready ? 'READY' : 'NOT READY', 206, y, p.ready ? GREEN : RED, 11, 'center', 900);
+    T(p.ww ? 'YES' : 'NO', 294, y, p.ww ? CYAN : '#b07a30', 11, 'center', 900);
+  });
+  if (!list.length) T('WAITING FOR PLAYERS...', GW / 2, 55, AMBER, 11, 'center');
+  lx.fillStyle = AMBER; lx.fillRect(4, GH - 26, GW - 8, 1);
+  T('READY? PRESS "READY".', 4, GH - 18, AMBER, 10, 'left', 900);
+  T('WANT TO BE A WATCHER? APPLY FOR "WATCHER".', 4, GH - 7, AMBER, 10, 'left', 900);
+  // 点にする
+  x.drawImage(ledBack[0], 0, 0);
+  const d = lx.getImageData(0, 0, GW, GH).data;
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const k = (j * GW + i) * 4;
+    if (d[k + 3] < 110) continue;
+    const a = d[k + 3] / 255;
+    x.fillStyle = `rgba(${d[k]},${d[k + 1]},${d[k + 2]},0.4)`;
+    x.beginPath(); x.arc(i * LED_P + 1.5, j * LED_P + 1.5, 2.3, 0, Math.PI * 2); x.fill();
+    x.fillStyle = `rgba(${Math.min(255, d[k] + 60)},${Math.min(255, d[k + 1] + 60)},${Math.min(255, d[k + 2] + 60)},${a})`;
+    x.beginPath(); x.arc(i * LED_P + 1.5, j * LED_P + 1.5, 1.45, 0, Math.PI * 2); x.fill();
+  }
+  return c;
+}
+// ロビーの記録タブレットの画面
+export function tabletTex() {
+  const W = 512, H = 384;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#101820'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#7fd3ff'; x.fillRect(0, 0, W, 70);
+  x.fillStyle = '#0b1218'; x.font = `900 44px ${FONT}`; x.textAlign = 'left'; x.textBaseline = 'middle';
+  x.fillText('RECORDS', 28, 37);
+  x.font = `800 24px ${FONT}`; x.textAlign = 'right'; x.fillText('SYMPTOM FILES', W - 24, 39);
+  for (let i = 0; i < 5; i++) {
+    const y = 104 + i * 54;
+    x.fillStyle = 'rgba(127,211,255,0.14)'; x.fillRect(22, y - 20, W - 44, 42);
+    x.fillStyle = '#7fd3ff'; x.fillRect(34, y - 12, 26, 26);
+    x.fillStyle = 'rgba(232,240,246,0.8)'; x.fillRect(76, y - 8, 160 + ((i * 53) % 90), 8);
+    x.fillStyle = 'rgba(232,240,246,0.35)'; x.fillRect(76, y + 5, 110 + ((i * 37) % 70), 6);
+  }
+  return c;
+}
+
+// ============================================================
+// エリアごとの壁・床（くり返し貼るので 2 のべき乗サイズ）
+// ============================================================
+const Ym = (H, m) => H - (m / WALL_H) * H;   // 壁の高さ(m) → キャンバスのy
+function baseboard(x, W, H, col = '#2b2622', h = 0.12) {
+  x.fillStyle = col; x.fillRect(0, Ym(H, h), W, H - Ym(H, h));
+  x.fillStyle = 'rgba(255,255,255,0.08)'; x.fillRect(0, Ym(H, h), W, 2);
+}
+function dirtGrad(x, W, H, top = 0.9, a = 0.22) {
+  const g = x.createLinearGradient(0, Ym(H, top), 0, H);
+  g.addColorStop(0, 'rgba(40,30,10,0)'); g.addColorStop(1, `rgba(40,30,10,${a})`);
+  x.fillStyle = g; x.fillRect(0, Ym(H, top), W, H - Ym(H, top));
+}
+// バックルーム：くすんだ黄色の壁紙（横2mでくり返し）
+export function backWallTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#c4b25c'; x.fillRect(0, 0, W, H);
+  // 細い縦じまと小さな模様
+  for (let i = 0; i < W; i += 16) { x.fillStyle = i % 32 ? 'rgba(120,100,30,0.10)' : 'rgba(255,240,170,0.10)'; x.fillRect(i, 0, 6, H); }
+  x.fillStyle = 'rgba(110,92,28,0.16)';
+  for (let i = 8; i < W; i += 32) for (let j = 10; j < H; j += 26) { x.beginPath(); x.ellipse(i + ((j / 26) % 2) * 16, j, 3, 5, 0, 0, Math.PI * 2); x.fill(); }
+  noise(x, W, H, 12);
+  // しみ
+  for (let k = 0; k < 6; k++) {
+    const sx = rnd() * W, sy = Ym(H, 0.3 + rnd() * 2.4), r = 20 + rnd() * 50;
+    const g = x.createRadialGradient(sx, sy, 2, sx, sy, r); g.addColorStop(0, 'rgba(90,70,20,0.16)'); g.addColorStop(1, 'rgba(90,70,20,0)');
+    x.fillStyle = g; x.fillRect(sx - r, sy - r, r * 2, r * 2);
+  }
+  dirtGrad(x, W, H, 0.8, 0.25);
+  baseboard(x, W, H, '#6e5a2c', 0.1);
+  return c;
+}
+// バックルーム：黄土色のじゅうたん（4mでくり返し）
+export function backFloorTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#a28d48'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 26);
+  for (let k = 0; k < 14; k++) {
+    const sx = rnd() * W, sy = rnd() * H, r = 15 + rnd() * 60;
+    const g = x.createRadialGradient(sx, sy, 2, sx, sy, r); g.addColorStop(0, `rgba(70,55,15,${0.08 + rnd() * 0.12})`); g.addColorStop(1, 'rgba(70,55,15,0)');
+    x.fillStyle = g; x.fillRect(sx - r, sy - r, r * 2, r * 2);
+  }
+  noise(x, W, H, 10);
+  return c;
+}
+// 天井の吸音ボード（バックルーム）
+export function ceilTileTex() {
+  const W = 256, H = 256;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#d6d0bd'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 18);
+  x.fillStyle = 'rgba(80,75,60,0.5)';
+  x.fillRect(0, 0, W, 3); x.fillRect(0, 0, 3, H); x.fillRect(0, H / 2, W, 2); x.fillRect(W / 2, 0, 2, H);
+  for (let k = 0; k < 120; k++) { x.fillStyle = 'rgba(90,85,70,0.35)'; x.fillRect(rnd() * W, rnd() * H, 1.5, 1.5); }
+  return c;
+}
+// 病院：白い壁に、腰の高さの黒と緑の帯
+export function hospWallTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#e6e4dc'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 8);
+  x.fillStyle = '#21302a'; x.fillRect(0, Ym(H, 1.02), W, Ym(H, 0.94) - Ym(H, 1.02));
+  x.fillStyle = '#2f6b55'; x.fillRect(0, Ym(H, 0.9), W, Ym(H, 0.86) - Ym(H, 0.9));
+  x.fillStyle = 'rgba(0,0,0,0.06)'; for (let i = 0; i < W; i += 128) x.fillRect(i, 0, 2, Ym(H, 1.02));
+  dirtGrad(x, W, H, 0.5, 0.12);
+  baseboard(x, W, H, '#202422', 0.13);
+  return c;
+}
+// 病院：灰色の斑点入りタイル（0.6m角、2.4mでくり返し）
+export function hospFloorTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  const n = 4, t = W / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const v = 150 + Math.floor(rnd() * 14);
+    x.fillStyle = `rgb(${v},${v + 1},${v + 3})`; x.fillRect(i * t, j * t, t, t);
+  }
+  for (let k = 0; k < 2600; k++) { const v = Math.floor(rnd() * 255); x.fillStyle = `rgba(${v},${v},${v},0.35)`; x.fillRect(rnd() * W, rnd() * H, 1.6, 1.6); }
+  noise(x, W, H, 10);
+  x.fillStyle = 'rgba(70,72,74,0.55)';
+  for (let i = 0; i <= n; i++) { x.fillRect(i * t - 1, 0, 2, H); x.fillRect(0, i * t - 1, W, 2); }
+  return c;
+}
+// パーティールーム：下が青緑、上がベージュの壁
+export function partyWallTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#e2cfac'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 8);
+  x.fillStyle = '#16867b'; x.fillRect(0, Ym(H, 1.5), W, H - Ym(H, 1.5));
+  noise(x, W, H, 5);
+  x.fillStyle = '#f3e7cf'; x.fillRect(0, Ym(H, 1.56), W, Ym(H, 1.5) - Ym(H, 1.56));
+  x.fillStyle = '#0d5b53'; x.fillRect(0, Ym(H, 1.5) - 1, W, 3);
+  dirtGrad(x, W, H, 0.6, 0.15);
+  baseboard(x, W, H, '#3a2a20', 0.1);
+  return c;
+}
+// パーティールーム：レトロな柄のじゅうたん（3mでくり返し）
+export function partyFloorTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  const P = 16, cols = ['#d4705e', '#3f9a8e', '#ead9bd', '#c95c4c', '#e7c9a4'];
+  for (let i = 0; i < W / P; i++) for (let j = 0; j < H / P; j++) {
+    const z = (i + Math.abs(((j % 8) - 4))) % 6;
+    const k = (Math.floor(i / 3) + Math.floor(j / 2) + z) % 5;
+    x.fillStyle = cols[k]; x.fillRect(i * P, j * P, P, P);
+  }
+  // 斜めのジグザグ
+  for (let j = 0; j < H / P; j += 4) for (let i = 0; i < W / P; i++) {
+    const jj = j + ((i % 4) < 2 ? i % 2 : 1 - (i % 2));
+    x.fillStyle = '#2d6f66'; x.fillRect(i * P, jj * P, P, P);
+  }
+  noise(x, W, H, 22, false);
+  return c;
+}
+// パーティールームの柱：小さなタイルのモザイク
+export function mosaicTex() {
+  const W = 256, H = 512;
+  const [c, x] = cv(W, H);
+  const P = 16, cols = ['#d27561', '#e9dcc3', '#3d9488', '#b9584a', '#f0e4cc'];
+  for (let i = 0; i < W / P; i++) for (let j = 0; j < H / P; j++) {
+    x.fillStyle = cols[(i * 3 + j * 2 + Math.floor(rnd() * 2)) % 5]; x.fillRect(i * P + 1, j * P + 1, P - 2, P - 2);
+  }
+  x.fillStyle = 'rgba(60,50,40,0.5)';
+  for (let i = 0; i <= W; i += P) x.fillRect(i - 1, 0, 2, H);
+  for (let j = 0; j <= H; j += P) x.fillRect(0, j - 1, W, 2);
+  noise(x, W, H, 10);
+  return c;
+}
+// ロビー：白い壁に黒い線（横2mでくり返し）
+export function hallWallTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#e9e5db'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 7);
+  x.fillStyle = '#1a1b1d'; x.fillRect(0, Ym(H, 0.98), W, Ym(H, 0.9) - Ym(H, 0.98));
+  x.fillStyle = '#1a1b1d'; x.fillRect(0, Ym(H, 0.82), W, Ym(H, 0.8) - Ym(H, 0.82));
+  x.fillStyle = 'rgba(0,0,0,0.05)'; x.fillRect(W / 2, 0, 2, Ym(H, 0.98));
+  dirtGrad(x, W, H, 0.5, 0.1);
+  baseboard(x, W, H, '#18191b', 0.14);
+  return c;
+}
+// ロビー：濃い灰色のじゅうたん
+export function hallFloorTex() {
+  const W = 256, H = 256;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#4a4949'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 24);
+  for (let k = 0; k < 900; k++) { x.fillStyle = 'rgba(30,30,32,0.4)'; x.fillRect(rnd() * W, rnd() * H, 1, 1); }
+  return c;
+}
+// 白いしっくいの柱
+export function plasterTex() {
+  const W = 256, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#e8e5dd'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 9);
+  dirtGrad(x, W, H, 0.5, 0.12);
+  baseboard(x, W, H, '#1c1d1f', 0.14);
+  return c;
+}
+// 立て看板（お知らせ）
+export function noticeTex(kind = 0) {
+  const W = 256, H = 448;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#121314'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#f2f2f0'; x.font = `800 30px ${FONT}`; x.textAlign = 'center';
+  x.fillText('NOTICE', W / 2, 52);
+  x.fillStyle = '#b8b8b4'; x.font = `600 15px ${FONT}`;
+  x.fillText(kind ? 'NO RUNNING IN THE BUILDING' : 'NO DANCING IN THE BUILDING', W / 2, 82);
+  // 禁止マーク：赤い丸と斜線の中に踊る人（走る人）の絵
+  const cx = W / 2, cy = 230, r = 82;
+  x.fillStyle = '#f2f2f0'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#1b1b1b'; x.lineWidth = 9; x.lineCap = 'round';
+  x.beginPath(); x.arc(cx - 2, cy - 48, 12, 0, Math.PI * 2); x.fillStyle = '#1b1b1b'; x.fill();
+  if (kind) {
+    x.beginPath(); x.moveTo(cx, cy - 32); x.lineTo(cx - 8, cy + 10); x.lineTo(cx + 22, cy + 46); x.moveTo(cx - 8, cy + 10); x.lineTo(cx - 34, cy + 40);
+    x.moveTo(cx - 2, cy - 22); x.lineTo(cx + 28, cy - 6); x.moveTo(cx - 2, cy - 22); x.lineTo(cx - 30, cy - 4); x.stroke();
+  } else {
+    x.beginPath(); x.moveTo(cx, cy - 32); x.lineTo(cx + 4, cy + 12); x.lineTo(cx + 26, cy + 44); x.moveTo(cx + 4, cy + 12); x.lineTo(cx - 24, cy + 42);
+    x.moveTo(cx, cy - 22); x.lineTo(cx + 30, cy - 52); x.moveTo(cx, cy - 22); x.lineTo(cx - 30, cy - 10); x.stroke();
+  }
+  x.strokeStyle = '#d5281e'; x.lineWidth = 16;
+  x.beginPath(); x.arc(cx, cy, r - 8, 0, Math.PI * 2); x.stroke();
+  x.beginPath(); x.moveTo(cx - (r - 14) * 0.7, cy - (r - 14) * 0.7); x.lineTo(cx + (r - 14) * 0.7, cy + (r - 14) * 0.7); x.stroke();
+  x.fillStyle = '#8c8c88'; x.font = `600 13px ${FONT}`;
+  x.fillText('STAFF ONLY BEYOND THIS POINT', W / 2, 370);
+  x.fillText('FACILITY MANAGEMENT', W / 2, 395);
+  return c;
+}
+// 部屋の名前の看板
+export function zoneSignTex(name, en, col = '#1d1f22') {
+  const W = 512, H = 128;
+  const [c, x] = cv(W, H);
+  x.fillStyle = col; x.fillRect(0, 0, W, H);
+  // 英語だけ（マップの中の文字は英語にする）
+  x.fillStyle = '#f2efe6'; x.font = `800 50px ${FONT}`; x.textAlign = 'left';
+  x.fillText(en, 28, 70);
+  x.fillStyle = 'rgba(242,239,230,0.6)'; x.font = `700 20px ${FONT}`;
+  const code = { BACKROOMS: 'B-01', HOSPITAL: 'H-02', POOL: 'P-03', PARKING: 'C-04', LOBBY: 'L-05', 'PARTY ROOM': 'R-06' }[en] || '';
+  x.fillText('SECTOR ' + code, 30, 106);
+  x.fillStyle = '#e0a21a'; x.fillRect(W - 60, 30, 26, 68);
+  return c;
+}
+// ロビーの「準備できた人数」表示
+export function readyTex(n, total) {
+  const W = 256, H = 170;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#0b0d0c'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#e8e2cf'; x.font = `800 78px ${FONT}`; x.textAlign = 'center';
+  x.fillText(`${n} / ${total}`, W / 2, 104);
+  x.fillStyle = '#c9a227'; x.font = `700 20px ${FONT}`;
+  x.fillText('READY', W / 2, 146);
+  for (let y = 0; y < H; y += 3) { x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, y, W, 1); }
+  return c;
+}
+
+// ---- プール：水色の小さなタイルの床（コースの線入り）と、白いタイルの壁 ----
+export function poolFloorTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  const n = 16, t = W / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const v = Math.floor(rnd() * 16);
+    x.fillStyle = `rgb(${92 + v},${178 + v},${196 + v})`; x.fillRect(i * t, j * t, t, t);
+  }
+  noise(x, W, H, 6);
+  x.fillStyle = 'rgba(40,90,105,0.55)';
+  for (let i = 0; i <= n; i++) { x.fillRect(i * t - 1, 0, 2, H); x.fillRect(0, i * t - 1, W, 2); }
+  return c;
+}
+export function poolWallTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#e9eeee'; x.fillRect(0, 0, W, H);
+  const t = 32;
+  for (let i = 0; i < W / t; i++) for (let j = 0; j < H / t; j++) {
+    const v = 226 + Math.floor(rnd() * 16);
+    x.fillStyle = `rgb(${v},${v + 3},${v + 4})`; x.fillRect(i * t + 1, j * t + 1, t - 2, t - 2);
+  }
+  x.fillStyle = '#2b8ca3'; x.fillRect(0, Ym(H, 0.95), W, Ym(H, 0.8) - Ym(H, 0.95));
+  x.fillStyle = '#1c6475'; x.fillRect(0, Ym(H, 0.12), W, H - Ym(H, 0.12));
+  noise(x, W, H, 5);
+  dirtGrad(x, W, H, 0.5, 0.08);
+  return c;
+}
+// ---- 駐車場：コンクリートの床（白線とタイヤの跡）と、塗装のはげたコンクリート壁 ----
+export function parkFloorTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#6d6a66'; x.fillRect(0, 0, W, H);
+  for (let k = 0; k < 9000; k++) { const v = 70 + Math.floor(rnd() * 70); x.fillStyle = `rgba(${v},${v - 2},${v - 5},0.35)`; x.fillRect(rnd() * W, rnd() * H, 2, 2); }
+  for (let k = 0; k < 40; k++) { x.fillStyle = `rgba(30,28,26,${0.04 + rnd() * 0.06})`; x.beginPath(); x.ellipse(rnd() * W, rnd() * H, 30 + rnd() * 90, 12 + rnd() * 40, rnd() * 3, 0, 7); x.fill(); }
+  noise(x, W, H, 10);
+  x.fillStyle = 'rgba(230,226,210,0.8)'; x.fillRect(W / 2 - 5, 0, 10, H);
+  return c;
+}
+export function parkWallTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#8e8a83'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 14);
+  for (let i = 0; i < W; i += 128) { x.fillStyle = 'rgba(40,38,35,0.35)'; x.fillRect(i, 0, 2, H); }
+  x.fillStyle = '#e3b318'; x.fillRect(0, Ym(H, 1.1), W, Ym(H, 0.7) - Ym(H, 1.1));
+  x.fillStyle = '#1b1a18';
+  for (let i = -H; i < W; i += 46) { x.beginPath(); x.moveTo(i, Ym(H, 0.7)); x.lineTo(i + 22, Ym(H, 0.7)); x.lineTo(i + 22 + (Ym(H, 0.7) - Ym(H, 1.1)), Ym(H, 1.1)); x.lineTo(i + (Ym(H, 0.7) - Ym(H, 1.1)), Ym(H, 1.1)); x.fill(); }
+  x.fillStyle = '#4a4744'; x.fillRect(0, Ym(H, 0.12), W, H - Ym(H, 0.12));
+  dirtGrad(x, W, H, 0.7, 0.2);
+  return c;
+}
+// ロビーの床：大判の石（黒っぽく、つやのある）
+export function atriumFloorTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  const n = 2, t = W / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const v = 44 + Math.floor(rnd() * 10);
+    x.fillStyle = `rgb(${v},${v - 1},${v - 2})`; x.fillRect(i * t, j * t, t, t);
+    for (let k = 0; k < 30; k++) { x.strokeStyle = `rgba(160,155,150,${0.04 + rnd() * 0.06})`; x.lineWidth = 1 + rnd() * 2; x.beginPath(); const sx = i * t + rnd() * t, sy = j * t + rnd() * t; x.moveTo(sx, sy); x.bezierCurveTo(sx + rnd() * 80 - 40, sy + rnd() * 80 - 40, sx + rnd() * 120 - 60, sy + rnd() * 120 - 60, sx + rnd() * 160 - 80, sy + rnd() * 160 - 80); x.stroke(); }
+  }
+  noise(x, W, H, 6);
+  x.fillStyle = 'rgba(15,14,13,0.9)';
+  for (let i = 0; i <= n; i++) { x.fillRect(i * t - 2, 0, 4, H); x.fillRect(0, i * t - 2, W, 4); }
+  return c;
+}

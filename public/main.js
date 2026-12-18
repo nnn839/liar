@@ -118,6 +118,7 @@ const L = {
 if (OFFLINE && !S.name) S.name = 'あなた';
 // 部屋モード（インターネットのサーバー）：部屋番号を入れて入る。同じWi-Fiのときは今までどおりすぐ参加
 let ROOMS = false, ROOM = '', creating = false, roomStop = false, booted = false;
+let qrClosed = (() => { try { return sessionStorage.getItem('liar_qr_closed') === '1'; } catch { return false; } })();
 const roomStore = { get: () => { try { return sessionStorage.getItem('liar_room') || ''; } catch { return ''; } }, set: (v) => { try { if (v) sessionStorage.setItem('liar_room', v); else sessionStorage.removeItem('liar_room'); } catch { /* */ } } };
 (async function boot() {
   await new Promise((r) => setTimeout(r, 0));   // このファイルを全部読み終えてから始める
@@ -919,7 +920,7 @@ function updateMonitor() {
   R.updateTexture(TEX.led, ledBoardTex({
     room: ROOMS ? ROOM : '',
     players: act.map((p) => ({ name: p.name, ready: p.ready, ww: p.ww })),
-    ready: act.filter((p) => p.ready).length, total: act.length,
+    ready: act.filter((p) => p.ready).length, total: act.length, solo: !OFFLINE && act.length === 1,
   }));
 }
 
@@ -1183,7 +1184,7 @@ function onPhase(m) {
   const prev = S.phase;
   if (m.phase !== 'lobby' && recordOpen()) closeRecord();   // 記録はロビーでだけ
   S.phase = m.phase; S.inGame = !!m.inGame; S.role = m.role || null; S.sym = m.sym || null;
-  S.alive = m.alive !== false;
+  S.alive = m.alive !== false; S.practice = !!m.practice; S.quit = !!m.quit;
   if (m.charId) S.myId = m.charId;
   if (m.roster) S.roster = m.roster;
   S.mates = (m.phase === 'countdown' || m.phase === 'game') && m.mates ? new Set(m.mates) : null;   // ほかの保菌者（白く光らせる）
@@ -2427,6 +2428,7 @@ $('roomInput').addEventListener('input', (e) => { e.target.value = e.target.valu
 // 部屋を出る（メニュー）
 $('mLeave').addEventListener('click', () => {
   closeMenu(false);
+  if (S.inGame && S.phase !== 'lobby' && S.phase !== 'result') send({ t: 'quit' });
   roomStop = true; ROOM = ''; roomStore.set(''); creating = false;
   try { history.replaceState(null, '', location.pathname); } catch { /* */ }
   if (S.ws) { try { S.ws.close(); } catch { /* */ } S.ws = null; }
@@ -2437,6 +2439,10 @@ $('mLeave').addEventListener('click', () => {
 $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
 
 $('setClose').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+// 部屋番号・QRの表示は閉じられる（メニューの「部屋番号・招待」でまた出せる）
+function setQrClosed(v) { qrClosed = v; try { sessionStorage.setItem('liar_qr_closed', v ? '1' : ''); } catch { /* */ } updateScreens(); }
+$('qrClose').addEventListener('click', () => setQrClosed(true));
+$('mInvite').addEventListener('click', () => { closeMenu(false); $('qrBox').classList.remove('min'); $('qrMin').textContent = '－'; setQrClosed(false); });
 $('qrMin').addEventListener('click', () => {
   const el = $('qrBox'); el.classList.toggle('min');
   $('qrMin').textContent = el.classList.contains('min') ? '＋' : '－';
@@ -2446,8 +2452,15 @@ function updateScreens() {
   $('lobby').classList.add('hidden');   // ロビーの状況は部屋の電光掲示板に出す
   $('readyBar').classList.toggle('hidden', ph !== 'lobby' || !S.welcomed);
   if (ph !== 'lobby') $('settingsModal').classList.add('hidden');
-  $('qrBox').classList.toggle('hidden', OFFLINE || !(S.host || ROOMS) || !S.welcomed || ph !== 'lobby');
+  const qrOk = !OFFLINE && (S.host || ROOMS) && S.welcomed && ph === 'lobby';
+  $('qrBox').classList.toggle('hidden', !qrOk || qrClosed);
+  $('mInvite').classList.toggle('hidden', !qrOk || !qrClosed);
   $('mLeave').classList.toggle('hidden', !ROOMS || !S.welcomed);
+  $('mQuit').classList.toggle('hidden', !(S.inGame && (ph === 'prep' || ph === 'countdown' || ph === 'game')));
+  $('mQuit').textContent = S.practice ? '練習をやめる' : '試合から抜ける';
+  const modeName = S.practice ? '練習モード' : 'スタンダード';
+  for (const el of document.querySelectorAll('#loadScreen .lsMode, .pModeBanner b')) el.textContent = modeName;
+  for (const el of document.querySelectorAll('#tlInfo .modeTag')) el.textContent = 'モード・' + modeName;
   $('dbgBox').classList.toggle('hidden', !(OFFLINE && ph === 'game' && S.inGame && S.alive));
   $('dbgHz').classList.toggle('hidden', S.role !== 'hazmat');
   $('dbgW').classList.toggle('hidden', S.role !== 'watcher');
@@ -2459,7 +2472,7 @@ function updateScreens() {
   if (showPrep) renderPrep();
   $('resultScreen').classList.toggle('hidden', ph !== 'result');
   if (ph === 'result') renderResult();
-  if (ph === 'prep' && !S.inGame) bigText('試合の準備中です。次の試合から参加できます', 4000);
+  if (ph === 'prep' && !S.inGame && !S.quit) bigText('試合の準備中です。次の試合から参加できます', 4000);
   if (ph === 'countdown') S.lastCount = -1;
 
   S.prevGame = ph === 'game';
@@ -2700,7 +2713,8 @@ function renderLobby() {
   }).join('');
   $('btnReady').textContent = meReady ? '準備完了を取り消す' : '準備完了';
   $('btnReady').className = meReady ? '' : 'primary';
-  $('barReady').textContent = (meReady ? '準備OK（取り消す）' : '準備完了') + (isTouch ? '' : '　[Enter]');
+  const soloN = lb.players.filter((p) => p.conn).length;
+  $('barReady').textContent = (meReady ? '準備OK（取り消す）' : !OFFLINE && soloN === 1 ? '準備完了（1人で練習）' : '準備完了') + (isTouch ? '' : '　[Enter]');
   $('barReady').className = meReady ? 'done' : 'primary';
   $('barWatcher').textContent = (meWW ? '監視員希望：する' : '監視員希望：しない') + (isTouch ? '' : '　[V]');
   $('barWatcher').classList.toggle('on', meWW);
@@ -2926,6 +2940,13 @@ $('mHelp').addEventListener('click', () => {
   $('mHelpText').classList.toggle('hidden');
   if (!$('mHelpText').classList.contains('hidden')) $('mHelpText').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 });
+$('mQuit').addEventListener('click', () => {
+  const msg = S.practice ? '練習をやめてロビーに戻りますか？'
+    : '試合から抜けますか？\n抜けたあとは、試合が終わるまで観戦になります。\n半分以上の人が抜けると、試合は中断されます。';
+  if (!confirm(msg)) return;
+  closeMenu(false);
+  send({ t: 'quit' });
+});
 $('menuBtn').addEventListener('click', openMenu);
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
@@ -2953,11 +2974,21 @@ function renderResult() {
   const r = S.result;
   if (!r) return;
   const hz = r.winner === 'hazmat';
-  $('resultTitle').innerHTML = hz ? '<span style="color:#f2bd12">保菌者</span>の勝ち！' : '<span style="color:#ff6b5e">監視員</span>の勝ち！';
-  $('resultSub').textContent = hz ? '時間切れまで逃げ切った' : '保菌者を全員確保した';
+  const quitN = r.list.filter((p) => p.quit).length;
+  if (r.winner === 'none') {
+    $('resultTitle').innerHTML = r.practice ? '練習おわり' : '試合中断';
+    $('resultSub').textContent = r.practice ? 'ロビーに戻ります' : '半分以上のプレイヤーが抜けたため、試合を中断しました';
+  } else {
+    $('resultTitle').innerHTML = (r.practice ? '<span style="font-size:0.6em;opacity:0.8">練習</span> ' : '') +
+      (hz ? '<span style="color:#f2bd12">保菌者</span>の勝ち！' : '<span style="color:#ff6b5e">監視員</span>の勝ち！');
+    const left = r.list.filter((p) => !p.quit);
+    const hzLeft = left.some((p) => p.role === 'hazmat'), wLeft = left.some((p) => p.role === 'watcher');
+    $('resultSub').textContent = quitN && !hzLeft ? '保菌者がいなくなった' : quitN && !wLeft ? '監視員がいなくなった' : hz ? '時間切れまで逃げ切った' : '保菌者を全員確保した';
+  }
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   $('resultList').innerHTML = r.list.map((p) => `<li><span class="n">${esc(p.name)}</span>` +
-    (p.role === 'watcher' ? '<span class="tag w">監視員</span>' : `<span class="tag">${esc(p.sym)}</span>${p.alive ? '<span class="tag ok">逃げ切り</span>' : '<span class="tag off">確保</span>'}`) + '</li>').join('');
+    (p.role === 'watcher' ? '<span class="tag w">監視員</span>' : `<span class="tag">${esc(p.sym)}</span>`) +
+    (p.quit ? '<span class="tag off">途中で抜けた</span>' : p.role === 'watcher' ? '' : p.alive ? '<span class="tag ok">逃げ切り</span>' : '<span class="tag off">確保</span>') + '</li>').join('');
 }
 
 // ------------------------------------------------------------

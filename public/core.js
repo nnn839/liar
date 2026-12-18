@@ -136,7 +136,7 @@ function broadcastLobby() { broadcast(lobbyInfo()); }
 function sendPhase(p) {
   if (!p.conn) return;
   const now = Date.now();
-  const msg = { t: 'phase', phase: G.phase, inGame: p.inGame, role: p.role };
+  const msg = { t: 'phase', phase: G.phase, inGame: p.inGame, role: p.role, practice: !!G.practice, quit: !!p.quit };
   if (G.phase === 'prep' && p.inGame) {
     msg.choices = p.choices; msg.sym = p.sym; msg.block = p.spawnBlock; msg.picked = p.picked;
     msg.endsIn = G.phaseEnd - now;
@@ -227,6 +227,7 @@ function handle(p, m) {
   switch (m.t) {
     case 'name': { const n = cleanName(m.name); if (n) { p.name = n; broadcastLobby(); } break; }
     case 'ready': if (G.phase === 'lobby') { p.ready = !!m.v; broadcastLobby(); checkStart(); } break;
+    case 'quit': quitMatch(p, '試合から抜けた'); break;
     case 'wantWatcher': if (G.phase === 'lobby') { p.wantWatcher = !!m.v; broadcastLobby(); } break;
     case 'settings': if (p.host && G.phase === 'lobby') { applySettings(m); broadcastLobby(); } break;
     case 'pickSym':
@@ -544,15 +545,30 @@ function activePlayers() { return [...players.values()].filter((p) => p.conn || 
 function checkStart() {
   if (G.phase !== 'lobby') return;
   const act = activePlayers();
-  if (act.length < 2 || !act.every((p) => p.ready)) return;
+  if (!act.length || !act.every((p) => p.ready)) return;
+  if (act.length < 2) { if (!opts.offline && !act[0].bot) startPractice(act[0]); return; }
+  G.practice = false;
   startPrep(act);
 }
 
-function startPrep(list) {
+// 練習モード：1人で準備完了したら、ボットを相手に試合をする（終わったらボットは帰る）
+function startPractice(p) {
+  G.practice = true;
+  const bots = [];
+  // 監視員を希望したら保菌者のボット2人、そうでなければ監視員のボット1人
+  const n = p.wantWatcher ? 2 : 1;
+  for (let i = 0; i < n; i++) { const b = addBot(); b.practice = true; bots.push(b); }
+  log(`練習モード開始: ${p.name}`);
+  startPrep([p, ...bots], 1);
+}
+
+function startPrep(list, wFixed) {
   G.round++;
   for (const p of players.values()) resetRoundState(p);
+  for (const p of players.values()) p.quit = false;
   const n = list.length;
-  const wCount = Math.max(1, Math.min(G.settings.watchers, n - 1));
+  G.matchHumans = list.filter((p) => !p.bot).length;   // 抜けた人が半分以上なら試合を止める
+  const wCount = wFixed || Math.max(1, Math.min(G.settings.watchers, n - 1));
   const vol = shuffle(list.filter((p) => p.wantWatcher));
   // 監視員の枠が余ったら、ボットを優先して割り当てる
   const rest = [...shuffle(list.filter((p) => !p.wantWatcher && p.bot)), ...shuffle(list.filter((p) => !p.wantWatcher && !p.bot))];
@@ -610,20 +626,44 @@ function checkWin() {
 
 function endGame(winner) {
   G.result = {
-    winner,
-    list: [...players.values()].filter((p) => p.inGame).map((p) => ({
-      name: p.name, role: p.role, sym: p.sym ? SYMPTOMS[p.sym].name : '', alive: p.alive,
+    winner, practice: !!G.practice,
+    list: [...players.values()].filter((p) => p.inGame || p.quit).map((p) => ({
+      name: p.name, role: p.role, sym: p.sym ? SYMPTOMS[p.sym].name : '', alive: p.alive, quit: !!p.quit,
     })),
   };
   G.phaseEnd = Date.now() + RULES.resultTime * 1000;
-  log(`ゲーム終了：${winner === 'hazmat' ? '保菌者' : '監視員'}の勝ち`);
+  log(`ゲーム終了：${winner === 'hazmat' ? '保菌者の勝ち' : winner === 'watcher' ? '監視員の勝ち' : '中断'}`);
   setPhase('result');
+}
+
+// 試合から抜ける（メニューから・部屋を出た・長く切れたまま）
+function inMatch() { return G.phase === 'prep' || G.phase === 'countdown' || G.phase === 'game'; }
+function quitMatch(p, why) {
+  if (!p.inGame || !inMatch()) return;
+  p.inGame = false; p.quit = true; p.alive = false; p.ready = false; p.releasing = false;
+  log(`${why}: ${p.name}`);
+  sendPhase(p);   // 抜けた人は試合が終わるまで観戦
+  checkQuit();
+}
+function checkQuit() {
+  if (!inMatch()) return;
+  const quits = [...players.values()].filter((p) => p.quit && !p.bot).length;
+  const humans = G.matchHumans || 1;
+  if (quits * 2 >= humans) { endGame('none'); return; }   // 半数以上が抜けたら中断
+  const inG = [...players.values()].filter((p) => p.inGame);
+  if (!inG.some((p) => p.role === 'hazmat')) { endGame('watcher'); return; }
+  if (!inG.some((p) => p.role === 'watcher')) { endGame('hazmat'); return; }
+  for (const p of players.values()) sendPhase(p);   // みんなの名簿を新しくする
+  if (G.phase === 'prep') checkPrepDone(); else checkWin();
 }
 
 function backToLobby() {
   G.npcs = [];
   G.seatTaken.clear();
+  for (const [tok, p] of [...players]) if (p.practice) players.delete(tok);
+  G.practice = false;
   for (const p of players.values()) {
+    p.quit = false;
     resetRoundState(p);
     p.ready = !!p.bot;
     const s = lobbySpawn();
@@ -1146,6 +1186,12 @@ function tick() {
       if (!p.conn && !p.bot && now - p.lastSeen > 60000) { players.delete(tok); broadcastLobby(); }
       if (p.bot && !moveRagdollBot(p, now)) lobbyWander(p, dt, now);
     }
+  }
+  if (inMatch()) {
+    for (const p of players.values()) if (p.inGame && !p.bot && !p.conn && now - p.lastSeen > 30000) quitMatch(p, '接続が切れたまま');
+  }
+  if (G.phase === 'lobby') {
+    // （上でロビーの処理は済み）
   } else if (G.phase === 'prep') {
     if (now >= G.phaseEnd) startCountdown();
   } else if (G.phase === 'countdown') {

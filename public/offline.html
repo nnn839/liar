@@ -60,6 +60,18 @@
   .settings select, .settings input { width: 100%; }
   #qrBox { position: fixed; top: 10px; right: 10px; z-index: 20; width: 230px; text-align: center; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
   #qrBox.min img, #qrBox.min .sub, #qrBox.min select, #qrBox.min .url { display: none; }
+  #qrBox .qrHead { gap: 6px; align-items: center; }
+  #qrBox .qrHead button { padding: 2px 9px; min-width: 32px; line-height: 1.4; }
+  #qrClose { background: #3a2a2a; }
+  /* スマホで広げたとき：画面からはみ出さないよう、QRを左・番号を右に並べる */
+  body.touch #qrBox:not(.min) { top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; right: calc(8px + env(safe-area-inset-right, 0px)); width: 340px; max-height: calc(100% - 16px); overflow-y: auto;
+    display: grid; grid-template-columns: 128px 1fr; column-gap: 12px; align-items: center; text-align: left; z-index: 30; }
+  body.touch #qrBox:not(.min) > * { grid-column: 2; }
+  body.touch #qrBox:not(.min) > .qrHead { grid-column: 1 / -1; margin-bottom: 4px; }
+  body.touch #qrBox:not(.min) > img { grid-column: 1; grid-row: 2 / span 5; width: 128px !important; height: 128px !important; }
+  body.touch #qrBox:not(.min) #roomCode { font-size: 32px; }
+  body.touch #qrBox:not(.min) .url { font-size: 11px; margin: 4px 0; }
+  body.touch #qrBox:not(.min) .sub { font-size: 11px; margin: 2px 0 !important; }
   #qrBox.min #roomCode { font-size: 26px; margin: 2px 0 0; }
   body.touch #qrBox.min { width: auto; padding: 8px 10px; top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; right: calc(64px + env(safe-area-inset-right, 0px)); }
   @media (max-width: 700px) { #qrBox { top: auto; bottom: 10px; right: 10px; width: 200px; } #qrBox img { width: 150px !important; height: 150px !important; } }
@@ -567,7 +579,7 @@
   </div>
 </div>
 <div id="qrBox" class="hidden">
-  <div class="row" style="justify-content:space-between"><b style="font-size:14px" id="qrTitle">参加用QRコード</b><button id="qrMin" style="padding:2px 8px">－</button></div>
+  <div class="row qrHead"><b style="font-size:14px" id="qrTitle">参加用QRコード</b><span style="flex:1"></span><button id="qrMin" title="小さくする">－</button><button id="qrClose" title="閉じる（メニューからまた出せます）">✕</button></div>
   <div id="roomCode" class="hidden"></div>
   <div class="sub" style="margin:6px 0">スマホのカメラで読み込んで参加</div>
   <img id="qrImg" alt="参加用QRコード">
@@ -680,6 +692,8 @@
     <button id="mRecord" class="hidden">症状記録</button>
     <button id="mOpt">設定（感度・ボタン）</button>
     <button id="mHelp">操作説明</button>
+    <button id="mInvite" class="hidden">部屋番号・招待（QR）</button>
+    <button id="mQuit" class="hidden">試合から抜ける</button>
     <button id="mLeave" class="hidden">部屋を出る</button>
     <div id="mHelpText" class="hidden"></div>
   </div>

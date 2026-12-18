@@ -441,7 +441,7 @@ export function ledBoardTex(info) {
   });
   if (!list.length) T('WAITING FOR PLAYERS...', GW / 2, 55, AMBER, 11, 'center');
   lx.fillStyle = AMBER; lx.fillRect(4, GH - 26, GW - 8, 1);
-  T('READY? PRESS "READY".', 4, GH - 18, AMBER, 10, 'left', 900);
+  T(info && info.solo ? 'ALONE? PRESS "READY" TO PRACTICE.' : 'READY? PRESS "READY".', 4, GH - 18, AMBER, 10, 'left', 900);
   T('WANT TO BE A WATCHER? APPLY FOR "WATCHER".', 4, GH - 7, AMBER, 10, 'left', 900);
   // 点にする
   x.drawImage(ledBack[0], 0, 0);

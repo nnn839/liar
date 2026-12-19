@@ -282,8 +282,16 @@ function onConnection(conn, q) {
   conn.send({ t: 'room', code });
   attach(room, conn);
 }
-// 1秒に20回、全部の部屋を進める
-setInterval(() => { for (const r of rooms.values()) r.game.step(); }, 1000 / TICK_HZ);
+// 1秒に20回、全部の部屋を進める。1つの部屋でエラーが出ても、サーバーごと落ちないようにする
+let stepErrs = 0;
+setInterval(() => {
+  for (const r of rooms.values()) {
+    try { r.game.step(); } catch (e) { if (stepErrs++ < 30) console.error(`部屋 ${r.code || '-'} でエラー`, e); }
+  }
+}, 1000 / TICK_HZ);
+// 思わぬエラーでもサーバーを止めない（記録だけ残す）
+process.on('uncaughtException', (e) => console.error('予期しないエラー', e));
+process.on('unhandledRejection', (e) => console.error('予期しないエラー（Promise）', e));
 // 5秒ごと：つながっているか確かめる・ホストがいなくなった部屋はほかの人をホストに・だれもいない部屋は片づける
 setInterval(() => {
   const now = Date.now();

@@ -1,0 +1,28 @@
+<!DOCTYPE html><html><head><style>
+html,body{margin:0;background:#000}
+#wrap{position:relative;width:1024px;height:1024px;overflow:hidden;
+ background:radial-gradient(120% 80% at 50% 105%, #7a140e 0%, #2a0d0b 38%, #121317 70%)}
+canvas{position:absolute;left:0;top:0;width:1024px;height:1024px}
+#t{position:absolute;left:0;right:0;bottom:var(--tb,120px);text-align:center;font:800 var(--fs,250px)/1 Montserrat, sans-serif;letter-spacing:.06em;
+ color:#f2bd12;text-shadow:0 8px 0 #6e1209, 0 18px 40px rgba(0,0,0,.7);padding-left:.06em}
+#stripe{position:absolute;left:0;right:0;bottom:var(--sb,92px);height:14px;background:repeating-linear-gradient(-45deg,#f2bd12 0 26px,#141414 26px 52px);opacity:.0}
+</style></head><body><div id="wrap"><canvas id="c" width="1024" height="1024"></canvas></div>
+<script type="module">
+import { createRenderer, M4, Xf } from '/public/gl.js';
+import { drawChar } from '/public/chars.js';
+const cv = document.getElementById('c');
+const R = createRenderer(cv, { shadowSize: 1024, post: false });
+window.draw = (o) => {
+  const [w, h] = R.resize(1);
+  const gl = R.gl;
+  const eye = o.eye, tgt = o.tgt;
+  const vp = M4.mul(M4.persp(o.fov, w / h, 0.1, 50), M4.lookAt(eye, tgt, [0, 1, 0]));
+  R.begin(vp, eye, [], o.bg, [50, 60], false);
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(o.bg[0],o.bg[1],o.bg[2],1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const ch = { clock: o.t, gs: 0, gp: 0, x: 0, y: 0, z: 0, yaw: o.yaw || 0, type: 'y', anim: o.anim || 'idle', animT: o.t, glow: 0, butt: 1, sway: 0, flags: 0 };
+  drawChar(R, ch, o.t);
+  return [w, h];
+};
+window.ready = true;
+</script></body></html>

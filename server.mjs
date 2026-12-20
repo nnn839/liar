@@ -258,7 +258,25 @@ if (!ROOMS) makeRoom('');   // 同じWi-Fiで遊ぶとき：部屋は1つだけ�
 function attach(room, conn) {
   const h = room.game.connect(conn);
   conn.onMessage = h.onMessage;
-  conn.onClose = h.onClose;
+  conn.onClose = () => { h.onClose(); sweepRoom(room); };
+}
+// 部屋の人数：つながっている人（on）と、接続が切れて戻ってくるかもしれない人（away）。ボットと「部屋を出る」で出た人は数えない
+function roomPeople(r) {
+  let on = 0, away = 0;
+  for (const p of r.game.players.values()) { if (p.bot || p.left) continue; if (p.conn) on++; else away++; }
+  return { on, away };
+}
+// だれもいなくなった部屋を消す。みんな「部屋を出る」で出たらすぐ。
+// 接続が切れただけの人がいるときは少し待つ（アプリを切りかえただけ・読み込み直しかもしれない）
+const EMPTY_GRACE = Number(process.env.LIAR_EMPTY_GRACE_MS) || 2 * 60 * 1000;   // テストでは短くできる
+function sweepRoom(r, now = Date.now()) {
+  if (!ROOMS || rooms.get(r.code) !== r) return false;
+  const { on, away } = roomPeople(r);
+  if (on > 0) { r.emptySince = now; return false; }
+  if (away > 0 && now - r.emptySince < EMPTY_GRACE) return false;
+  rooms.delete(r.code);
+  console.log(`部屋 ${r.code} を片づけました（${rooms.size}部屋）`);
+  return true;
 }
 function onConnection(conn, q) {
   if (!ROOMS) { attach(rooms.get(''), conn); return; }
@@ -305,10 +323,7 @@ setInterval(() => {
       if (!p.bot) { humans++; if (p.host) hostHere = true; if (!first) first = p; }
     }
     if (!ROOMS) continue;
-    if (humans === 0) {
-      if (now - r.emptySince > 10 * 60 * 1000) { rooms.delete(r.code); console.log(`部屋 ${r.code} を片づけました（${rooms.size}部屋）`); }
-      continue;
-    }
+    if (humans === 0) { sweepRoom(r, now); continue; }
     r.emptySince = now;
     if (hostHere) { r.hostGoneSince = 0; continue; }
     if (!r.hostGoneSince) r.hostGoneSince = now;

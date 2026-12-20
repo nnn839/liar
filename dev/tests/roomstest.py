@@ -38,7 +38,10 @@ async def main():
         await Cp.click('#codeBack'); await Cp.click('#tCreate'); await Cp.wait_for_timeout(2000)
         code2 = await Cp.evaluate("document.getElementById('roomCode').textContent")
         D = await newpage(b); await D.goto(BASE); await D.wait_for_timeout(1200)
-        await D.click('#tCreate'); await D.fill('#nameInput', 'D'); await D.click('#nameGo'); await D.wait_for_timeout(1500)
+        await D.click('#tCreate'); await D.fill('#nameInput', 'D'); await D.click('#nameGo')
+        # 「いっぱい」の返事を待つ（重いときは返事が届くまで「入っています…」が出ている）
+        try: await D.wait_for_function("document.getElementById('tErr').textContent.includes('いっぱい')", timeout=15000)
+        except Exception: pass
         print('C code2', code2, '| D busy err:', await D.evaluate("document.getElementById('tErr').textContent"))
         # reload B: should rejoin same room
         await Bp.reload()

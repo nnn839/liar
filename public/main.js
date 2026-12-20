@@ -1,6 +1,6 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP } from './chars.js';
 import { createGame } from './core.js';
 import {
   wallTex, vendTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
@@ -1980,6 +1980,8 @@ function burstEffects(c, dt) {
   switch (sym) {
     case 'dance': every(0.05, () => emit('confetti', c.x, 2.6 + Math.random(), c.z, 2, { spread: 2.4, speed: 0.6, g: 2, life: 2.5 })); break;
     case 'bulb': every(0.04, () => emit('spark', c.x, 1.2, c.z, 1, { spread: 0.8, speed: 1.6, life: 0.7, size: 0.05, col: HSV(Math.random(), 0.5, 1), vy: 0.8 })); break;
+    // 拍手：あおむけで手を合わせるたびに、胸の上で小さな光がはじける
+    case 'clap': if (t > CLAP.fall && t < CLAP.upAt) every(CLAP.burst, () => emit('spark', c.x, 0.85, c.z, 4, { spread: 0.25, speed: 1.3, life: 0.35, size: 0.04, col: [1, 0.95, 0.75], vy: 1.1 })); else acc = 0; break;
     case 'fart': every(t < 1.6 ? 0.05 : 0.25, () => emit('gas', c.x - fx * 0.35, 0.7, c.z - fz * 0.35, 1, { speed: 0.7, life: 2.4, size: 0.35, grow: 2.2, vx: -fx * 0.6, vz: -fz * 0.6, vy: 0.1 })); break;
     case 'sneeze': if (t > 1.6 && t < 1.9) every(0.012, () => emit('spray', c.x + fx * 0.4, 1.55, c.z + fz * 0.4, 1, { speed: 2.5, vx: fx * 3, vz: fz * 3, g: 6, life: 0.7, size: 0.04, spread: 0.1 })); else acc = 0; break;
     case 'drunk': every(0.18, () => emit('bubble', c.x, 1.8, c.z, 1, { speed: 0.3, vy: 0.5, life: 1.6, size: 0.08, grow: 0.5 })); break;
@@ -2071,7 +2073,8 @@ function onMessage(m) {
     case 'welcome':
       S.welcomed = true; S.host = m.host; S.name = m.name; S.pid = m.pid;
       playStore.set(true);
-      hideTitle();
+      // タイトルは、自分の場所（すぐあとの phase）が届いてから消す
+      if (titleOn()) { enterPending = true; clearTimeout(enterFallback); enterFallback = setTimeout(finishEnter, 1500); if (!S.needPos) finishEnter(); }
       updateLobbyHost();
       buildTouchButtons();
       updateScreens();
@@ -2101,6 +2104,7 @@ function onPhase(m) {
     L.seat = m.seat !== undefined ? m.seat : -1;
     S.needPos = false;
   }
+  if (enterPending && !S.needPos) finishEnter();
   if (prev !== m.phase) {
     held.dash = false;
     L.burstUntil = 0; L.drinkUntil = 0; L.relHold = false; L.saluteUntil = 0; L.knock = null; L.stam = 1; L.tired = false; held.dash = false;
@@ -2969,8 +2973,8 @@ function updateLocal(dt) {
       if (Math.hypot(tx - L.x, tz - L.z) < 0.2) L.yaw += dt * 2.6;   // 背中が壁なら、その場で向きを変える
       mx = bx * 1.0; mz = bz * 1.0; moving = true;
     }
-  } else if (!drinkingNow && L.relHold && S.sym === 'breakdance') {
-    // ブレイクダンスの発散中はその場で
+  } else if (!drinkingNow && L.relHold && (S.sym === 'breakdance' || S.sym === 'clap')) {
+    // ブレイクダンス・拍手の発散中はその場で
   } else if (!drinkingNow && S.sym === 'beatbox' && L.relAnimLv > 0 && t < L.relAnimUntil) {
     // ビートボックスの「大きく」は、その場で前かがみになって刻む
   } else if (!drinkingNow && t < L.saluteUntil) {
@@ -3317,6 +3321,15 @@ function frame() {
         }
       }
       st.stepN = stepN;
+      // 拍手の音（手が合わさった瞬間に鳴らす。暴発中はもっと大きく速い）
+      const clapN = clapCount(c.anim, c.animT || 0);
+      if (clapN >= 0 && clapN !== st.clapN && d2xz(c, cam) < 1300) {
+        const big = (c.anim || '').startsWith('burst');
+        // ゴム手袋のこもった音なので、ほかの音より少し大きめに鳴らす
+        play('clap', c.x, c.z, { near: big ? 5 : 3, far: big ? 36 : 26, vol: big ? 1.6 : 1.35 });
+        if (big) play('clap', c.x, c.z, { near: 4, far: 30, vol: 1.3, rate: 0.78 });   // 暴発は足の裏（くつ）も打ち合わせる（同じ拍手の音を低く）
+      }
+      st.clapN = clapN;
       c.pose = blendPose(st, poseFor(c.anim || 'idle', c.animT || 0, c), c.anim || 'idle', dt);
       drawList.push(c);
       const bsym = c.anim && c.anim.startsWith('burst:') ? c.anim.slice(6) : null;
@@ -3496,6 +3509,9 @@ function titleOn() { return !$('titleScreen').classList.contains('hidden'); }
 // opt：{ panel: 'code' | 'name', code: '1234', err: '...' }
 function showTitle(opt = {}) {
   $('titleScreen').classList.remove('hidden');
+  document.body.classList.add('titleOn');
+  titleEntering = 0; enterPending = false; clearTimeout(enterSlowTimer); clearTimeout(enterFallback);
+  $('tErr').classList.remove('info');
   $('settingsModal').classList.add('hidden');
   $('connScreen').classList.add('hidden'); clearTimeout(connShowTimer);
   if (document.pointerLockElement) { try { document.exitPointerLock(); } catch { /* */ } }
@@ -3513,8 +3529,20 @@ function showTitle(opt = {}) {
   else if (opt.err) $('tErr').textContent = opt.err;
   updateA2hs();
 }
+let titleEntering = 0, enterSlowTimer = 0, enterPending = false, enterFallback = 0;
+// タイトルの下の小さな案内（赤い字はエラー、灰色はいまの状態）
+function setTitleStatus(txt) { $('tErr').textContent = txt; $('tErr').classList.toggle('info', !!txt); }
+// サーバーが入れてくれた：自分の場所が届いてからタイトルを消す
+function finishEnter() {
+  enterPending = false; titleEntering = 0;
+  clearTimeout(enterSlowTimer); clearTimeout(enterFallback);
+  hideTitle();
+  updateScreens();
+}
 function hideTitle() {
   $('titleScreen').classList.add('hidden');
+  document.body.classList.remove('titleOn');
+  $('tErr').classList.remove('info');
   closeTitlePanels();
   for (const id of ['nameInput', 'roomInput']) $(id).blur();
 }
@@ -3571,9 +3599,16 @@ function codeJoin() {
 // 部屋に入る（create＝新しい部屋を作る）。同じWi-Fiのときはそのまま参加
 function startPlay(create, code = '') {
   if (!S.name) { openNamePanel(create ? 'create' : ROOMS ? 'code' : 'join'); return; }
+  if (titleEntering && Date.now() - titleEntering < 8000) return;   // 入るところ（2回押しても1回だけ）
   initAudio();
-  hideTitle();
+  // 部屋に入れる（サーバーから自分の場所が届く）までタイトルを出したままにする（途中のロビーの絵を見せない）
+  closeTitlePanels();
+  titleEntering = Date.now();
+  setTitleStatus('部屋に入っています…');
+  clearTimeout(enterSlowTimer);
+  enterSlowTimer = setTimeout(() => { if (titleEntering) setTitleStatus('サーバーに接続しています…（しばらく使われていないと、起きるまで1分ほどかかります）'); }, 2500);
   if (!ROOMS) {
+    S.needPos = true;
     if (S.ws && S.ws.readyState === 1) send({ t: 'hello', token, name: S.name });
     else { roomStop = false; connect(); }
     return;
@@ -3602,7 +3637,7 @@ for (const id of ['codePanel', 'namePanel']) $(id).addEventListener('click', (e)
 // 部屋を出る（メニュー）→ タイトルへ
 $('mLeave').addEventListener('click', () => {
   closeMenu(false);
-  if (S.inGame && S.phase !== 'lobby' && S.phase !== 'result') send({ t: 'quit' });
+  send({ t: 'leave' });   // 自分で出た（だれもいなくなったら、サーバーはすぐ部屋を消す）
   roomStop = true; ROOM = ''; roomStore.set(''); playStore.set(false); creating = false;
   try { history.replaceState(null, '', location.pathname); } catch { /* */ }
   if (S.ws) { try { S.ws.close(); } catch { /* */ } S.ws = null; }

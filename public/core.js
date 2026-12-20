@@ -221,7 +221,7 @@ function connect(conn) {
       p = players.get(token);
       if (p) {
         if (p.conn && p.conn !== conn) p.conn.close();
-        p.conn = conn;
+        p.conn = conn; p.left = false;
         if (m.name) p.name = cleanName(m.name);
       } else {
         const name = cleanName(m.name);
@@ -249,7 +249,8 @@ function connect(conn) {
     if (p && p.conn === conn) {
       p.conn = null;
       p.lastSeen = Date.now();
-      if (G.phase === 'lobby') p.ready = false;
+      // 「部屋を出る」で出た人は、ロビーならすぐ名簿から消す（試合中は終わってロビーに戻ったときに消す）
+      if (G.phase === 'lobby') { p.ready = false; if (p.left) players.delete(p.token); }
       broadcastLobby();
       checkStart();
     }
@@ -266,6 +267,7 @@ function handle(p, m) {
     case 'name': { const n = cleanName(m.name); if (n) { p.name = n; broadcastLobby(); } break; }
     case 'ready': if (G.phase === 'lobby') { p.ready = !!m.v; broadcastLobby(); checkStart(); } break;
     case 'quit': quitMatch(p, '試合から抜けた'); break;
+    case 'leave': p.left = true; quitMatch(p, '部屋を出た'); break;   // ≡ →「部屋を出る」（このあと接続が切れる）
     case 'wantWatcher': if (G.phase === 'lobby') { p.wantWatcher = !!m.v; broadcastLobby(); } break;
     case 'settings': if (p.host && G.phase === 'lobby') { applySettings(m); broadcastLobby(); } break;
     case 'pickSym':
@@ -880,8 +882,8 @@ function botHazmat(p, dt, now) {
   // あせってダッシュ（不自然な動き）
   if (p.gauge > 80 && p.x2 && now > p.panicUntil + 5000 && Math.random() < 0.01) p.panicUntil = now + rand(800, 1800);
   const panic = now < p.panicUntil;
-  if (p.releasing && S.type === 'hold' && (p.sym === 'moonwalk' || p.sym === 'breakdance')) {
-    // ムーンウォークは後ろへ滑り、ブレイクダンスはその場で発散
+  if (p.releasing && S.type === 'hold' && (p.sym === 'moonwalk' || p.sym === 'breakdance' || S.still)) {
+    // ムーンウォークは後ろへ滑り、ブレイクダンス・拍手はその場で発散
     if (p.sym === 'moonwalk') {
       // 背中の方向へ滑る。ぶつかったら向きを変える
       const [cx, cz] = collide(c.x - Math.sin(c.yaw) * 1.0 * dt, c.z - Math.cos(c.yaw) * 1.0 * dt);
@@ -1244,7 +1246,7 @@ function tick() {
 
   if (G.phase === 'lobby') {
     for (const [tok, p] of players) {
-      if (!p.conn && !p.bot && now - p.lastSeen > 60000) { players.delete(tok); broadcastLobby(); }
+      if (!p.conn && !p.bot && (p.left || now - p.lastSeen > 60000)) { players.delete(tok); broadcastLobby(); }
       if (p.bot && !moveRagdollBot(p, now)) lobbyWander(p, dt, now);
     }
   }

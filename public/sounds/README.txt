@@ -21,6 +21,7 @@ sneeze_big.mp3        大きいくしゃみ（暴発）
 butt_wiggle.mp3       デカ尻をふる音
 bulb_shake.mp3        人間電球のジーという音
 bulb_flash.mp3        人間電球の暴発（パッと光る音）
+clap.mp3              拍手（ゴム手袋で手をたたいた「パフッ」1回分。手を合わせるたびに鳴る。暴発の足は同じ音を低く鳴らす）
 kick_swing.mp3        キックの空振り
 kick_hit.mp3          キックが当たった音
 gun_shot.mp3          監視員の射撃

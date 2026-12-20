@@ -34,6 +34,9 @@ export const ICONS = {
   breakdance: S(head(24, 38) + ln('M24 33 L24 21 M24 31 L17 39 L14 44 M24 31 L31 39 L34 44 M24 21 L14 9 M24 21 L36 13 L42 6') + ln('M6 44 L42 44', 2.2)),
   curse: S(fill('M7 8 h34 a4 4 0 0 1 4 4 v18 a4 4 0 0 1 -4 4 h-20 l-9 8 v-8 h-5 a4 4 0 0 1 -4 -4 v-18 a4 4 0 0 1 4 -4 Z') + `<text x="24" y="27" font-size="15" font-weight="900" text-anchor="middle" fill="#000" font-family="sans-serif">#$!</text>`),
   sneeze: S(`<circle cx="18" cy="22" r="12" fill="currentColor"/>` + ln('M13 20 L16 21 M21 20 L23 19', 2).replace(/currentColor/g, '#000') + `<circle cx="34" cy="16" r="2.4" fill="currentColor"/><circle cx="40" cy="22" r="2" fill="currentColor"/><circle cx="35" cy="27" r="2.6" fill="currentColor"/><circle cx="43" cy="30" r="1.8" fill="currentColor"/><circle cx="38" cy="34" r="1.6" fill="currentColor"/>`),
+  clap: S(`<g transform="rotate(-24 18 40)"><rect x="12" y="14" width="11" height="26" rx="5.5" fill="currentColor"/><rect x="9" y="27" width="6" height="11" rx="3" fill="currentColor" transform="rotate(-25 12 33)"/></g>`
+    + `<g transform="rotate(24 30 40)"><rect x="25" y="14" width="11" height="26" rx="5.5" fill="currentColor"/><rect x="33" y="27" width="6" height="11" rx="3" fill="currentColor" transform="rotate(25 36 33)"/></g>`
+    + ln('M24 3 L24 9 M14 6 L17 11 M34 6 L31 11', 2.6)),
   bulb: S(fill('M24 5 a12 12 0 0 1 7 21.7 V31 h-14 v-4.3 A12 12 0 0 1 24 5 Z') + fill('M17 33 h14 v3 h-14 Z M18.5 38 h11 a2 2 0 0 1 -2 3 h-7 a2 2 0 0 1 -2 -3 Z') + ln('M3 17 L8 18 M45 17 L40 18 M7 5 L11 9 M41 5 L37 9', 2.2)),
 
   // ---- 段階ボタン：いま選んでいる緩和行動の絵 ----

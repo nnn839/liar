@@ -533,6 +533,10 @@
   .tMenu button:active { transform: none; background: rgba(227,38,28,0.25); }
   .tErr { color: #ff7a6b; font-size: 13px; line-height: 1.5; margin-top: 10px; }
   .tErr:empty { display: none; }
+  .tErr.info { color: rgba(255,255,255,0.72); }
+  .tErr.info::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--pRed); vertical-align: 1px; animation: blink 1s steps(2) infinite; }
+  /* タイトルを出しているあいだは、試合のボタンやロビーの表示を見せない */
+  body.titleOn #touch, body.titleOn #hud, body.titleOn #readyBar, body.titleOn #qrBox { visibility: hidden !important; }
   .tFoot { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 12px; letter-spacing: 0.14em; color: rgba(255,255,255,0.5); }
   .tFoot b { color: rgba(255,255,255,0.85); letter-spacing: 0.04em; font-weight: 700; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tFoot button { padding: 3px 10px; font-size: 11px; letter-spacing: 0.04em; border-radius: 0; background: transparent; border: 1px solid rgba(255,255,255,0.25); color: rgba(255,255,255,0.75); }

@@ -344,16 +344,16 @@ const part = (axis, at, from, to, gaps = [], h = 3.0, th = 0.2, kind = 'pwall') 
 const shortcut = (x, z, axis) => DECOR.shortcuts.push({ x, z, axis });
 
 // ---- エリアの境目（天井まで届く壁。出入り口は平ら）----
-wallLine('z', -XC, -HALF_D, HALF_D, [[-18.5, 3.4], [3, 3.0], [12, 3.4]], 'zwall', flat);
+wallLine('z', -XC, -HALF_D, HALF_D, [[-18.5, 3.4], [-6.95, 2.2], [3, 3.0], [12, 3.4]], 'zwall', flat);
 wallLine('z', XC, -HALF_D, HALF_D, [[-15, 2.4], [-4, 3.4], [6, 2.4], [18, 3.4]], 'zwall', flat);
 wallLine('x', 0, -HALF_W, -XC - 0.15, [[-26.9, 3.4], [-16, 2.4]], 'zwall', flat);
 wallLine('x', 0, -XC + 0.15, XC - 0.15, [[-2, 2.6]], 'zwall', flat);
 wallLine('x', 0, XC + 0.15, HALF_W, [[16, 2.4], [28.5, 3.6]], 'zwall', flat);
-shortcut(-11, 3, 'z'); shortcut(11, -15, 'z'); shortcut(11, 6, 'z'); shortcut(-16, 0, 'x'); shortcut(-2, 0, 'x'); shortcut(16, 0, 'x');
+shortcut(-11, 3, 'z'); shortcut(-11, -6.95, 'z'); shortcut(11, -15, 'z'); shortcut(11, 6, 'z'); shortcut(-16, 0, 'x'); shortcut(-2, 0, 'x'); shortcut(16, 0, 'x');
 
 // ---- リビング（北西）：3本の通路をS字に。ソファの部屋（座れる）とキッチン ----
 part('z', -25, -15, -0.15, [[-6.5, 2.2]]); shortcut(-25, -6.5, 'z');
-part('z', -18, -21.85, -5);
+part('z', -18, -21.85, -5, [[-17, 2.2]]); shortcut(-18, -17, 'z');
 // 西の通路：外壁ぞいの3つの部屋（仕切り）
 part('x', -7.5, -31.85, -28.8, [], 2.6, 0.15); part('x', -14.5, -31.85, -28.8, [], 2.6, 0.15);
 for (const [zc, tint] of [[-3.8, 0], [-11, 1], [-18.2, 2]]) {
@@ -365,7 +365,7 @@ for (const [zc, tint] of [[-3.8, 0], [-11, 1], [-18.2, 2]]) {
 O(-30.9, -6.5, 0.75, 0.75, 0.8, 'armchair', { face: Math.PI / 2 }); COL(-31.5, -1.1, 0.42, 'flamp', 1.7);
 O(-29.4, -7.1, 0.8, 0.32, 2.0, 'bookcase', { face: Math.PI });
 O(-30.9, -13.5, 0.75, 0.75, 0.8, 'armchair', { face: Math.PI / 2 }); COL(-31.5, -8.4, 0.42, 'flamp', 1.7);
-COL(-31.5, -15.4, 0.42, 'flamp', 1.7); O(-31.3, -21.2, 1, 1, 1.2, 'planter');
+COL(-31.5, -15.4, 0.42, 'flamp', 1.7); O(-31.2, -21.1, 0.9, 0.9, 1.5, 'hplant', { v: 0 });
 // 真ん中の通路：キッチン（L2の西側）
 part('x', -10, -20.9, -18.1, [], 2.6, 0.15); part('x', -15, -20.9, -18.1, [], 2.6, 0.15);
 for (const zc of [-12.3, -7.8]) {
@@ -374,20 +374,28 @@ for (const zc of [-12.3, -7.8]) {
 }
 O(-18.5, -14.5, 0.7, 0.7, 1.9, 'fridge', { face: -Math.PI / 2 }); O(-18.5, -5.55, 0.7, 0.7, 1.9, 'fridge', { face: -Math.PI / 2 });
 O(-20.3, -12.5, 0.8, 1.2, 0.76, 'dtable'); O(-20.3, -7.5, 0.8, 1.2, 0.76, 'dtable');
-O(-24.4, -19.5, 1, 1, 1.2, 'planter'); O(-24.4, -1.2, 1, 1, 1.2, 'planter');
+O(-24.4, -19.5, 0.8, 0.8, 1.7, 'hplant', { v: 1 }); O(-24.4, -1.2, 0.8, 0.8, 1.2, 'hplant', { v: 2 });
 // 東の通路：もう2つのソファの部屋
 part('x', -15.5, -13.9, -11.15, [], 2.6, 0.15); part('x', -8.3, -13.9, -11.15, [], 2.6, 0.15);
 for (const [zc, tint] of [[-11.9, 3], [-4.6, 4]]) {
   BENCHES.push({ x: -11.47, z: zc, w: 0.6, d: 2.1, face: -Math.PI / 2, style: 'sofa', tint });
   O(-13.4, zc, 0.55, 1.0, 0.42, 'ctable');
   DECOR.rugs.push({ x: -12.9, z: zc, w: 2.6, d: 3.2, tint: tint + 1 });
-  DECOR.panels.push({ side: 'E', x: -11.15, pos: zc, w: 6.6, tint });
+  DECOR.panels.push({ side: 'E', x: -11.15, pos: zc > -6 ? -3.6 : zc, w: zc > -6 ? 4.3 : 6.6, tint });
 }
-O(-12.6, -7.9, 0.8, 0.32, 2.0, 'bookcase', { face: 0 }); COL(-11.6, -14.8, 0.42, 'flamp', 1.7); COL(-11.6, -1.4, 0.42, 'flamp', 1.7);
+O(-12.6, -7.9, 0.8, 0.32, 2.0, 'bookcase', { face: 0 }); O(-17.65, -12.6, 0.4, 1.5, 1.5, 'cubeshelf', { face: Math.PI / 2 }); O(-17.65, -9.2, 0.4, 1.5, 1.5, 'cubeshelf', { face: Math.PI / 2 }); COL(-11.6, -14.8, 0.42, 'flamp', 1.7); COL(-11.6, -1.4, 0.42, 'flamp', 1.7);
 O(-12.0, -9.3, 0.75, 0.75, 0.8, 'armchair', { face: -Math.PI / 2 });
 
+// マネキン
+COL(-29.4, -13.75, 0.5, 'mannequin', 1.8); BOXES[BOXES.length - 1].face = 0.6;
+COL(-13.3, -14.75, 0.5, 'mannequin', 1.8); BOXES[BOXES.length - 1].face = -2.2; BOXES[BOXES.length - 1].tint = 1;
+COL(-19.25, -8.8, 0.5, 'mannequin', 1.8); BOXES[BOXES.length - 1].face = Math.PI / 2;
+// 入口：鉛筆とメジャーの台・カートの列
+O(-28.3, 4.1, 0.6, 0.36, 1.15, 'pencilbox');
+O(-20.6, 3.85, 2.0, 0.7, 1.05, 'cartrow');
+
 // ---- ベッドルーム（北の真ん中）：横の通路を3本。ベッド（足もとのベンチに座れる）・たんす・机 ----
-part('x', -15, -10.85, 6, [[-2.5, 2.2]]); shortcut(-2.5, -15, 'x');
+part('x', -15, -8.75, 6, [[-2.5, 2.2]]); shortcut(-2.5, -15, 'x'); shortcut(-9.8, -15, 'x');
 part('x', -8, -6, 10.85, [[3, 2.2]]); shortcut(3, -8, 'x');
 for (const x of [-8.4, -3.6, 1.2, 6]) part('z', x, -21.85, -18.6, [], 2.6, 0.15);
 for (const [xc, tint] of [[-6, 0], [-1.2, 2], [3.6, 4]]) {
@@ -396,12 +404,14 @@ for (const [xc, tint] of [[-6, 0], [-1.2, 2], [3.6, 4]]) {
   BENCHES.push({ x: xc, z: -19.38, w: 2.1, d: 0.5, face: 0, style: 'bedbench', tint });
   DECOR.panels.push({ side: 'N', pos: xc, w: 4.5, tint: tint + 5 });
 }
-O(-8.2, -14.55, 2.0, 0.6, 2.2, 'wardrobe', { face: 0 }); O(1.5, -14.55, 2.0, 0.6, 2.2, 'wardrobe', { face: 0, tint: 1 });
+O(-7.3, -14.55, 2.0, 0.6, 2.2, 'wardrobe', { face: 0 }); O(1.5, -14.55, 2.0, 0.6, 2.2, 'wardrobe', { face: 0, tint: 1 });
 O(4.3, -14.6, 1.2, 0.5, 0.9, 'dresser', { face: 0 });
-O(-3.6, -7.45, 1.4, 0.7, 0.75, 'desk', { face: Math.PI }); O(7.6, -7.45, 1.4, 0.7, 0.75, 'desk', { face: Math.PI });
+COL(9.7, -6.55, 1.2, 'bigbear', 1.5);
+O(-3.6, -7.45, 1.4, 0.7, 0.75, 'desk', { face: Math.PI });
+COL(-5.9, -14.15, 0.5, 'mannequin', 1.8); BOXES[BOXES.length - 1].face = 0.3; BOXES[BOXES.length - 1].tint = 2; O(7.6, -7.45, 1.4, 0.7, 0.75, 'desk', { face: Math.PI });
 O(-7.2, -1.4, 1.3, 2.0, 0.9, 'dset'); O(7.4, -1.4, 1.3, 2.0, 0.9, 'dset');
 BENCHES.push({ x: 2.0, z: -0.47, w: 2.1, d: 0.6, face: Math.PI, style: 'sofa', tint: 5 });
-O(9.9, -21.2, 1, 1, 1.2, 'planter');
+O(9.9, -21.1, 0.9, 0.9, 1.5, 'hplant', { v: 0 }); O(-10.1, -21.2, 0.8, 0.8, 1.7, 'hplant', { v: 1 });
 
 // ---- レストラン（北東）：料理のカウンター・テーブル席・壁ぞいのベンチ ----
 O(20, -21.2, 11, 1.0, 1.0, 'fcounter');
@@ -411,19 +421,19 @@ BENCHES.push({ x: 31.62, z: -14, w: 0.6, d: 2.1, face: -Math.PI / 2, style: 'din
 BENCHES.push({ x: 31.62, z: -8.6, w: 0.6, d: 2.1, face: -Math.PI / 2, style: 'diner' });
 BENCHES.push({ x: 22, z: -0.47, w: 2.1, d: 0.6, face: Math.PI, style: 'diner' });
 O(31.5, -2.6, 0.5, 1.4, 1.8, 'trayrack');
-O(12.0, -10, 1, 1, 1.2, 'planter');
+O(12.0, -10, 0.9, 0.9, 1.5, 'hplant', { v: 0 });
 
 // ---- マーケットホール（南東）：棚の列でS字に。13〜22番の売り場 ----
-part('z', 25, 0.15, 16, [[9, 2.4]], 2.2, 0.9, 'mshelf'); shortcut(25, 9, 'z');
+part('z', 25, 0.15, 16, [[2.45, 2.3], [9, 2.4]], 2.2, 0.9, 'mshelf'); shortcut(25, 2.45, 'z'); shortcut(25, 9, 'z');
 part('z', 18, 6, 21.85, [[13, 2.4]], 2.2, 0.9, 'mshelf'); shortcut(18, 13, 'z');
 O(31.3, 4.6, 0.8, 4.0, 2.0, 'wshelf', { face: -Math.PI / 2 }); O(31.3, 11.4, 0.8, 4.0, 2.0, 'wshelf', { face: -Math.PI / 2, tint: 1 });
-O(26.8, 6.0, 1.2, 1.2, 0.8, 'mbin', { tint: 0 }); O(26.6, 13.4, 1.0, 1.6, 0.8, 'mtable', { tint: 0 });
+O(26.8, 6.0, 1.3, 1.3, 0.75, 'plushbin', { toy: 'bear' }); O(26.6, 13.4, 1.0, 1.6, 0.8, 'mtable', { tint: 0 });
 O(31.4, 17.4, 0.3, 2.4, 2.0, 'textile');
 O(19.4, 20.9, 1.2, 1.2, 0.8, 'mbin', { tint: 1 }); O(24.6, 21.0, 1.2, 1.2, 0.8, 'mbin', { tint: 2 });
-O(19.4, 10.4, 1.0, 1.6, 0.8, 'mtable', { tint: 1 }); O(19.4, 16.6, 1.2, 1.2, 0.8, 'mbin', { tint: 3 });
-for (const x of [14.2, 17.2, 20.2, 23.2]) COL(x, 2.6, 0.7, 'lampstand', 1.7);
+O(19.4, 10.4, 1.0, 1.6, 0.8, 'mtable', { tint: 1 }); O(19.4, 16.6, 1.3, 1.3, 0.75, 'plushbin', { toy: 'heart' });
+for (const x of [13.7, 16.3, 21.0]) COL(x, 2.6, 0.7, 'lampstand', 1.7);
 O(12.7, 9.2, 1.6, 2.2, 0.45, 'rugpile'); O(12.3, 15.2, 1.0, 1.2, 1.6, 'framestand');
-O(13.4, 21.3, 1.4, 1.0, 1.2, 'plantstand');
+O(13.4, 21.3, 1.4, 1.0, 1.2, 'plantstand'); O(16.9, 21.2, 0.9, 0.9, 1.5, 'hplant', { v: 0 }); O(15.5, 21.35, 0.8, 0.8, 1.7, 'hplant', { v: 1 });
 for (const [n, label, x, z] of [[13, 'COOKING', 28.7, 3.6], [14, 'TABLEWARE', 28.7, 10.4], [15, 'TEXTILES', 28.7, 16.8], [16, 'BEDDING', 22.3, 19.6],
   [17, 'BATHROOM', 21.6, 13.6], [18, 'STORAGE', 21.6, 8.6], [19, 'LIGHTING', 18.7, 2.8], [20, 'RUGS', 14.6, 7.0], [21, 'FRAMES', 14.6, 12.6], [22, 'PLANTS', 14.6, 17.8]]) {
   DECOR.signs.push({ n, label, x, z });
@@ -442,9 +452,9 @@ O(-31.4, 10, 0.8, 3.0, 1.05, 'bistro');
 COL(-27.2, 8.6, 0.7, 'hightable', 1.05); COL(-27.2, 12.4, 0.7, 'hightable', 1.05);
 BENCHES.push({ x: -27, z: 21.62, w: 2.1, d: 0.6, face: Math.PI, style: 'plain' });
 BENCHES.push({ x: -27.5, z: 4.92, w: 2.1, d: 0.6, face: 0, style: 'plain' });
-O(-15.4, 7.2, 1.2, 1.2, 0.8, 'mbin', { tint: 4 }); O(-15.4, 18.2, 1.2, 1.2, 0.8, 'mbin', { tint: 2 });
+O(-15.4, 7.2, 1.3, 1.3, 0.75, 'plushbin', { toy: 'heart' }); O(-15.4, 18.2, 1.3, 1.3, 0.75, 'plushbin', { toy: 'bear' });
 O(-30.4, 3.5, 0.7, 0.5, 1.0, 'bagstand'); O(-13.2, 20.8, 0.7, 0.5, 1.0, 'bagstand');
-O(-24.5, 1.0, 1, 1, 1.2, 'planter');
+O(-24.5, 1.0, 0.9, 0.9, 1.5, 'hplant', { v: 0 }); O(-31.2, 21.2, 0.8, 0.8, 1.2, 'hplant', { v: 2 });
 
 // 床の通り道（矢印の向きに進む）
 DECOR.path = [[-30.5, 2.3], [-26.9, 2.3], [-26.9, -18.3], [-22.9, -18.3], [-22.9, -2.6], [-15.9, -2.6], [-15.9, -18.5], [-11, -18.5],

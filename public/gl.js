@@ -674,6 +674,7 @@ export function createRenderer(canvas, opts = {}) {
     },
     // 自分で作った形（p・n・uv の配列）を名前つきで登録する（曲がった壁など）
     addMesh(name, g) { meshes[name] = mk(g); cur = null; },
+    meshCount(name) { return meshes[name] ? meshes[name].count : 0; },   // 確認用：頂点の数
     // 骨で曲げる体（data: {n, t, pos, nrm, sk, idx} を解いたもの）を作る
     makeSkinned(g) {
       const b = (arr, target = gl.ARRAY_BUFFER) => { const x = gl.createBuffer(); gl.bindBuffer(target, x); gl.bufferData(target, arr, gl.STATIC_DRAW); return x; };

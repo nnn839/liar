@@ -930,3 +930,74 @@ export function floorArrowTex() {
   x.beginPath(); x.moveTo(128, 18); x.lineTo(226, 128); x.lineTo(170, 128); x.lineTo(170, 236); x.lineTo(86, 236); x.lineTo(86, 128); x.lineTo(30, 128); x.closePath(); x.fill();
   return c;
 }
+// ---- LIAR HOME の飾り（いくつもの絵を1枚にまとめて、描く回数を減らす）----
+// 天井からつるす売り場の案内板（上から順に8枚。1枚 512x128）
+export const HOME_BOARDS = ['SOFAS & ARMCHAIRS', 'KITCHENS & DINING', 'LIVING ROOM STORAGE', 'BEDS & MATTRESSES',
+  'WARDROBES', 'WORKSPACES', 'SELF-SERVE FURNITURE AREA', 'LOW PRICES EVERY DAY'];
+export function homeBoardsTex() {
+  const W = 512, H = 128;
+  const [c, x] = cv(W, H * HOME_BOARDS.length);
+  HOME_BOARDS.forEach((t, i) => {
+    const y = i * H, last = i === HOME_BOARDS.length - 1;
+    x.fillStyle = last ? HY : HB; x.fillRect(0, y, W, H);
+    x.fillStyle = last ? HB : HY; x.fillRect(0, y + H - 16, W, 6);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    let fs = 58; x.font = `900 ${fs}px "Arial Black",Arial,${FONT}`;
+    while (x.measureText(t).width > W - 56 && fs > 26) { fs -= 2; x.font = `900 ${fs}px "Arial Black",Arial,${FONT}`; }
+    x.fillStyle = last ? HB : HY; x.fillText(t, W / 2, y + 52);
+    x.fillStyle = last ? '#1b1d20' : '#ffffff'; x.font = `800 20px ${FONT}`;
+    x.fillText(last ? 'NEW LOWER PRICES IN EVERY DEPARTMENT' : i === 6 ? 'PICK UP YOUR FLAT PACKS HERE' : 'SHOWROOM  ·  FOLLOW THE ARROWS', W / 2, y + 95);
+  });
+  return c;
+}
+// 値札（黄色。4列×2段、1枚 128x160）
+export const HOME_TAGS = ['¥29,990', '¥39,990', '¥19,990', '¥7,990', '¥1,290', '¥499', '¥2,490', 'NEW'];
+export function priceTagsTex() {
+  const W = 128, H = 160;
+  const [c, x] = cv(W * 4, H * 2);
+  HOME_TAGS.forEach((t, i) => {
+    const ox = (i % 4) * W, oy = Math.floor(i / 4) * H, isNew = t === 'NEW';
+    x.fillStyle = isNew ? '#d8231f' : HY; x.fillRect(ox + 4, oy + 4, W - 8, H - 8);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (isNew) {
+      x.fillStyle = '#fff'; x.font = `900 46px "Arial Black",Arial,${FONT}`; x.fillText('NEW', ox + W / 2, oy + 64);
+      x.font = `800 17px ${FONT}`; x.fillText('LOWER PRICE', ox + W / 2, oy + 112);
+      return;
+    }
+    x.fillStyle = '#1b1d20'; x.fillRect(ox + 4, oy + 4, W - 8, 30);
+    x.fillStyle = HY; x.font = `800 17px ${FONT}`; x.fillText('PRICE', ox + W / 2, oy + 20);
+    x.fillStyle = '#111'; let fs = 34; x.font = `900 ${fs}px "Arial Black",Arial,${FONT}`;
+    while (x.measureText(t).width > W - 18 && fs > 16) { fs -= 2; x.font = `900 ${fs}px "Arial Black",Arial,${FONT}`; }
+    x.fillText(t, ox + W / 2, oy + 74);
+    // 品番と、しま模様（バーコードのつもり）
+    x.font = `700 12px ${FONT}`; x.fillText('ART. ' + (102 + i * 37) + '.' + (310 + i * 13) + '.' + (17 + i), ox + W / 2, oy + 104);
+    for (let k = 0; k < 26; k++) { const w = 1 + ((k * 7 + i) % 3); x.fillRect(ox + 20 + k * 3.4, oy + 118, w, 26); }
+  });
+  return c;
+}
+// 額に入った絵（3列×2段、1枚 256x320。0〜2 は artTex と同じ絵）
+export function artAtlasTex() {
+  const W = 256, H = 320;
+  const [c, x] = cv(W * 3, H * 2);
+  for (let k = 0; k < 3; k++) x.drawImage(artTex(k), k * W, 0);
+  const cell = (k, fn) => { x.save(); x.translate((k % 3) * W, Math.floor(k / 3) * H); x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, W, H); fn(); x.restore(); };
+  cell(3, () => {   // 色の帯
+    for (const [y, h, col] of [[30, 110, '#c9603d'], [150, 60, '#e9b44c'], [220, 70, '#2f5d7c']]) { x.fillStyle = col; x.fillRect(28, y, W - 56, h); }
+  });
+  cell(4, () => {   // 山と太陽
+    x.fillStyle = '#dfe6e3'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#f1b24a'; x.beginPath(); x.arc(170, 100, 36, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#5f7f76'; x.beginPath(); x.moveTo(0, 250); x.lineTo(90, 130); x.lineTo(170, 230); x.lineTo(256, 150); x.lineTo(256, 320); x.lineTo(0, 320); x.fill();
+    x.fillStyle = '#34514c'; x.beginPath(); x.moveTo(0, 300); x.lineTo(70, 220); x.lineTo(150, 290); x.lineTo(220, 240); x.lineTo(256, 270); x.lineTo(256, 320); x.lineTo(0, 320); x.fill();
+  });
+  cell(5, () => {   // 線でかいた葉っぱ
+    x.strokeStyle = '#1f2a24'; x.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
+      x.save(); x.translate(128, 300); x.rotate((i - 1) * 0.45);
+      x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -230); x.stroke();
+      for (let j = 1; j < 9; j++) { x.beginPath(); x.moveTo(0, -j * 24); x.quadraticCurveTo(30, -j * 24 - 10, 46, -j * 24 - 30); x.moveTo(0, -j * 24); x.quadraticCurveTo(-30, -j * 24 - 10, -46, -j * 24 - 30); x.stroke(); }
+      x.restore();
+    }
+  });
+  return c;
+}

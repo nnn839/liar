@@ -8,6 +8,7 @@ import {
   hallWallTex, hallFloorTex, plasterTex, noticeTex, zoneSignTex, readyTex,
   poolFloorTex, poolWallTex, parkFloorTex, parkWallTex, atriumFloorTex,
   homeFloorTex, wareFloorTex, homeLogoTex, sectionSignTex, aisleSignTex, laneTex, homeSignTex, menuBoardTex, artTex, floorArrowTex,
+  homeBoardsTex, priceTagsTex, artAtlasTex,
 } from './tex.js';
 import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience } from './audio.js';
 import { ICONS } from './icons.js';
@@ -213,6 +214,7 @@ function loadTextures() {
     ...MAPS.home.DECOR.aisles.map((a) => ['h_aisle' + a.n, () => R.texture(aisleSignTex(a.n))]),
     ...[1, 2, 3, 4].map((n) => ['h_lane' + n, () => R.texture(laneTex(n))]),
     ...[0, 1, 2].map((k) => ['h_art' + k, () => R.texture(artTex(k))]),
+    ['h_boards', () => R.texture(homeBoardsTex())], ['h_tags', () => R.texture(priceTagsTex())], ['h_arts', () => R.texture(artAtlasTex())],
     ...['lobby', 'setting', 'howto', 'tolab', 'bio', 'disinfect', 'exit', 'staff', 'wash', 'records'].map((k) => ['sign:' + k, () => R.texture(signTex(k))]),
   ];
   let i = 0;
@@ -350,6 +352,24 @@ const HM = {
   leaf: { c: [0.22, 0.46, 0.2], s: 0.2, h: 14, b: 0.5 },
   menu: hsign('h_menu', [0.6, 0.6, 0.6]),
   logo: hsign('h_logo', [0.35, 0.35, 0.35]),
+  // 案内板・値札・額の絵（それぞれ何枚もの絵を1枚にまとめたもの）
+  boards: hsign('h_boards', [0.3, 0.3, 0.3]),
+  tags: hsign('h_tags', [0.25, 0.25, 0.25]),
+  arts: useTex({ c: [1, 1, 1], s: 0.2, h: 20, ns: 1 }, 'h_arts'),
+  manq: { c: [0.9, 0.89, 0.86], s: 0.45, h: 45, r: 0.18 },
+  bear: { c: [0.44, 0.28, 0.16], s: 0.05, h: 8, b: 0.4 },
+  bearLight: { c: [0.76, 0.6, 0.42], s: 0.05, h: 8, b: 0.4 },
+  heart: { c: [0.86, 0.06, 0.09], s: 0.2, h: 16, b: 0.4 },
+  eye: { c: [0.03, 0.03, 0.03], s: 1.0, h: 80, r: 0.4 },
+  leafDark: { c: [0.1, 0.3, 0.13], s: 0.6, h: 50, r: 0.15, b: 0.4 },
+  leafLight: { c: [0.4, 0.58, 0.22], s: 0.2, h: 14, b: 0.5 },
+  leafEdge: { c: [0.62, 0.66, 0.3], s: 0.2, h: 14, b: 0.5 },
+  soil: { c: [0.2, 0.14, 0.1], s: 0.05, h: 8 },
+  terracotta: { c: [0.7, 0.38, 0.24], s: 0.2, h: 20 },
+  basket: { c: [0.66, 0.53, 0.36], s: 0.1, h: 10 },
+  glow: { c: [1, 0.96, 0.88], e: [0.95, 0.84, 0.6], u: 1, ns: 1 },
+  paper: { c: [1, 0.97, 0.9], e: [0.75, 0.66, 0.48], u: 1, ns: 1 },
+  bag: { c: [0.08, 0.32, 0.72], s: 0.6, h: 50, r: 0.2 },
 };
 for (const m of HM.paint) Object.assign(m, { s: 0.05, h: 8 });
 // 新しいエリアの小物の色
@@ -643,6 +663,43 @@ const UNIT_BOX = (() => {
     [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]]];
   return f.map(([n, u, v]) => ({ n, c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [0, 1, 2].map((i) => 0.5 * (n[i] + a * u[i] + b * v[i]))) }));
 })();
+// まとめて描くときの、ポリゴンの少ない形（球・円柱・円すい・先細りの筒）。p・n は3つずつ（三角形）
+const TMPL = (() => {
+  const sph = (lat, lon) => {
+    const o = { p: [], n: [] };
+    const pt = (i, j) => { const th = (i / lat) * Math.PI, ph = (j / lon) * Math.PI * 2; return [Math.sin(th) * Math.sin(ph), Math.cos(th), Math.sin(th) * Math.cos(ph)]; };
+    for (let i = 0; i < lat; i++) for (let j = 0; j < lon; j++) {
+      const q = i === 0 ? [[i, j], [i + 1, j], [i + 1, j + 1]] : i === lat - 1 ? [[i, j], [i + 1, j], [i, j + 1]] : [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]];
+      for (const [a, b] of q) { const v = pt(a, b); o.p.push(v[0] / 2, v[1] / 2, v[2] / 2); o.n.push(...v); }
+    }
+    return o;
+  };
+  const tube = (r0, seg, caps) => {
+    const o = { p: [], n: [] }, sl = 0.5 - r0, nl = Math.hypot(1, sl);
+    for (let j = 0; j < seg; j++) {
+      const a0 = (j / seg) * Math.PI * 2, a1 = ((j + 1) / seg) * Math.PI * 2;
+      const s0 = Math.sin(a0), c0 = Math.cos(a0), s1 = Math.sin(a1), c1 = Math.cos(a1);
+      const n0 = [s0 / nl, -sl / nl, c0 / nl], n1 = [s1 / nl, -sl / nl, c1 / nl];
+      o.p.push(s0 * r0, 0, c0 * r0, s1 * r0, 0, c1 * r0, s1 * 0.5, 1, c1 * 0.5, s0 * r0, 0, c0 * r0, s1 * 0.5, 1, c1 * 0.5, s0 * 0.5, 1, c0 * 0.5);
+      o.n.push(...n0, ...n1, ...n1, ...n0, ...n1, ...n0);
+      if (caps) {
+        o.p.push(0, 1, 0, s0 * 0.5, 1, c0 * 0.5, s1 * 0.5, 1, c1 * 0.5); o.n.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+        o.p.push(0, 0, 0, s1 * r0, 0, c1 * r0, s0 * r0, 0, c0 * r0); o.n.push(0, -1, 0, 0, -1, 0, 0, -1, 0);
+      }
+    }
+    return o;
+  };
+  const cone = (seg) => {
+    const o = { p: [], n: [] };
+    for (let j = 0; j < seg; j++) {
+      const a0 = (j / seg) * Math.PI * 2, a1 = ((j + 1) / seg) * Math.PI * 2;
+      o.p.push(0, 1, 0, Math.sin(a0) * 0.5, 0, Math.cos(a0) * 0.5, Math.sin(a1) * 0.5, 0, Math.cos(a1) * 0.5);
+      o.n.push(Math.sin((a0 + a1) / 2), 0.3, Math.cos((a0 + a1) / 2), Math.sin(a0), 0.3, Math.cos(a0), Math.sin(a1), 0.3, Math.cos(a1));
+    }
+    return o;
+  };
+  return { sphere: sph(6, 9), sphereMd: sph(5, 7), sphereLo: sph(4, 6), leaf: sph(3, 8), stem: tube(0.5, 5, false), cyl: tube(0.5, 10, true), cone: cone(10), limb: tube(0.41, 8, false), limb2: tube(0.35, 8, false) };
+})();
 function makeBatcher() {
   const groups = new Map();
   const tp = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
@@ -665,14 +722,51 @@ function makeBatcher() {
         quadPush(g, P[0], P[1], P[2], P[3], nn, nn, nn, nn, [0, 0], [1, 0], [1, 1], [0, 1]);
       }
     },
+    // 球・円柱などを、変換してそのまま足す（法線は逆転置行列で）
+    geo(name, xf, mat) {
+      const T = TMPL[name];
+      let g = groups.get(mat);
+      if (!g) groups.set(mat, g = newGeo());
+      const m = xf.m;
+      const c0 = [m[0], m[1], m[2]], c1 = [m[4], m[5], m[6]], c2 = [m[8], m[9], m[10]];
+      const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const k0 = cr(c1, c2), k1 = cr(c2, c0), k2 = cr(c0, c1);
+      const det = c0[0] * k0[0] + c0[1] * k0[1] + c0[2] * k0[2], sg = det < 0 ? -1 : 1, order = det < 0 ? [0, 6, 3] : [0, 3, 6];
+      const P = T.p, N = T.n;
+      for (let i = 0; i < P.length; i += 9) for (const o of order) {
+        const x = P[i + o], y = P[i + o + 1], z = P[i + o + 2], a = N[i + o], b = N[i + o + 1], c = N[i + o + 2];
+        g.p.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+        const nx = (k0[0] * a + k1[0] * b + k2[0] * c) * sg, ny = (k0[1] * a + k1[1] * b + k2[1] * c) * sg, nz = (k0[2] * a + k1[2] * b + k2[2] * c) * sg;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        g.n.push(nx / l, ny / l, nz / l); g.uv.push(0, 0);
+      }
+    },
     flush(custom) { let i = 0; for (const [mat, g] of groups) if (g.p.length) custom('batch' + (i++), g, mat); groups.clear(); },
+  };
+}
+// 何枚もの絵を1枚にまとめた素材の板を、1つの形にまとめる（cols×rows のうち cell 番目。上の段から）
+function makeAtlas(mat, cols, rows) {
+  const g = newGeo();
+  return {
+    quad(xf, cell, both = true) {
+      const m = xf.m, cx = cell % cols, cy = Math.floor(cell / cols), ep = 0.002;
+      const u0 = cx / cols + ep, u1 = (cx + 1) / cols - ep, v1 = 1 - cy / rows - ep, v0 = 1 - (cy + 1) / rows + ep;
+      const P = (x, y) => [m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13], m[2] * x + m[6] * y + m[14]];
+      const nz = [m[8], m[9], m[10]], l = Math.hypot(...nz) || 1, n = nz.map((v) => v / l);
+      quadPush(g, P(-0.5, -0.5), P(0.5, -0.5), P(0.5, 0.5), P(-0.5, 0.5), n, n, n, n, [u0, v0], [u1, v0], [u1, v1], [u0, v1]);
+      if (both) this.quad(xf.clone().ry(Math.PI), cell, false);
+    },
+    flush(custom, name) { if (g.p.length) custom(name, g, mat); },
   };
 }
 // 同じ場所なら毎回同じになる乱数（棚の品物の色など）
 const hrand = (a, b, c = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
 const HOME_KINDS = new Set(['pwall', 'mshelf', 'wshelf', 'ctable', 'armchair', 'flamp', 'bookcase', 'kcounter', 'fridge', 'dtable', 'hbed', 'nstand',
   'wardrobe', 'dresser', 'desk', 'dset', 'fcounter', 'cashier', 'traystack', 'trayrack', 'mbin', 'mtable', 'textile', 'lampstand', 'rugpile',
-  'framestand', 'plantstand', 'rack', 'pallet', 'trolley', 'checkout', 'bistro', 'hightable', 'bagstand']);
+  'framestand', 'plantstand', 'rack', 'pallet', 'trolley', 'checkout', 'bistro', 'hightable', 'bagstand',
+  'hplant', 'plushbin', 'bigbear', 'mannequin', 'pencilbox', 'cartrow', 'cubeshelf']);
+// 向きつきの枠 f のローカル (lx, lz) → 世界の [x, z]
+const loc2 = (f, lx, lz) => [f.m[0] * lx + f.m[8] * lz + f.m[12], f.m[2] * lx + f.m[10] * lz + f.m[14]];
 // 向きつきの小物：手前（face の向き）がローカルの +z。長さ L はローカル x、奥行き D はローカル z
 const homeDims = (b) => (Math.abs(Math.sin(b.face || 0)) > 0.5 ? [b.d, b.w] : [b.w, b.d]);
 const homeFrame = (b) => new Xf().t(b.x, 0, b.z).ry((b.rot || 0) + (b.face || 0));
@@ -690,6 +784,94 @@ function homeGoods(add, f, w, h, d, seedA, seedB, n = 3) {
     add('box', f.clone().t(-w / 2 + (w / n) * (i + 0.5), bh / 2, 0).s(bw, bh, d * (0.6 + 0.3 * r2)), HM.goods[Math.floor(r * 97) % HM.goods.length]);
   }
 }
+// 棒（2点のあいだの細い円柱）
+function homeStick(add, x0, y0, z0, x1, y1, z1, r, mat) {
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, len = Math.hypot(dx, dy, dz) || 1e-4;
+  add('stem', new Xf().t(x0, y0, z0).ry(Math.atan2(dx, dz)).rx(Math.acos(Math.max(-1, Math.min(1, dy / len)))).s(r * 2, len, r * 2), mat);
+}
+// クマのぬいぐるみ（すわった形）。f：お尻の下の床・前がローカルの +z。s：高さ（m）
+function homeBear(add, f, s, light = false) {
+  const B = light ? HM.bearLight : HM.bear, Lt = light ? HM.white : HM.bearLight;
+  const S = (x, y, z, sx, sy, sz, mat, lo) => add(lo === 2 ? 'sphereMd' : lo ? 'sphereLo' : 'sphere', f.clone().t(x * s, y * s, z * s).s(sx * s, sy * s, sz * s), mat);
+  S(0, 0.32, 0, 0.52, 0.58, 0.44, B);
+  S(0, 0.3, 0.13, 0.32, 0.36, 0.2, Lt, 2);
+  S(0, 0.76, 0.02, 0.48, 0.43, 0.42, B);
+  S(0, 0.71, 0.2, 0.21, 0.15, 0.15, Lt, 2);
+  S(0, 0.735, 0.275, 0.075, 0.05, 0.04, HM.eye, true);
+  for (const sx of [-1, 1]) {
+    S(sx * 0.09, 0.81, 0.19, 0.045, 0.05, 0.03, HM.eye, true);
+    S(sx * 0.17, 0.95, 0, 0.15, 0.15, 0.08, B, 2);
+    S(sx * 0.17, 0.95, 0.03, 0.08, 0.08, 0.04, Lt, true);
+    add('sphereMd', f.clone().t(sx * 0.25 * s, 0.4 * s, 0.1 * s).rz(sx * 0.45).rx(-0.3).s(0.15 * s, 0.32 * s, 0.15 * s), B);
+    S(sx * 0.15, 0.11, 0.2, 0.18, 0.16, 0.34, B, 2);
+    S(sx * 0.15, 0.12, 0.36, 0.13, 0.13, 0.04, Lt, true);
+  }
+}
+// ハートのクッション。f：まん中・前がローカルの +z。s：大きさ（m）
+function homeHeart(add, f, s) {
+  // 45度まわした四角に、上の2辺の丸をのせた形
+  for (const sx of [-1, 1]) add('sphere', f.clone().t(sx * 0.177 * s, 0.2 * s, 0).s(0.5 * s, 0.5 * s, 0.28 * s), HM.heart);
+  add('box', f.clone().t(0, 0.02 * s, 0).rz(Math.PI / 4).s(0.5 * s, 0.5 * s, 0.22 * s), HM.heart);
+}
+// 観葉植物（v：0 モンステラ・1 ゴムの木・2 サンスベリア・3 小さな鉢）。高さ h
+function homePlant(add0, x, z, v, h, seed = x * 7 + z, y0 = 0) {
+  const add = y0 ? (mesh, xf, mat) => { xf.m[13] += y0; add0(mesh, xf, mat); } : add0;
+  const pot = [HM.white, HM.terracotta, HM.basket, HM.black][Math.floor(hrand(seed, 3) * 4)];
+  const pr = v === 3 ? 0.11 : v === 2 ? 0.22 : 0.27, ph = v === 3 ? 0.14 : v === 2 ? 0.34 : 0.4;
+  add('cyl', new Xf().t(x, 0, z).s(pr * 1.7, ph, pr * 1.7), pot);
+  add('cyl', new Xf().t(x, ph - 0.03, z).s(pr * 1.86, 0.05, pr * 1.86), pot);
+  add('cyl', new Xf().t(x, ph - 0.02, z).s(pr * 1.6, 0.03, pr * 1.6), HM.soil);
+  if (v === 0 || v === 3) {
+    // 大きな葉が四方に広がる
+    const n = v === 3 ? 6 : 10, sc = v === 3 ? 0.35 : 1;
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.4 + seed, up = hrand(seed, i), r = (0.18 + 0.28 * up) * sc, y = ph + (0.25 + (h - ph - 0.35) * (0.35 + 0.65 * hrand(i, seed))) * (v === 3 ? 0.5 : 1);
+      const lx = x + Math.sin(a) * r, lz = z + Math.cos(a) * r;
+      homeStick(add, x + Math.sin(a) * 0.05, ph, z + Math.cos(a) * 0.05, lx, y, lz, 0.012 * (v === 3 ? 0.7 : 1), HM.leafLight);
+      add('leaf', new Xf().t(lx + Math.sin(a) * 0.14 * sc, y + 0.02, lz + Math.cos(a) * 0.14 * sc).ry(a).rx(0.35 + 0.3 * up).rz((hrand(i, seed, 2) - 0.5) * 0.5)
+        .s(0.34 * sc, 0.035 * sc, 0.44 * sc), i % 3 ? HM.leaf : HM.leafDark);
+    }
+    // 小さな鉢を高い所に置いたときは、つるが垂れる
+    if (v === 3 && y0 > 0) for (let k = 0; k < 3; k++) {
+      const a = k * 2.1 + seed;
+      for (let j = 0; j < 6; j++) {
+        const r = 0.12 + j * 0.035, y = ph - j * 0.13;
+        add('leaf', new Xf().t(x + Math.sin(a) * r, y, z + Math.cos(a) * r).ry(a + j).s(0.09, 0.05, 0.11), j % 2 ? HM.leaf : HM.leafLight);
+      }
+    }
+  } else if (v === 1) {
+    // まっすぐな幹に、つやのある葉
+    homeStick(add, x, ph, z, x + 0.03, h - 0.1, z - 0.02, 0.022, HM.oak);
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.2 + seed, y = ph + 0.45 + (h - ph - 0.55) * (i / 15), r = 0.1 + 0.1 * hrand(seed, i);
+      add('leaf', new Xf().t(x + Math.sin(a) * r, y, z + Math.cos(a) * r).ry(a).rx(-0.5 + 0.5 * hrand(i, seed)).s(0.17, 0.025, 0.25), HM.leafDark);
+    }
+  } else {
+    // 剣のような細い葉が上に伸びる
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4 + seed, r = 0.05 + 0.09 * hrand(seed, i), hh = (h - ph) * (0.6 + 0.4 * hrand(i, seed));
+      add('cone', new Xf().t(x + Math.sin(a) * r, ph - 0.02, z + Math.cos(a) * r).ry(a).rx((hrand(seed, i, 3) - 0.5) * 0.25).s(0.11, hh, 0.03), i % 2 ? HM.leafDark : HM.leafEdge);
+    }
+  }
+}
+// マネキン（tint があればセーターを着ている）。f：足もと・前がローカルの +z
+function homeMannequin(add, f, tint) {
+  const sk = HM.manq, top = tint ? HM.fabric[[0, 1, 4, 3][tint % 4]] : sk;
+  add('cyl', f.clone().s(0.44, 0.03, 0.44), HM.steel);
+  add('cyl', f.clone().t(0, 0.03, -0.04).s(0.05, 0.9, 0.05), HM.steel);
+  for (const sx of [-1, 1]) {
+    add('limb2', f.clone().t(sx * 0.1, 0.07, 0).rz(-sx * 0.03).s(0.13, 0.9, 0.14), sk);
+    add('sphere', f.clone().t(sx * 0.1, 0.05, 0.05).s(0.09, 0.07, 0.21), sk);
+    add('limb2', f.clone().t(sx * 0.255, 0.86, 0.02).rz(sx * 0.1).s(0.085, 0.56, 0.09), sx < 0 && tint ? top : sk);
+    add('sphere', f.clone().t(sx * 0.258, 0.83, 0.03).s(0.06, 0.11, 0.045), sk);
+    if (tint) add('limb2', f.clone().t(sx * 0.235, 1.12, 0.02).rz(sx * 0.1).s(0.11, 0.32, 0.11), top);
+  }
+  add('sphere', f.clone().t(0, 0.96, 0).s(0.33, 0.24, 0.23), tint ? HM.fabric[5] : sk);
+  add('limb', f.clone().t(0, 0.97, 0).s(0.31, 0.5, 0.21), top);
+  add('sphere', f.clone().t(0, 1.43, 0).s(0.44, 0.15, 0.22), top);
+  add('cyl', f.clone().t(0, 1.46, 0.01).s(0.085, 0.14, 0.085), sk);
+  add('sphere', f.clone().t(0, 1.69, 0.015).s(0.18, 0.25, 0.2), sk);
+}
 function homeProp(add, b) {
   const k = b.kind;
   if (k === 'bench') {
@@ -703,6 +885,12 @@ function homeProp(add, b) {
       for (const o of [-0.7, 0, 0.7]) add('box', f.clone().t(o, 0.68, -0.25).rx(-0.12).s(0.64, 0.42, 0.13), fab);
       for (const sx of [-1, 1]) add('box', f.clone().t(sx * (L / 2 + 0.08), 0.34, -0.04).s(0.16, 0.42, 0.82), fab);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) add('box', f.clone().t(sx * (L / 2), 0.035, sz * 0.32).s(0.05, 0.07, 0.05), HM.oak);
+      // クッション（両はし）・ハートのクッション・ひざかけ
+      const t = b.tint || 0;
+      add('box', f.clone().t(-L / 2 + 0.2, 0.62, -0.2).ry(0.25).rx(-0.3).s(0.36, 0.36, 0.1), HM.goods[[2, 4, 6, 1, 3, 0][t % 6]]);
+      add('box', f.clone().t(L / 2 - 0.2, 0.62, -0.2).ry(-0.2).rx(-0.3).s(0.36, 0.36, 0.1), HM.fabric[(t + 2) % HM.fabric.length]);
+      if (t % 2 === 0) homeHeart(add, f.clone().t(L / 2 - 0.42, 0.6, -0.16).ry(-0.3).rx(-0.3), 0.3);
+      add('box', f.clone().t(-L / 2 + 0.5, 0.48, 0.12).ry(0.1).s(0.5, 0.03, 0.62), HM.rug[(t + 3) % HM.rug.length]);
     } else if (b.style === 'bedbench') {
       add('box', f.clone().t(0, 0.27, 0).s(L - 0.1, 0.18, 0.44), fab);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) add('box', f.clone().t(sx * (L / 2 - 0.12), 0.09, sz * 0.16).s(0.05, 0.18, 0.05), HM.oak);
@@ -953,11 +1141,174 @@ function homeProp(add, b) {
   } else if (k === 'bagstand') {
     for (const sx of [-1, 1]) add('box', new Xf().t(b.x + sx * (b.w / 2 - 0.03), b.h / 2, b.z).s(0.04, b.h, b.d), HM.steel);
     for (let i = 0; i < 6; i++) add('box', new Xf().t(b.x, 0.15 + i * 0.13, b.z).s(b.w - 0.1, 0.1, b.d - 0.06), i < 4 ? HM.blue : HM.yellow);
+  } else if (k === 'cubeshelf') {
+    const n = 4, c = (L - 0.04) / n, hh = b.h;
+    add('box', f.clone().t(0, hh / 2, -D / 2 + 0.01).s(L, hh, 0.02), HM.white);
+    for (let i = 0; i <= n; i++) {
+      const th = i === 0 || i === n ? 0.04 : 0.02;
+      add('box', f.clone().t(-L / 2 + 0.02 + i * c, hh / 2, 0).s(th, hh, D), HM.white);
+      add('box', f.clone().t(0, 0.02 + i * ((hh - 0.04) / n), 0).s(L, th, D), HM.white);
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const r = hrand(b.z + i, j, b.x), cx = -L / 2 + 0.02 + (i + 0.5) * c, y0 = 0.03 + j * ((hh - 0.04) / n), ch = (hh - 0.04) / n - 0.03;
+      if (r < 0.38) add('box', f.clone().t(cx, y0 + ch / 2, 0.02).s(c - 0.04, ch - 0.01, D - 0.06), [HM.fabric[1], HM.fabric[2], HM.goods[4], HM.fabric[4], HM.basket][Math.floor(r * 13) % 5]);
+      else if (r < 0.6) for (let q = 0; q < 6; q++) add('box', f.clone().t(cx - c / 2 + 0.05 + q * 0.045, y0 + 0.13, 0).s(0.035, 0.24 + 0.04 * hrand(q, i, j), D - 0.1), HM.goods[(q + i + j) % HM.goods.length]);
+      else if (r < 0.75) homePlant((m, xf, mt) => { xf.m[13] += y0 + f.m[13]; add(m, xf, mt); }, ...loc2(f, cx, 0), 3, 0.3, r * 50);
+    }
+  } else if (k === 'hplant') {
+    homePlant(add, b.x, b.z, b.v || 0, b.h);
+  } else if (k === 'plushbin') {
+    // ぬいぐるみが山盛りの箱（クマ・ハート）
+    const wood = b.toy === 'bear' ? HM.birch : HM.white;
+    add('box', new Xf().t(b.x, 0.04, b.z).s(b.w, 0.08, b.d), wood);
+    for (const sx of [-1, 1]) {
+      add('box', new Xf().t(b.x + sx * (b.w / 2 - 0.025), b.h / 2, b.z).s(0.05, b.h, b.d), wood);
+      add('box', new Xf().t(b.x, b.h / 2, b.z + sx * (b.d / 2 - 0.025)).s(b.w, b.h, 0.05), wood);
+    }
+    add('box', new Xf().t(b.x, b.h - 0.2, b.z).s(b.w - 0.1, 0.3, b.d - 0.1), b.toy === 'bear' ? HM.bear : HM.heart);
+    if (b.toy === 'bear') {
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.26 + b.x, r = i ? 0.33 : 0, x = b.x + Math.sin(a) * r, z = b.z + Math.cos(a) * r;
+        homeBear(add, new Xf().t(x, b.h - 0.14 + (i ? 0 : 0.1), z).ry(i ? a + Math.PI + (hrand(i, b.z) - 0.5) * 0.8 : hrand(b.x, 1) * 6).rx((hrand(b.x, i) - 0.5) * 0.5).rz((hrand(i, i, b.z) - 0.5) * 0.6), 0.44, i % 3 === 2);
+      }
+    } else {
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.39 + b.z, r = i ? 0.16 + 0.22 * hrand(i, b.x) : 0, x = b.x + Math.sin(a) * r, z = b.z + Math.cos(a) * r;
+        homeHeart(add, new Xf().t(x, b.h + 0.02 + 0.08 * hrand(b.z, i), z).ry(a + Math.PI + (hrand(i, b.x) - 0.5)).rx(-0.35 - 0.55 * hrand(b.x, i, 2)), 0.36);
+      }
+    }
+  } else if (k === 'bigbear') {
+    homeBear(add, new Xf().t(b.x, 0, b.z).ry(Math.PI - 0.4), b.h);
+  } else if (k === 'mannequin') {
+    homeMannequin(add, new Xf().t(b.x, 0, b.z).ry(b.face || 0), b.tint || 0);
+  } else if (k === 'pencilbox') {
+    // 紙のえんぴつとメジャーを入れた台
+    add('box', f.clone().t(0, 0.5, 0).s(L, 1.0, D), HM.birch);
+    add('box', f.clone().t(0, 1.02, 0).s(L + 0.04, 0.04, D + 0.04), HM.yellow);
+    for (let i = 0; i < 3; i++) add('box', f.clone().t(-0.2 + i * 0.2, 1.08, 0).s(0.16, 0.1, D - 0.1), i === 1 ? HM.white : HM.label);
+    for (let i = 0; i < 8; i++) add('box', f.clone().t(-0.25 + (i % 4) * 0.025, 1.14, -0.05 + Math.floor(i / 4) * 0.04).rx(0.25).s(0.008, 0.14, 0.008), HM.birch);
+    add('cyl', f.clone().t(0.2, 1.06, 0.05).rx(Math.PI / 2).s(0.12, 0.04, 0.12), HM.yellow);
+    add('box', f.clone().t(0, 0.62, D / 2 + 0.005).s(L - 0.1, 0.2, 0.01), HM.blue);
+  } else if (k === 'cartrow') {
+    // 重ねたカート（黄色い持ち手、1台に青い大きな袋）
+    for (let i = 0; i < 3; i++) {
+      const g = f.clone().t(-L / 2 + 0.45 + i * 0.55, 0, 0);
+      for (const sz of [-1, 1]) {
+        for (const sx of [-1, 1]) add('box', g.clone().t(sx * 0.42, 0.55, sz * 0.27).s(0.025, 0.9, 0.025), HM.steel);
+        add('box', g.clone().t(0, 0.98, sz * 0.27).s(0.88, 0.025, 0.025), HM.steel);
+        add('box', g.clone().t(0, 0.6, sz * 0.27).s(0.88, 0.02, 0.02), HM.steel);
+        add('box', g.clone().t(0, 0.22, sz * 0.27).s(0.88, 0.02, 0.02), HM.steel);
+        for (const sx of [-1, 1]) add('cyl', g.clone().t(sx * 0.38, 0.06, sz * 0.24).rx(Math.PI / 2).t(0, -0.025, 0).s(0.1, 0.05, 0.1), HM.black);
+      }
+      add('box', g.clone().t(0, 0.22, 0).s(0.88, 0.02, 0.56), HM.steel);
+      add('box', g.clone().t(-0.44, 1.02, 0).s(0.05, 0.05, 0.62), HM.yellow);
+      if (i === 2) add('box', g.clone().t(0.05, 0.62, 0).ry(0.15).s(0.62, 0.42, 0.36), HM.bag);
+    }
   }
 }
+// LIAR HOME のつり下げランプ：{x, z, y, type（dome・globe・drum・lantern）, shade}
+function homePendants() {
+  const L = [];
+  const shades = [HM.white, HM.yellow, HM.black, HM.blue, HM.oak];
+  // 食卓・ソファの部屋・ベッドルームの食卓の上
+  for (const z of [-12.5, -7.5]) L.push({ x: -20.3, z, y: 2.15, type: 'dome', shade: HM.black });
+  for (const z of [-3.8, -11, -18.2]) L.push({ x: -29.6, z, y: 2.35, type: 'drum', shade: HM.white });
+  for (const z of [-11.9, -4.6]) L.push({ x: -13.4, z, y: 2.35, type: 'lantern' });
+  for (const x of [-7.2, 7.4]) L.push({ x, z: -1.4, y: 2.2, type: 'globe' });
+  // 照明の売り場（19番）：たくさんのランプが高さを変えてならぶ
+  let i = 0;
+  for (let x = 12.7; x <= 23.2; x += 1.17) for (const z of [1.0, 2.15, 3.3, 4.45]) {
+    if (x > 17.3 && x < 20.1 && z > 1.9 && z < 3.6) continue;   // 売り場の看板をよける
+    const r = hrand(x, z, 5);
+    L.push({ x, z, y: 2.35 + 0.75 * r, type: ['dome', 'globe', 'drum', 'lantern', 'dome'][i % 5], shade: shades[(i * 3) % shades.length] });
+    i++;
+  }
+  return L;
+}
 // LIAR HOME の床の通り道・矢印・看板・天井のダクトなど（ぶつからない飾り）
-function buildHomeExtras(add, onWall, boxOnWall) {
+function buildHomeExtras(add, onWall, boxOnWall, custom) {
   const D = DECOR;
+  // ---- つり下げランプ ----
+  for (const l of homePendants()) {
+    const { x, z, y } = l;
+    homeStick(add, x, WALL_H, z, x, y + 0.18, z, 0.007, HM.black);
+    if (l.type === 'dome') {
+      add('cone', new Xf().t(x, y, z).s(0.5, 0.24, 0.5), l.shade);
+      add('sphere', new Xf().t(x, y + 0.02, z).s(0.12), HM.lampOn);
+    } else if (l.type === 'globe') add('sphere', new Xf().t(x, y, z).s(0.34), HM.glow);
+    else if (l.type === 'drum') {
+      add('cyl', new Xf().t(x, y - 0.1, z).s(0.48, 0.26, 0.48), l.shade);
+      add('cyl', new Xf().t(x, y - 0.105, z).s(0.44, 0.01, 0.44), HM.glow);
+    } else add('sphere', new Xf().t(x, y, z).s(0.5, 0.44, 0.5), HM.paper);
+  }
+  // ---- 天井からつるす売り場の案内板（両面）----
+  const boards = makeAtlas(HM.boards, 1, 8);
+  const board = (x, z, ry, cell) => {
+    boards.quad(new Xf().t(x, 3.15, z).ry(ry).s(2.4, 0.6, 1), cell);
+    for (const o of [-1, 1]) add('box', new Xf().t(x + Math.cos(ry) * o, (3.45 + WALL_H) / 2, z - Math.sin(ry) * o).s(0.012, WALL_H - 3.45, 0.012), HM.black);
+  };
+  board(-26.9, -12, 0, 0); board(-22.9, -11.5, 0, 1); board(-15.9, -11, 0, 2);
+  board(-4, -17.3, Math.PI / 2, 3); board(1, -11.6, Math.PI / 2, 4); board(-1, -4.5, Math.PI / 2, 5);
+  board(1, 18, Math.PI / 2, 6); board(29.1, 0.95, 0, 7);
+  boards.flush(custom, 'boards');
+  // ---- 値札（黄色）----
+  const tags = makeAtlas(HM.tags, 4, 2);
+  const loc = (b, lx, lz) => { const f = (b.rot || 0) + (b.face || 0); return [b.x + lx * Math.cos(f) + lz * Math.sin(f), b.z - lx * Math.sin(f) + lz * Math.cos(f)]; };
+  const tagPole = (x, z, ry, cell, h = 0.85) => {
+    add('box', new Xf().t(x, h / 2, z).s(0.022, h, 0.022), HM.black);
+    add('cyl', new Xf().t(x, 0, z).s(0.18, 0.02, 0.18), HM.black);
+    tags.quad(new Xf().t(x, h + 0.13, z).ry(ry).s(0.19, 0.24, 1), cell);
+  };
+  let nNew = 0;
+  for (const b of BOXES) {
+    const fc = (b.rot || 0) + (b.face || 0);
+    if (b.kind === 'bench' && b.style === 'sofa') { const [x, z] = loc(b, 1.35, 0.35); tagPole(x, z, fc, nNew++ === 2 ? 7 : 0); }
+    else if (b.kind === 'hbed') tagPole(b.x + 1.12, b.z + 0.85, 0, 1);
+    else if (b.kind === 'armchair') { const [x, z] = loc(b, 0.55, 0.3); tagPole(x, z, fc, 3); }
+    else if (b.kind === 'wardrobe' || b.kind === 'dresser' || b.kind === 'kcounter' || b.kind === 'cubeshelf') {
+      const [L, Dd] = homeDims(b), [x, z] = loc(b, L / 2 - 0.22, Dd / 2 + 0.012);
+      tags.quad(new Xf().t(x, b.kind === 'wardrobe' ? 1.45 : 0.7, z).ry(fc).s(0.16, 0.2, 1), b.kind === 'dresser' || b.kind === 'cubeshelf' ? 3 : 2, false);
+    } else if (b.kind === 'plushbin' || b.kind === 'mbin' || b.kind === 'mtable') {
+      const x = b.x + b.w / 2 - 0.06, z = b.z + b.d / 2 - 0.06;
+      add('box', new Xf().t(x, 0.55, z).s(0.022, 1.1, 0.022), HM.black);
+      tags.quad(new Xf().t(x, 1.22, z).ry(Math.PI / 4).s(0.19, 0.24, 1), b.toy === 'bear' ? 4 : b.toy === 'heart' || b.kind === 'mbin' ? 5 : 6);
+    } else if (b.kind === 'dtable' || (b.kind === 'dset' && !b.food)) tags.quad(new Xf().t(b.x, 0.84, b.z).s(0.1, 0.13, 1), 3);
+    else if (b.kind === 'lampstand') tags.quad(new Xf().t(b.x, 0.5, b.z + b.w / 2 + 0.01).s(0.16, 0.2, 1), 6);
+  }
+  tags.flush(custom, 'tags');
+  // ---- 額の絵（ソファ・ベッドの上の壁、レストランの壁）----
+  const arts = makeAtlas(HM.arts, 3, 2);
+  let ai = 0;
+  const frame = (x, y, z, ry, w, h, mat = HM.black) => {
+    const f = new Xf().t(x, y, z).ry(ry);
+    add('box', f.clone().t(0, 0, -0.012).s(w + 0.06, h + 0.06, 0.02), mat);
+    arts.quad(f.clone().t(0, 0, 0.002).s(w, h, 1), (ai++ * 5) % 6, false);
+  };
+  for (const zc of [-3.8, -11, -18.2]) for (const o of [-0.38, 0.38]) frame(-HALF_W + 0.05, 1.65 + (o > 0 ? 0.1 : 0), zc + o, Math.PI / 2, 0.46, 0.58, o > 0 ? HM.oak : HM.black);
+  for (const zc of [-11.9, -3.6]) frame(-11.2, 1.7, zc, -Math.PI / 2, 0.72, 0.9, HM.white);
+  for (const xc of [-6, -1.2, 3.6]) for (const o of [-0.34, 0.34]) frame(xc + o, 1.72, -HALF_D + 0.05, 0, 0.42, 0.52, HM.oak);
+  for (const zc of [-14, -8.6]) for (const o of [-0.45, 0.45]) frame(HALF_W - 0.05, 1.75, zc + o, -Math.PI / 2, 0.5, 0.62, HM.black);
+  arts.flush(custom, 'arts');
+  // ---- ベッド・ひじかけいすの上のぬいぐるみ ----
+  for (const b of BOXES) {
+    if (b.kind === 'hbed') {
+      homeBear(add, new Xf().t(b.x - 0.38, 0.5, b.z - b.d / 2 + 0.5).ry(0.2), 0.32, (b.tint || 0) === 2);
+      homeHeart(add, new Xf().t(b.x + 0.36, 0.66, b.z - b.d / 2 + 0.48).ry(-0.2).rx(-0.25), 0.3);
+    } else if (b.kind === 'armchair') homeBear(add, new Xf().t(b.x, 0.43, b.z).ry((b.face || 0) + 0.3).t(0, 0, -0.05), 0.36);
+    // 棚・たんす・本棚の上の植物
+    else if (b.kind === 'mshelf' || b.kind === 'wshelf') {
+      const along = b.d > b.w, len = along ? b.d : b.w;
+      for (let t = -len / 2 + 1.2; t < len / 2 - 0.5; t += 3.2) homePlant(add, b.x + (along ? 0 : t), b.z + (along ? t : 0), 3, 0.5, b.x + t, b.h + 0.04);
+    } else if (b.kind === 'wardrobe' || b.kind === 'bookcase') {
+      const [x, z] = loc(b, -0.25, 0);
+      homePlant(add, x, z, 3, 0.5, b.x * 3 + b.z, b.h);
+    }
+  }
+  // 植物の売り場：天井からつるした鉢
+  for (const [x, z, y] of [[12.4, 19.9, 2.7], [14.3, 20.3, 2.55], [16.3, 19.7, 2.8]]) {
+    homeStick(add, x, WALL_H, z, x, y + 0.14, z, 0.006, HM.black);
+    homePlant(add, x, z, 3, 0.5, x + z, y);
+  }
   // 床の通り道（少し明るい帯）と、白い矢印（1つの形にまとめる）
   const pts = D.path;
   for (let i = 0; i + 1 < pts.length; i++) {
@@ -1163,8 +1514,15 @@ function buildScene(id) {
     if (z.x0 === -HALF_W) wallPiece(-HALF_W - T / 2, cz, T, d, WALL_H, k);
     if (z.x1 === HALF_W) wallPiece(HALF_W + T / 2, cz, T, d, WALL_H, k);
   }
+  // LIAR HOME の小さな形は、素材ごとに1つの形にまとめて描く回数を減らす
+  const bat = makeBatcher();
+  const addH = id === 'home' ? (mesh, xf, mat) => {
+    if (bat.ok(mat)) { if (mesh === 'box') return bat.box(xf, mat); if (TMPL[mesh]) return bat.geo(mesh, xf, mat); }
+    add(mesh, xf, mat);
+  } : add;
   // 天井照明（エリアごとに形がちがう）
   for (const l of CEIL_LIGHTS) {
+    const add = addH;
     if (l.kind === 'round') {
       add('cyl', new Xf().t(l.x, WALL_H - 0.04, l.z).s(0.5, 0.04, 0.5), MAT.frame);
       add('cyl', new Xf().t(l.x, WALL_H - 0.05, l.z).s(0.38, 0.02, 0.38), MAT.ceilWarm);
@@ -1215,9 +1573,7 @@ function buildScene(id) {
   }
   add('box', new Xf().t(-21.5, 0.012, 11).s(20, 0.02, 0.14), MAT.hazard);
   }
-  // 障害物・小物（LIAR HOME の小さな箱は、素材ごとに1つの形にまとめて描く回数を減らす）
-  const bat = makeBatcher();
-  const addH = id === 'home' ? (mesh, xf, mat) => (mesh === 'box' && bat.ok(mat) ? bat.box(xf, mat) : add(mesh, xf, mat)) : add;
+  // 障害物・小物（LIAR HOME の小さな形は、素材ごとに1つの形にまとめて描く回数を減らす。bat・addH は天井照明の前で作る）
   for (const b of BOXES) propBox(addH, b);
   for (const v of VENDING) {
     add('quad', new Xf().t(v.x, 1.0, v.z).ry(v.face).t(0, 0, 0.405).s(0.72, 1.6, 1), MAT.vendFront);
@@ -1238,7 +1594,7 @@ function buildScene(id) {
     if (side === 'W') add('box', new Xf().t(-HALF_W + dep / 2, y, pos).s(dep, h, w), mat);
     if (side === 'E') add('box', new Xf().t(HALF_W - dep / 2, y, pos).s(dep, h, w), mat);
   };
-  if (id === 'home') buildHomeExtras(addH, onWall, boxOnWall);
+  if (id === 'home') buildHomeExtras(addH, onWall, boxOnWall, custom);
   bat.flush(custom);
   if (id === 'lab') {
   // 閉ざされた扉と非常口の表示
@@ -1311,6 +1667,8 @@ function makeLightMap(id) {
       else if (l.kind === 'ftube') pool(l.x, l.z, 2.6, [0.09, 0.1, 0.11]);
     }
     for (const b of BOXES) if (b.kind === 'lampstand' || b.kind === 'flamp' || b.kind === 'nstand') pool(b.x, b.z, 1.6, [0.14, 0.1, 0.05]);
+    for (const l of homePendants()) pool(l.x, l.z, 1.5, [0.07, 0.05, 0.025]);
+    pool(18, 2.7, 6, [0.12, 0.09, 0.04]);
     // 倉庫の棚のあいだは暗い
     x.globalCompositeOperation = 'multiply';
     for (const b of BOXES) if (b.kind === 'rack') {
@@ -3897,4 +4255,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, game: () => localGame, kick: () => doKick(), cam: () => lastCam, draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])) };   // 確認用（オフライン版ではゲーム処理も見られる）
+window.__hl = { S, L, game: () => localGame, kick: () => doKick(), cam: () => lastCam, draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+  topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
+  verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

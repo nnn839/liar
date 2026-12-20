@@ -40,7 +40,11 @@
   タイトル画面のうしろの3D（駐車場に保菌者が1人）は `TITLE3D`・`drawTitle()`。カメラ位置・動きの順番・奥を歩く人はここで変える。
   タイトルはいつも「施設」の駐車場（`SCENES.lab`・`LIGHTMAPS.lab`）。
   マップの見た目は `buildScene(id)`（共通部分＋施設だけの飾り）と、LIAR HOME の小物 `homeProp()`・飾り `buildHomeExtras()`。
-  LIAR HOME の小さな箱は `makeBatcher()` で素材ごとに1つの形にまとめている（描く回数：施設 約1090、LIAR HOME 約660）。
+  LIAR HOME の小さな形（箱・球・円柱・円すい・葉）は `makeBatcher()` で素材ごとに1つの形にまとめている
+  （低いポリゴンの形は `TMPL`。描く回数：施設 約1090、LIAR HOME 約250。頂点：施設 約20万、LIAR HOME 約29万。`__hl.draws()`・`__hl.verts()`）。
+  何枚もの絵をまとめた板は `makeAtlas()`（案内板 `h_boards`・値札 `h_tags`・額の絵 `h_arts`。tex.js の `homeBoardsTex` など）。
+  LIAR HOME の飾り：つり下げランプ `homePendants()`（照明の売り場19番にたくさん）、クマ `homeBear()`・ハート `homeHeart()`、
+  観葉植物 `homePlant()`（v：0 モンステラ・1 ゴムの木・2 サンスベリア・3 小鉢）、マネキン `homeMannequin()`。
   光の地図は `makeLightMap(id)`（マップごと。`R.useLightMap` で切りかえ）。
 - `public/gl.js`（WebGL1 の自前レンダラー）、`chars.js`（キャラの姿勢・アニメ）、`skel.js`、
   `bodymesh.js`（`dev/tools/bodygen.mjs` が作る。手で編集しない）、`tex.js`（看板・電光掲示板などの絵）、
@@ -91,6 +95,9 @@
   レストラン → マーケットホール（棚でS字、13〜22番の売り場）→ セルフ倉庫（高い棚・通路番号）→ レジ → 出口。SHORTCUT のすき間あり。
   エリアは リビング・ベッドルーム・レストラン（北）／レジ・セルフ倉庫・マーケットホール（南）。座れるのはソファ・ベッドの足もとのベンチ・
   レストランのベンチ・倉庫とレジのベンチ。自販機は各エリアに1台。
+  近道は15か所（リビング→ベッドルーム、ベッドルームの北の通路の西のはし、リビングの2本目→3本目、マーケットホールの入口の棚など）。
+  IKEA らしさ：つり下げランプ（照明の売り場に約30個）・青い案内板・黄色い値札・額の絵・観葉植物・白いマネキン4体（`mannequin`、ぶつかる）・
+  クマとハートのぬいぐるみの箱（`plushbin`）・大きなクマ（`bigbear`）・升目の棚（`cubeshelf`）・鉛筆の台・カート。
 - 点呼（Hey!）から NPC が敬礼するまで 0.5 秒（`RULES.npcSaluteDelay`。前は 0.4 秒で、人が少し遅れると目立ちすぎた）。
 - 我慢中の震えは「よく見たらわかる」くらい（chars.js の `flags & 1`。数ミリの細かい揺れ）。
 - 細かいルール（速度・ゲージの量など）は `README.txt` と `shared.js` の `RULES`・`SYMPTOMS` を見る。

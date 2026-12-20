@@ -121,8 +121,8 @@ function basePose() {
   };
 }
 
-// 拍手：発散は約0.37秒に1回（最初は0.2秒）、暴発はあおむけで約0.27秒に1回（手と足で同時）。音（main.js）もこの時刻に合わせる
-export const CLAP = { rel: 0.37, relAt: 0.2, burst: 0.27, fall: 0.55, upAt: 4.85, end: 5.5 };
+// 拍手：発散は約0.26秒に1回（1秒に約4回。最初は0.2秒）、暴発はあおむけで約0.27秒に1回（手と足で同時）。音（main.js）もこの時刻に合わせる
+export const CLAP = { rel: 0.26, relAt: 0.2, burst: 0.27, fall: 0.55, upAt: 4.85, end: 5.5 };
 // 今までに手を合わせた回数（拍手の音を鳴らすため）。拍手でなければ -1
 export function clapCount(anim, t) {
   if (!anim || !anim.endsWith(':clap')) return -1;
@@ -131,10 +131,13 @@ export function clapCount(anim, t) {
 }
 // 拍手の手の開き（0＝手が合わさる、1＝いちばん開く）
 const clapOpen = (t, at, per) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (t - at) / per);
+// 拍手の腕（参考動画どおり）：手を合わせた形＝顔の前で手のひらをそろえる、
+// いちばん開いた形＝ひじを横に張って前腕を立て、手を頭の高さで肩より外へ大きく広げる
+const CLAP_SHUT = [1.15, 0.3, 1.65, -0.35], CLAP_OPEN = [0.5, 0.95, 1.6, 0.6];
 function clapArms(P, t, A = 1) {
-  // 顔の前で手をたたく：ひじを曲げて手を胸の高さに上げ、開いて → 合わせる
   const k = ease(clamp(t / CLAP.relAt, 0, 1)), o = t < CLAP.relAt ? 1 : clapOpen(t, CLAP.relAt, CLAP.rel);
-  const arm = [lerp(0.05, 0.98, k), lerp(0.12, -0.02 + (0.5 + 0.1 * (A - 1)) * o, k), lerp(0.15, 1.38 - 0.18 * o, k), lerp(0, -0.62 + 0.42 * o, k)];
+  const rest = [0.05, 0.12, 0.15, 0];
+  const arm = CLAP_SHUT.map((v, i) => lerp(rest[i], lerp(v, CLAP_OPEN[i], o), k));
   P.la = arm; P.ra = arm.slice();
   return o;
 }
@@ -396,9 +399,9 @@ function relPose(P, sym, t, A = 1) {
       else if (t < 0.45) { P.head[1] = 0.35 * A; P.lean = 0.2 * A; }
       break;
     case 'clap': {
-      // その場で顔の前で拍手。手を合わせるたびに少しうなずく
-      const o = clapArms(P, t, A);
-      P.lean = 0.04 + 0.04 * (1 - o); P.head[1] = 0.05 + 0.06 * (1 - o); P.y = -0.012 * (1 - o);
+      // その場で顔の前で拍手（体と頭は動かさない）
+      clapArms(P, t, A);
+      P.lean = 0.03;
       break;
     }
     case 'bigbutt':
@@ -579,19 +582,17 @@ function burstPose(P, sym, t) {
       break;
     }
     case 'clap': {
-      // 背中から倒れて、あおむけで手と足の両方で拍手し続ける（笑い転げるように揺れる）→ 起き上がる
+      // 背中から倒れて、あおむけで手と足の両方で拍手し続ける（左右には揺れない）→ 起き上がる
       const C = CLAP, k = ease(clamp(t / C.fall, 0, 1)), up = ease(clamp((t - C.upAt) / (C.end - C.upAt), 0, 1)), lie = k * (1 - up);
       const o = t < C.fall ? 1 : clapOpen(t, C.fall, C.burst);
       P.pivot = 0; P.pitch = -1.42 * lie; P.y = 0.31 * lie;
-      // 左右にごろごろ揺れる・頭を振る
-      P.roll = 0.3 * s(t * 4.4) * lie; P.head[0] = 0.35 * s(t * 3.3) * lie; P.head[1] = 0.45 * lie;
+      P.head[1] = 0.45 * lie;   // 頭は少し起こしたまま
       // 足も上に伸ばして、手と同じ時に足の裏（くつ）を打ち合わせる
       const leg = [lerp(0, 1.5, lie), lerp(0, 0.02 + 0.5 * o, lie), lerp(0, 0.2 + 0.25 * o, lie)];
       P.ll = leg; P.rl = leg.slice();
       // 手は胸の上で速く拍手
       const arm = [lerp(0.3, 1.45, lie), lerp(0.5, -0.42 + 0.75 * o, lie), lerp(0.3, 0.55, lie), 0];
       P.la = arm; P.ra = arm.slice();
-      P.lean = 0.12 * s(t * 4.4 + 1) * lie;
       if (up > 0) {
         // 手で床を押して、ひざを曲げながら起き上がる
         const m = s(up * Math.PI);

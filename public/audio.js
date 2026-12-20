@@ -73,7 +73,8 @@ async function loadSamples() {
   let list = [];
   try { const r = await fetch('sounds/list.json', { cache: 'no-cache' }); if (r.ok) list = await r.json(); } catch { /* なし */ }
   // 画面の音（場面切りかえの短いBGMなど）と大事な声から先に、4つずつ並べて読む
-  const first = ['ui_', 'hey', 'curse', 'fart', 'burp', 'beatbox'];
+  // タイトル画面の曲は、タイトルで最初に聞こえるように、いちばん先に読む
+  const first = ['music_title', 'ui_', 'hey', 'curse', 'fart', 'burp', 'beatbox'];
   list.sort((a, b) => (first.findIndex((k) => a.startsWith(k)) + 1 || 99) - (first.findIndex((k) => b.startsWith(k)) + 1 || 99));
   const loadOne = async (file) => {
     try {
@@ -440,3 +441,24 @@ export function speakHey(x, z) {
   } catch { /* ignore */ }
 }
 export function audioState() { return ctx ? ctx.state : 'none'; }
+
+// タイトル画面の曲（music_title.mp3 をくり返し流す）。on=true の間だけ鳴らし、off でゆっくり消す
+//  毎フレーム呼んでよい。音が鳴らせる状態になり、曲の読みこみが終わったところで始まる
+let titleSrc = null, titleGain = null;
+export function titleMusic(on) {
+  if (!ctx) return;
+  if (on) {
+    if (titleSrc || !hasSample('music_title') || ctx.state !== 'running') return;
+    const buf = SAMPLES.music_title[0];
+    titleGain = ctx.createGain(); titleGain.gain.value = 0; titleGain.connect(master);
+    titleGain.gain.setTargetAtTime(0.5, ctx.currentTime, 0.8);   // 1〜2秒かけて大きく
+    titleSrc = ctx.createBufferSource(); titleSrc.buffer = buf; titleSrc.loop = true;
+    titleSrc.connect(titleGain); titleSrc.start();
+  } else if (titleSrc) {
+    const s = titleSrc, g = titleGain;
+    titleSrc = null; titleGain = null;
+    g.gain.cancelScheduledValues(ctx.currentTime);
+    g.gain.setTargetAtTime(0, ctx.currentTime, 0.25);   // 部屋に入ったら、すっと消す
+    try { s.stop(ctx.currentTime + 1.5); } catch { /* */ }
+  }
+}

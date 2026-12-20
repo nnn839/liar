@@ -10,7 +10,7 @@ import {
   homeFloorTex, wareFloorTex, homeLogoTex, sectionSignTex, aisleSignTex, laneTex, homeSignTex, menuBoardTex, artTex, floorArrowTex,
   homeBoardsTex, priceTagsTex, artAtlasTex,
 } from './tex.js';
-import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience } from './audio.js';
+import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic } from './audio.js';
 import { ICONS } from './icons.js';
 import { SYMINFO, ROW_ICON } from './symdata.js';
 import { symptomPortrait, crowdPortrait } from './portrait.js';
@@ -3284,6 +3284,7 @@ function frame() {
   const t = now();
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
+  titleMusic(titleOn());   // タイトル画面の曲（タイトルの間だけ）
   if (titleOn()) { drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人
   drawCountdown(t);
   updateLocal(dt);

@@ -19,7 +19,6 @@ const PACK = {
 };
 // 体の大きさ（骨組みはそのままで、全体を少し大きくして人の背丈にする）
 const BODY_K = 1.1;
-const GUN_HELD = 0.9 / BODY_K;   // 手に持つ銃の大きさ（一人称の銃は 0.85 倍。遠くからも見えるように少し大きめ）
 const BLACK = { c: [0.025, 0.025, 0.03], s: 1.1, h: 110, r: 0.7, ao: 1 };
 const RUBBER = { c: [0.05, 0.05, 0.055], s: 0.25, h: 30, r: 0.2, ao: 1 };
 const SOLE = { c: [0.16, 0.16, 0.17], s: 0.1, h: 10, ao: 1 };
@@ -32,6 +31,47 @@ const CAN = { c: [0.15, 0.35, 0.85], s: 0.8, h: 60, r: 0.6 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---- 監視員の構え（いつも銃を両手で胸の前に構えて歩く。参考：OUTLIER の監視員）----
+//  銃は胴（torso）にくっつけて描く（GUN_POS・GUN_TILT）。右手は銃のにぎり、左手は銃身の下をささえる。
+//  腕の角度は、手がその場所に来るように起動時に1回だけ計算する（RIFLE_R・RIFLE_L）
+const GUN_POS = [-0.07, 0.34, 0.26], GUN_TILT = 0.1;   // 胴から見た銃の後ろの端の位置（右へ・上へ・前へ）、銃口を少し下げる
+const GUN_HOLD = 0.9 / 1.1;                              // 銃の大きさ（BODY_K でかける前。一人称の銃と同じ大きさになる）
+const GRIP_PT = [0, -0.11, 0.06], FORE_PT = [0, -0.075, 0.32];   // 銃から見た右手（にぎり）と左手（銃身の下）の場所
+function gunPt(p) {
+  const m = new Xf().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).rx(GUN_TILT).s(GUN_HOLD).t(p[0], p[1], p[2]).m;
+  return [m[12], m[13], m[14]];
+}
+function handAt(side, A) {
+  const fo = new Xf().t(0.215 * side, 0.455, 0).rz(A[1] * side).rx(-A[0]).ry(A[3] * side).t(0, -0.3, 0).rx(-A[2]).t(0, -0.37, 0).m;
+  return [fo[12], fo[13], fo[14]];
+}
+// 手が tgt に来る腕の角度 [前へ, 横へ, ひじ, ねじり]。ひじが体にめりこまないよう、横へ（ひじを外へ）を少し好む
+function solveArm(side, tgt, starts) {
+  const lo = [-0.3, 0.05, 0, -1.4], hi = [2.6, 1.4, 2.5, 1.4];
+  let best = null, bc = Infinity;
+  for (const A0 of starts) {
+    const A = A0.slice();
+    const cost = (a) => { const h = handAt(side, a); return (h[0] - tgt[0]) ** 2 + (h[1] - tgt[1]) ** 2 + (h[2] - tgt[2]) ** 2 + 0.002 * (a[1] - A0[1]) ** 2 + 0.001 * a[3] ** 2; };
+    let c = cost(A);
+    for (let step = 0.4; step > 1e-4; step *= 0.6) {
+      for (let it = 0; it < 60; it++) {
+        let moved = false;
+        for (let i = 0; i < 4; i++) for (const d of [step, -step]) {
+          const b = A.slice(); b[i] = clampN(b[i] + d, lo[i], hi[i]);
+          const cb = cost(b);
+          if (cb < c) { c = cb; A[i] = b[i]; moved = true; }
+        }
+        if (!moved) break;
+      }
+    }
+    if (c < bc) { bc = c; best = A; }
+  }
+  return best;
+}
+const RIFLE_R = solveArm(-1, gunPt(GRIP_PT), [[0.3, 0.35, 1.7, 0.8], [0.3, 0.35, 1.7, -0.8], [0.6, 0.2, 1.4, 0]]);
+const RIFLE_L = solveArm(1, gunPt(FORE_PT), [[1.0, 0.1, 0.6, -0.4], [1.0, 0.1, 0.6, 0.4], [0.8, 0.2, 0.9, 0]]);
 
 // ---- 歩き・走り：移動した距離で足を運び、接地中の足は地面に止める ----
 const THIGH = 0.42, SHIN = 0.40;
@@ -133,6 +173,15 @@ export function clapCount(anim, t) {
 }
 // 拍手の手の開き（0＝手が合わさる、1＝いちばん開く）
 const clapOpen = (t, at, per) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (t - at) / per);
+// 暴発の拍手：勢いよく打ち合わせる形（0＝合わさる、1＝いちばん開く）。合わさった瞬間（u=0）から少しくっつけたまま →
+//  大きく開く → 最後に一気に閉じる（閉じる直前がいちばん速い）。前のなめらかな波だと、震えているように見えた
+function clapSnap(t, at, per) {
+  const u = ((((t - at) / per) % 1) + 1) % 1;
+  if (u < 0.1) return 0;
+  if (u < 0.5) { const e = (u - 0.1) / 0.4; return 1 - (1 - e) * (1 - e); }
+  const v = (u - 0.5) / 0.5;
+  return 1 - v * v * v;
+}
 // 拍手の腕（参考動画どおり）：手を合わせた形＝顔の前で手のひらをそろえる、
 // いちばん開いた形＝ひじを横に張って前腕を立て、手を頭の高さで肩より外へ大きく広げる
 const CLAP_SHUT = [1.15, 0.3, 1.65, -0.35], CLAP_OPEN = [0.5, 0.95, 1.6, 0.6];
@@ -337,7 +386,8 @@ export function poseFor(anim, t, ch) {
     case 'burst': P.ch = ch; burstPose(P, sym, t); delete P.ch; break;
     default: break;
   }
-  if (ch && ch.type === 'r' && kind !== 'down') { P.ra = [1.3, 0.12, 0.25, 0]; P.la = [1.0, 0.05, 0.9, 0]; }
+  // 監視員はいつも両手で銃を構える（倒れた時・蹴られて吹っ飛ぶ時は別）。少し前かがみ
+  if (ch && ch.type === 'r' && kind !== 'down' && kind !== 'ragdoll') { P.ra = RIFLE_R.slice(); P.la = RIFLE_L.slice(); P.lean += 0.07; }
   if (ch && ch.sway > 0 && kind !== 'burst' && kind !== 'down' && kind !== 'sit' && kind !== 'ragdoll') {
     // 酔っぱらいの兆候：上半身がぐらぐら揺れ、ときどき横へよろめく（腕でバランスをとる）
     const T = ch.clock !== undefined ? ch.clock : t, w = ch.sway, lu = drunkLurch(T);
@@ -649,14 +699,16 @@ function burstPose(P, sym, t) {
     case 'clap': {
       // 背中から倒れて、あおむけで手と足の両方で拍手し続ける（左右には揺れない）→ 起き上がる
       const C = CLAP, k = ease(clamp(t / C.fall, 0, 1)), up = ease(clamp((t - C.upAt) / (C.end - C.upAt), 0, 1)), lie = k * (1 - up);
-      const o = t < C.fall ? 1 : clapOpen(t, C.fall, C.burst);
-      P.pivot = 0; P.pitch = -1.42 * lie; P.y = 0.31 * lie;
-      P.head[1] = 0.45 * lie;   // 頭は少し起こしたまま
-      // 足も上に伸ばして、手と同じ時に足の裏（くつ）を打ち合わせる
-      const leg = [lerp(0, 1.5, lie), lerp(0, 0.02 + 0.5 * o, lie), lerp(0, 0.2 + 0.25 * o, lie)];
+      const o = t < C.fall ? 1 : clapSnap(t, C.fall, C.burst);
+      // 打ち合わせた瞬間の小さな反動（体と頭がピクッと動く）
+      const ph = t < C.fall ? 1 : ((((t - C.fall) / C.burst) % 1) + 1) % 1, hit = Math.max(0, 1 - ph / 0.12) * lie;
+      P.pivot = 0; P.pitch = -1.42 * lie; P.y = 0.31 * lie + 0.018 * hit;
+      P.head[1] = 0.45 * lie + 0.08 * hit;   // 頭は少し起こしたまま
+      // 足も上に伸ばして、手と同じ時に足の裏（くつ）を勢いよく打ち合わせる（大きく開いて、ひざも少し曲げる）
+      const leg = [lerp(0, 1.5 - 0.15 * o, lie), lerp(0, -0.02 + 0.8 * o, lie), lerp(0, 0.12 + 0.55 * o, lie)];
       P.ll = leg; P.rl = leg.slice();
-      // 手は胸の上で速く拍手
-      const arm = [lerp(0.3, 1.45, lie), lerp(0.5, -0.42 + 0.75 * o, lie), lerp(0.3, 0.55, lie), 0];
+      // 手は胸の上で、腕を横へ大きく開いてから勢いよく打ち合わせる
+      const arm = [lerp(0.3, 1.45 - 0.2 * o, lie), lerp(0.5, -0.44 + 1.35 * o, lie), lerp(0.3, 0.3 + 0.6 * o, lie), 0];
       P.la = arm; P.ra = arm.slice();
       if (up > 0) {
         // 手で床を押して、ひざを曲げながら起き上がる
@@ -688,7 +740,8 @@ export function blendPose(st, target, anim, dt) {
   st.since += dt;
   const rate = st.since < 0.4 ? 11 : 26;
   // 歩き・走りは足が滑らないよう、切り替え直後以外はそのまま使う
-  const k = (st.since >= 0.4 && (anim === 'walk' || anim === 'run')) ? 1 : 1 - Math.exp(-dt * rate);
+  // 拍手の暴発も、倒れたあとはそのまま使う（なめらかにすると打ち合わせる勢いが消え、震えているように見えた）
+  const k = (st.since >= 0.4 && (anim === 'walk' || anim === 'run')) || (anim === 'burst:clap' && st.since >= CLAP.fall + 0.15) ? 1 : 1 - Math.exp(-dt * rate);
   const cur = st.cur;
   for (const n of NUMS) cur[n] += (target[n] - cur[n]) * k;
   for (const n of ANGS) cur[n] += wrap(target[n] - cur[n]) * k;
@@ -769,12 +822,9 @@ export function drawChar(R, ch, time, lod = 0) {
     const el = xs[side > 0 ? 8 : 10];
     if ((side < 0 && P.fingR) || (side > 0 && P.fingL)) R.draw('cyl', el.clone().t(0, -0.47, 0.02).s(0.035, 0.15, 0.035).m, BLACK);
     if (P.can && side < 0) R.draw('cyl', el.clone().t(0, -0.38, 0.06).s(0.08, 0.14, 0.08).m, CAN);
-    if (armed && side < 0) {
-      // 監視員の銃：一人称の画面の銃と同じ麻酔銃。右手（前腕の先）でにぎり、銃口は腕の先の向き、上の筒が上
-      //  （体は BODY_K 倍で描くので、その分小さくして、一人称の銃と同じ大きさに）
-      drawTranqGun(R, el.clone().t(0, -0.3, 0.078).rx(Math.PI / 2).s(GUN_HELD), detail);
-    }
   }
+  // 監視員の銃：一人称の画面の銃と同じ麻酔銃を、胸の前に両手で構える（胴にくっつけて描くので、腕と一緒に動く）
+  if (armed && ch.anim !== 'ragdoll') drawTranqGun(R, xs[1].clone().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).rx(GUN_TILT).s(GUN_HOLD), detail);
 }
 // 監視員の麻酔銃（一人称の画面の銃と、ほかの人から見た手の銃で同じ形）
 //  黒い胴・オレンジの輪・銀色の銃口・上の細い筒（後ろは丸いふた、前にオレンジの留め具）・左の横に青緑の通気口と灰色のパッド

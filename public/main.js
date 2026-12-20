@@ -120,6 +120,8 @@ if (OFFLINE && !S.name) S.name = 'あなた';
 // 部屋モード（インターネットのサーバー）：部屋番号を入れて入る。同じWi-Fiのときは今までどおりすぐ参加
 let ROOMS = false, ROOM = '', creating = false, roomStop = false, booted = false;
 let qrClosed = (() => { try { return sessionStorage.getItem('liar_qr_closed') === '1'; } catch { return false; } })();
+// 遊んでいる途中か（同じタブで読み込み直したら、タイトルを出さずにそのまま戻るため）
+const playStore = { get: () => { try { return sessionStorage.getItem('liar_play') === '1'; } catch { return false; } }, set: (v) => { try { if (v) sessionStorage.setItem('liar_play', '1'); else sessionStorage.removeItem('liar_play'); } catch { /* */ } } };
 const roomStore = { get: () => { try { return sessionStorage.getItem('liar_room') || ''; } catch { return ''; } }, set: (v) => { try { if (v) sessionStorage.setItem('liar_room', v); else sessionStorage.removeItem('liar_room'); } catch { /* */ } } };
 (async function boot() {
   await new Promise((r) => setTimeout(r, 0));   // このファイルを全部読み終えてから始める
@@ -127,12 +129,17 @@ const roomStore = { get: () => { try { return sessionStorage.getItem('liar_room'
     try { const info = await (await fetch('/info', { cache: 'no-store' })).json(); ROOMS = !!info.rooms; } catch { /* 古いサーバー */ }
   }
   booted = true;   // ここまでは接続しない（部屋モードかどうか分かってから）
+  if (OFFLINE) { connect(); return; }   // オフライン版（テスト用）はタイトルなしで始める
+  // 同じタブで読み込み直したとき（試合の途中など）は、タイトルを出さずにそのまま戻る
   if (ROOMS) {
-    ROOM = String(params.get('room') || roomStore.get() || '').replace(/\D/g, '').slice(0, 4);
-    if (S.name && ROOM.length === 4) connect(); else showNameScreen();
+    const back = roomStore.get().replace(/\D/g, '').slice(0, 4);
+    if (S.name && back.length === 4) { ROOM = back; connect(); return; }
+    // 招待リンク（?room=1234）から来たら、番号を入れた「コードで参加」を開いておく
+    const link = String(params.get('room') || '').replace(/\D/g, '').slice(0, 4);
+    showTitle(link.length === 4 ? { panel: 'code', code: link } : {});
     return;
   }
-  if (S.name) connect(); else showNameScreen();
+  if (S.name && playStore.get()) connect(); else showTitle();
 })();
 
 // ホーム画面に追加（アプリのように全画面で遊べる）。アプリとして開いているときは出さない
@@ -1114,7 +1121,7 @@ function connect() {
   }
   let q = params.has('guest') ? '?guest=1' : '';
   if (ROOMS) {
-    if (!creating && ROOM.length !== 4) { showNameScreen(); return; }
+    if (!creating && ROOM.length !== 4) { showTitle(); return; }
     q = `?${creating ? 'create=1' : 'room=' + ROOM}&tk=${encodeURIComponent(token)}`;
   }
   roomStop = false;
@@ -1140,34 +1147,40 @@ function connect() {
 }
 function send(obj) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); }
 // 画面に戻ったら即再接続
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.ws && S.name) connect(); });
-window.addEventListener('pageshow', () => { if (!S.ws && S.name) connect(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.ws && S.name && !titleOn()) connect(); });
+window.addEventListener('pageshow', () => { if (!S.ws && S.name && booted && !titleOn()) connect(); });
 
 function onMessage(m) {
   switch (m.t) {
-    case 'needName': showNameScreen(); break;
+    case 'needName': S.name = ''; showTitle({ panel: 'name' }); break;
     case 'room':
       // 入った部屋の番号（作ったときもここで知らされる）
       creating = false; ROOM = String(m.code); roomStore.set(ROOM);
       try { history.replaceState(null, '', `${location.pathname}?room=${ROOM}`); } catch { /* */ }
       qrLoaded = false; monitorKey = ''; ledKey = ''; renderLobby();
       break;
-    case 'noRoom':
-      roomStop = true; creating = false; ROOM = ''; roomStore.set('');
+    case 'noRoom': {
+      const code = m.code ? String(m.code) : '';
+      roomStop = true; creating = false; ROOM = ''; roomStore.set(''); playStore.set(false);
       try { history.replaceState(null, '', location.pathname); } catch { /* */ }
-      showNameScreen();
-      $('nameErr').textContent = m.code ? `部屋番号 ${m.code} の部屋はありません（番号ちがい、またはもう終わった部屋です）` : '部屋番号を入れてください';
+      showTitle({ panel: 'code', code, err: code ? `部屋番号 ${code} の部屋はありません（番号ちがい、またはもう終わった部屋です）` : '部屋番号を入れてください' });
       break;
+    }
     case 'busy':
-      roomStop = true; creating = false;
-      showNameScreen();
-      $('nameErr').textContent = `いまは部屋がいっぱいです（同時に${m.max}部屋まで）。少し待ってから作るか、ほかの部屋に入ってください`;
+      roomStop = true; creating = false; playStore.set(false);
+      showTitle({ err: `いまは部屋がいっぱいです（同時に${m.max}部屋まで）。少し待ってから作るか、ほかの部屋に入ってください` });
       break;
     case 'host': S.host = !!m.v; renderLobby(); break;
-    case 'full': showNameScreen(); $('nameErr').textContent = `満員です（${m.max}人まで）。だれかが抜けたら、もう一度「参加する」を押してください`; break;
+    case 'full':
+      roomStop = true; playStore.set(false);
+      if (S.ws) { try { S.ws.close(); } catch { /* */ } S.ws = null; }
+      if (ROOMS) { const code = ROOM; ROOM = ''; roomStore.set(''); showTitle({ panel: 'code', code, err: `この部屋は満員です（${m.max}人まで）。だれかが抜けたら、もう一度「参加」を押してください` }); }
+      else showTitle({ err: `満員です（${m.max}人まで）。だれかが抜けたら、もう一度「参加する」を押してください` });
+      break;
     case 'welcome':
       S.welcomed = true; S.host = m.host; S.name = m.name; S.pid = m.pid;
-      $('nameScreen').classList.add('hidden');
+      playStore.set(true);
+      hideTitle();
       updateLobbyHost();
       buildTouchButtons();
       updateScreens();
@@ -1320,7 +1333,7 @@ function typing() {
 }
 // 遊び方・症状記録・メニュー・設定・ボタン配置の画面を開いているか（開いている間はゲームの操作キーを受けつけない）
 function uiOpen() {
-  return howtoOpen() || recordOpen() || menuOpen() || optOpen() || layoutEditing || !$('settingsModal').classList.contains('hidden');
+  return howtoOpen() || recordOpen() || menuOpen() || optOpen() || layoutEditing || !$('settingsModal').classList.contains('hidden') || titleOn();
 }
 window.addEventListener('keydown', (e) => {
   if (typing() && e.code !== 'Escape') return;
@@ -1345,7 +1358,8 @@ window.addEventListener('keydown', (e) => {
     case 'KeyV': if (S.phase === 'lobby' && S.welcomed && !$('readyBar').classList.contains('hidden')) toggleWatcher(); break;
     case 'Escape':
       if (howtoOpen()) closeHowto(); else if (recordOpen()) closeRecord(); else if (optOpen()) closeOpt(); else if (menuOpen()) closeMenu();
-      else if (!$('settingsModal').classList.contains('hidden')) $('settingsModal').classList.add('hidden');
+      else if (!$('settingsModal').classList.contains('hidden')) closeSettings();
+      else if (titleOn()) { if (!$('namePanel').classList.contains('hidden')) nameBack(); else closeTitlePanels(); }
       break;
     default: break;
   }
@@ -1829,6 +1843,7 @@ function doAction() {
   send({ t: 'sit' });
 }
 function openSettings() {
+  setDraft = null;
   $('settingsModal').classList.remove('hidden');
   if (document.pointerLockElement) { suppressMenu = true; try { document.exitPointerLock(); } catch { /* */ } }
   renderLobby();
@@ -2250,6 +2265,7 @@ function frame() {
   const t = now();
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
+  if (titleOn()) { drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人
   updateLocal(dt);
 
   // 他キャラの補間
@@ -2435,6 +2451,74 @@ function frame() {
   if (hudTimer <= 0) { hudTimer = 0.1; updateHud(specTarget); }
 }
 
+
+// ------------------------------------------------------------
+// タイトル画面のうしろの3D：暗い駐車場に、保菌者が1人立っている（ときどき衝動が出かかる）
+// ------------------------------------------------------------
+const TITLE3D = {
+  ch: { x: -17.4, z: 7.6 },           // 保菌者の位置
+  eye: [-14.0, 1.3, 7.4],             // カメラ
+  lookY: 1.0, fov: 0.78, sx: 0.70,    // sx：保菌者が画面の横のどのあたりに来るか（0＝左・1＝右）
+  fog: [0.035, 0.032, 0.03], fogR: [3, 17],
+  // 動きの順番 [アニメ, 秒]。立ち止まったり、見回したり、衝動を我慢しきれず少し出てしまったり
+  seq: [['idle', 4.5], ['look', 3.2], ['idle', 2.0], ['rel:dance', 2.4], ['idle', 3.5], ['salute', 1.6], ['idle', 2.5], ['rel:bigbutt', 2.2]],
+  // 奥を横切る人（a から b へ歩く）
+  walkers: [{ a: [-24.0, 15.5], b: [-24.0, 5.6], sp: 0.9, ph: 0 }, { a: [-29.6, 5.6], b: [-29.6, 15.5], sp: 1.05, ph: 7 }],
+};
+const titleSt = { ps: {}, walkers: [] };
+function titleAnimAt(sec) {
+  const total = TITLE3D.seq.reduce((a, [, d]) => a + d, 0);
+  let u = sec % total;
+  for (const [anim, d] of TITLE3D.seq) { if (u < d) return [anim, u]; u -= d; }
+  return ['idle', 0];
+}
+function drawTitle(t, dt) {
+  const cfg = Object.assign({}, TITLE3D, (window.__hl && window.__hl.titleCfg) || {});
+  if (S.ambLevel && setAmbience(0)) S.ambLevel = 0;
+  const sec = (window.__hl && Number.isFinite(window.__hl.titleT)) ? window.__hl.titleT : t / 1000;
+  const [w, h] = R.resize(dprCap);
+  const aspect = w / h;
+  // カメラ：ゆっくり少しだけ揺れる
+  const eye = [cfg.eye[0] + 0.12 * Math.sin(sec * 0.21), cfg.eye[1] + 0.03 * Math.sin(sec * 0.37), cfg.eye[2] + 0.08 * Math.cos(sec * 0.17)];
+  const ch = cfg.ch;
+  // 保菌者が画面の右寄り（sx）に来るように、カメラの向きを横へずらす
+  const dx = ch.x - eye[0], dz = ch.z - eye[2];
+  const dist = Math.hypot(dx, dz);
+  const a0 = Math.atan2(dx, dz);
+  const off = Math.atan(Math.tan(cfg.fov / 2) * aspect * (2 * cfg.sx - 1));
+  const a = a0 + off;
+  const fwd = [Math.sin(a), (cfg.lookY - eye[1]) / dist, Math.cos(a)];
+  const proj = M4.persp(cfg.fov, aspect, 0.08, 90);
+  const vp = M4.mul(proj, M4.lookAt(eye, [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]], [0, 1, 0]));
+  // キャラ
+  const [anim, at] = titleAnimAt(sec);
+  const hero = { id: -1, type: 'y', x: ch.x, y: 0, z: ch.z, yaw: Math.atan2(eye[0] - ch.x, eye[2] - ch.z) - 0.25, anim, animT: at, clock: sec, glow: 0, butt: 1, sway: 0, flags: 0 };
+  hero.pose = blendPose(titleSt.ps, poseFor(anim, at, hero), anim, dt);
+  const list = [hero];
+  cfg.walkers.forEach((wk, i) => {
+    const vx = wk.b[0] - wk.a[0], vz = wk.b[1] - wk.a[1], len = Math.hypot(vx, vz);
+    const u = ((sec + wk.ph) * wk.sp) % (len + 8);
+    if (u > len) return;   // 歩き終えたら少しのあいだ消える
+    const st = titleSt.walkers[i] || (titleSt.walkers[i] = {});
+    const c = { id: -2 - i, type: 'y', x: wk.a[0] + vx * u / len, y: 0, z: wk.a[1] + vz * u / len, yaw: Math.atan2(vx, vz), anim: 'walk', animT: sec, clock: sec, glow: 0, butt: 1, sway: 0, flags: 0 };
+    c.gp = u / 1.35; c.gs = wk.sp;
+    c.pose = blendPose(st, poseFor('walk', sec, c), 'walk', dt);
+    list.push(c);
+  });
+  if ((!isTouch || frameNo % 2 === 0) && R.beginShadow()) {
+    for (const [mesh, m, mat] of staticDraws) R.draw(mesh, m, mat);
+    for (const c of list) drawChar(R, c, sec, 1);
+    R.endShadow();
+  }
+  frameNo++;
+  R.lightMapOn = true;
+  R.begin(vp, eye, [], cfg.fog, cfg.fogR);
+  for (const [mesh, m, mat] of staticDraws) R.draw(mesh, m, mat);
+  if (!R.shadowOk) { R.blend(true); for (const c of list) drawBlob(R, c); R.blend(false); }
+  for (const c of list) drawChar(R, c, sec, c === hero ? 0 : 1);
+  R.finish(0.9);
+}
+
 // ------------------------------------------------------------
 // 画面（DOM）
 // ------------------------------------------------------------
@@ -2454,60 +2538,130 @@ function bigText(msg, ms = 900) {
 }
 const fmtTime = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-function showNameScreen() {
-  $('nameScreen').classList.remove('hidden');
-  $('roomBox').classList.toggle('hidden', !ROOMS);
-  $('joinBtn').classList.toggle('hidden', ROOMS);
-  if (ROOMS && !$('roomInput').value) $('roomInput').value = ROOM || String(params.get('room') || '').replace(/\D/g, '').slice(0, 4);
+// ------------------------------------------------------------
+// タイトル画面（コードで参加・ルーム作成・遊び方・オプション）
+// ------------------------------------------------------------
+let titleAfterName = null;   // 名前を決めたあとにすること：'code' | 'create' | 'join' | null
+function titleOn() { return !$('titleScreen').classList.contains('hidden'); }
+// opt：{ panel: 'code' | 'name', code: '1234', err: '...' }
+function showTitle(opt = {}) {
+  $('titleScreen').classList.remove('hidden');
+  $('settingsModal').classList.add('hidden');
+  $('connScreen').classList.add('hidden'); clearTimeout(connShowTimer);
+  if (document.pointerLockElement) { try { document.exitPointerLock(); } catch { /* */ } }
+  // 部屋モード：コードで参加・ルーム作成 ／ 同じWi-Fi：参加する
+  $('tCode').classList.toggle('hidden', !ROOMS);
+  $('tCreate').classList.toggle('hidden', !ROOMS);
+  $('tJoin').classList.toggle('hidden', ROOMS);
+  let n = 0;
+  for (const b of $('tMenu').children) if (!b.classList.contains('hidden')) b.querySelector('i').textContent = String(++n).padStart(2, '0');
+  renderTitleName();
+  closeTitlePanels();
+  $('tErr').textContent = '';
+  if (opt.panel === 'code') openCodePanel(opt.code || '', opt.err || '');
+  else if (opt.panel === 'name') openNamePanel(null);
+  else if (opt.err) $('tErr').textContent = opt.err;
+  updateA2hs();
+}
+function hideTitle() {
+  $('titleScreen').classList.add('hidden');
+  closeTitlePanels();
+  for (const id of ['nameInput', 'roomInput']) $(id).blur();
+}
+function renderTitleName() {
+  $('tName').textContent = S.name || '（未設定）';
+  $('tNameBtn').textContent = S.name ? '名前を変える' : '名前を決める';
+}
+function closeTitlePanels() { $('codePanel').classList.add('hidden'); $('namePanel').classList.add('hidden'); }
+function focusLater(id) { if (!isTouch) setTimeout(() => { try { $(id).focus(); } catch { /* */ } }, 50); }
+function openCodePanel(code = '', err = '') {
+  closeTitlePanels();
+  $('tErr').textContent = '';
+  $('codePanel').classList.remove('hidden');
+  if (code) $('roomInput').value = code;
+  $('codeHint').textContent = err || 'ホストの画面に表示された4けたの部屋番号を入力してください。';
+  $('codeHint').classList.toggle('err', !!err);
+  focusLater('roomInput');
+}
+// after：名前を決めたあとにすること（null なら名前を変えるだけ）
+function openNamePanel(after) {
+  titleAfterName = after;
+  closeTitlePanels();
+  $('namePanel').classList.remove('hidden');
   $('nameInput').value = S.name || '';
-  setTimeout(() => { try { $('nameInput').focus(); } catch { /* */ } }, 50);
+  $('nameHint').textContent = 'ほかのプレイヤーに見える名前です。';
+  $('nameHint').classList.remove('err');
+  $('nameGo').textContent = after ? '次へ' : '決定';
+  focusLater('nameInput');
 }
-function join() {
+function nameDecide() {
   const n = $('nameInput').value.trim();
-  if (!n) { $('nameErr').textContent = '名前を入力してください'; return; }
-  initAudio();
-  S.name = n.slice(0, 12);
-  storeSet('hl_name', S.name);
-  $('nameScreen').classList.add('hidden');
-  $('nameInput').blur();
-  if (S.ws && S.ws.readyState === 1) send({ t: 'hello', token, name: S.name });
-  else connect();
-}
-$('joinBtn').addEventListener('click', join);
-// 部屋モード：部屋番号で入る・新しい部屋を作る
-function roomGo(create) {
-  const n = $('nameInput').value.trim();
-  if (!n) { $('nameErr').textContent = '名前を入力してください'; return; }
-  const code = $('roomInput').value.replace(/\D/g, '').slice(0, 4);
-  if (!create && code.length !== 4) { $('nameErr').textContent = '部屋番号（4けたの数字）を入れてください'; return; }
-  $('nameErr').textContent = '';
-  initAudio();
+  if (!n) { $('nameHint').textContent = '名前を入力してください'; $('nameHint').classList.add('err'); return; }
   S.name = n.slice(0, 12); storeSet('hl_name', S.name);
-  $('nameScreen').classList.add('hidden'); $('nameInput').blur(); $('roomInput').blur();
+  $('nameInput').blur();
+  renderTitleName();
+  const after = titleAfterName; titleAfterName = null;
+  closeTitlePanels();
+  if (after === 'create') startPlay(true);
+  else if (after === 'code') codeJoin();
+  else if (after === 'join') startPlay(false);
+}
+function nameBack() {
+  $('nameInput').blur();
+  const after = titleAfterName; titleAfterName = null;
+  if (after === 'code') openCodePanel(); else closeTitlePanels();
+}
+// 「コードで参加」の参加ボタン
+function codeJoin() {
+  const code = $('roomInput').value.replace(/\D/g, '').slice(0, 4);
+  if (code.length !== 4) { openCodePanel('', '部屋番号（4けたの数字）を入れてください'); return; }
+  if (!S.name) { openNamePanel('code'); return; }
+  startPlay(false, code);
+}
+// 部屋に入る（create＝新しい部屋を作る）。同じWi-Fiのときはそのまま参加
+function startPlay(create, code = '') {
+  if (!S.name) { openNamePanel(create ? 'create' : ROOMS ? 'code' : 'join'); return; }
+  initAudio();
+  hideTitle();
+  if (!ROOMS) {
+    if (S.ws && S.ws.readyState === 1) send({ t: 'hello', token, name: S.name });
+    else { roomStop = false; connect(); }
+    return;
+  }
   creating = create; ROOM = create ? '' : code;
   // 前の部屋につながっていたら切ってから入り直す
   if (S.ws) { roomStop = true; try { S.ws.close(); } catch { /* */ } S.ws = null; S.connected = false; S.welcomed = false; }
   clearTimeout(reconnectTimer);
   connect();
 }
-$('enterBtn').addEventListener('click', () => roomGo(false));
-$('createBtn').addEventListener('click', () => roomGo(true));
-$('roomInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') roomGo(false); });
+$('tCode').addEventListener('click', () => { initAudio(); openCodePanel(); });
+$('tCreate').addEventListener('click', () => { initAudio(); startPlay(true); });
+$('tJoin').addEventListener('click', () => { initAudio(); startPlay(false); });
+$('tHowto').addEventListener('click', () => { initAudio(); openHowto(); });
+$('tOpt').addEventListener('click', () => { initAudio(); openOpt(); });
+$('tNameBtn').addEventListener('click', () => openNamePanel(null));
+$('codeGo').addEventListener('click', codeJoin);
+$('codeBack').addEventListener('click', () => { $('roomInput').blur(); closeTitlePanels(); });
+$('nameGo').addEventListener('click', nameDecide);
+$('nameBack').addEventListener('click', nameBack);
+$('roomInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') codeJoin(); });
 $('roomInput').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); });
-// 部屋を出る（メニュー）
+$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') nameDecide(); });
+// パネルの外（暗いところ）を押したら閉じる
+for (const id of ['codePanel', 'namePanel']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) (id === 'namePanel' ? nameBack : closeTitlePanels)(); });
+// 部屋を出る（メニュー）→ タイトルへ
 $('mLeave').addEventListener('click', () => {
   closeMenu(false);
   if (S.inGame && S.phase !== 'lobby' && S.phase !== 'result') send({ t: 'quit' });
-  roomStop = true; ROOM = ''; roomStore.set(''); creating = false;
+  roomStop = true; ROOM = ''; roomStore.set(''); playStore.set(false); creating = false;
   try { history.replaceState(null, '', location.pathname); } catch { /* */ }
   if (S.ws) { try { S.ws.close(); } catch { /* */ } S.ws = null; }
   S.connected = false; S.welcomed = false; S.host = false;
   $('roomInput').value = '';
-  showNameScreen();
+  updateScreens();
+  showTitle();
 });
-$('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
 
-$('setClose').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
 // 部屋番号・QRの表示は閉じられる（メニューの「部屋番号・招待」でまた出せる）
 function setQrClosed(v) { qrClosed = v; try { sessionStorage.setItem('liar_qr_closed', v ? '1' : ''); } catch { /* */ } updateScreens(); }
 $('qrClose').addEventListener('click', () => setQrClosed(true));
@@ -2520,7 +2674,7 @@ function updateScreens() {
   const ph = S.phase;
   $('lobby').classList.add('hidden');   // ロビーの状況は部屋の電光掲示板に出す
   $('readyBar').classList.toggle('hidden', ph !== 'lobby' || !S.welcomed);
-  if (ph !== 'lobby') $('settingsModal').classList.add('hidden');
+  if (ph !== 'lobby' && settingsOpen()) closeSettings();
   const qrOk = !OFFLINE && (S.host || ROOMS) && S.welcomed && ph === 'lobby';
   $('qrBox').classList.toggle('hidden', !qrOk || qrClosed);
   $('mInvite').classList.toggle('hidden', !qrOk || !qrClosed);
@@ -2745,15 +2899,83 @@ $('btnReady').addEventListener('click', toggleReady);
 $('btnWatcher').addEventListener('click', toggleWatcher);
 $('barReady').addEventListener('click', toggleReady);
 $('barWatcher').addEventListener('click', toggleWatcher);
-for (let s = 60; s <= 600; s += 30) $('setTime').insertAdjacentHTML('beforeend', `<option value="${s}">${Math.floor(s / 60)}分${s % 60 ? '30秒' : ''}</option>`);
-for (let n = NPC_MIN; n <= NPC_MAX; n += 5) $('setNpc').insertAdjacentHTML('beforeend', `<option value="${n}">${n}体</option>`);
-function sendSettings() {
-  send({ t: 'settings', preset: $('setPreset').value, time: +$('setTime').value, npc: +$('setNpc').value, watchers: +$('setWatchers').value, bots: +$('setBots').value });
+// ---- ロビーのPC：マッチ設定 ----
+// 変えた内容は下書き（setDraft）に入れておき、「OK」（または準備完了・練習開始）で決定。「閉じる」なら取り消し
+let setDraft = null;
+const SET_LIMIT = { time: [60, 600, 30], npc: [NPC_MIN, NPC_MAX, 5], watchers: [1, 4, 1], bots: [1, MAX_PLAYERS - 1, 1] };
+const fmtMin = (sec) => `${Math.floor(sec / 60)}分${sec % 60 ? '30秒' : ''}`;
+function settingsOpen() { return !$('settingsModal').classList.contains('hidden'); }
+function closeSettings() { $('settingsModal').classList.add('hidden'); setDraft = null; }
+function draftChanged() {
+  const s = S.lobby && S.lobby.settings;
+  return !!(s && setDraft && ['preset', 'time', 'npc', 'watchers', 'bots'].some((k) => (setDraft[k] ?? 0) !== (s[k] ?? 0)));
 }
-// 時間やNPCの数を変えたら、自動で「カスタム」にする
-for (const id of ['setPreset', 'setTime', 'setNpc', 'setWatchers', 'setBots']) $(id).addEventListener('change', () => {
-  if (id === 'setTime' || id === 'setNpc') $('setPreset').value = 'custom';
-  sendSettings(); $(id).blur();
+function applyDraft() {
+  if (!S.host || !setDraft || !draftChanged()) return;
+  send({ t: 'settings', preset: setDraft.preset, time: setDraft.time, npc: setDraft.npc, watchers: setDraft.watchers, bots: setDraft.bots });
+}
+function renderSettings() {
+  const lb = S.lobby;
+  if (!lb || !settingsOpen()) return;
+  if (!setDraft || !S.host) setDraft = { ...lb.settings };
+  const d = setDraft, host = S.host;
+  for (const b of $('setPresetTabs').children) { b.classList.toggle('on', b.dataset.v === d.preset); b.disabled = !host; }
+  $('setTimeV').textContent = fmtMin(d.time);
+  $('setNpcV').textContent = `${d.npc}体`;
+  $('setWatchersV').textContent = `${d.watchers}人`;
+  $('setBotsV').textContent = `${d.bots || 2}体`;
+  for (const el of document.querySelectorAll('#setPanel .stp')) {
+    const k = el.dataset.k, [lo, hi] = SET_LIMIT[k], v = d[k] ?? lo;
+    el.children[0].disabled = !host || v <= lo;
+    el.children[2].disabled = !host || v >= hi;
+  }
+  const act = lb.players.filter((p) => p.conn);
+  const me = lb.players.find((p) => p.pid === S.pid) || null;
+  const hostP = lb.players.find((p) => p.host && !p.bot);
+  const solo = !OFFLINE && act.length === 1;
+  $('setMode').textContent = OFFLINE ? 'ボット対戦' : solo ? 'ソロ練習' : 'スタンダード';
+  $('setMaxV').textContent = `${MAX_PLAYERS}人`;
+  $('setPlayersV').textContent = `${act.length}人（準備OK ${act.filter((p) => p.ready).length}人）`;
+  $('setHostV').textContent = OFFLINE ? 'あなた' : hostP ? hostP.name : '－';
+  $('setCodeBox').classList.toggle('hidden', !ROOMS || ROOM.length !== 4);
+  $('setCodeV').textContent = ROOM;
+  $('setNote').textContent = host ? (OFFLINE ? '' : '変えたら「OK」で決定。「閉じる」で取り消し') : '設定を変えられるのはホストだけです';
+  const meReady = me ? me.ready : S.ready, meWW = me ? me.ww : S.wantWatcher;
+  $('setWatch').textContent = solo ? `${meWW ? '監視員' : '保菌者'}で練習 ⇄` : `監視員を希望：${meWW ? 'する' : 'しない'}`;
+  $('setReady').textContent = meReady ? '準備OK（取り消す）' : solo ? '練習開始' : '準備完了';
+  $('setReady').classList.toggle('done', meReady);
+  $('setOk').classList.toggle('hidden', !host);
+  $('setClose').textContent = host && draftChanged() ? '取り消す' : '閉じる';
+}
+$('setPresetTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !S.host || !setDraft) return;
+  setDraft.preset = b.dataset.v;
+  if (PRESETS[b.dataset.v]) { setDraft.time = PRESETS[b.dataset.v].time; setDraft.npc = PRESETS[b.dataset.v].npc; }
+  renderSettings();
+});
+for (const el of document.querySelectorAll('#setPanel .stp')) el.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !S.host || !setDraft) return;
+  const k = el.dataset.k, [lo, hi, st] = SET_LIMIT[k];
+  setDraft[k] = Math.max(lo, Math.min(hi, (setDraft[k] ?? lo) + st * +b.dataset.d));
+  if (k === 'time' || k === 'npc') setDraft.preset = 'custom';   // 時間やNPCの数を変えたら、自動で「カスタム」
+  renderSettings();
+});
+$('setOk').addEventListener('click', () => { applyDraft(); closeSettings(); });
+$('setClose').addEventListener('click', closeSettings);
+$('settingsModal').addEventListener('click', (e) => { if (e.target === $('settingsModal')) closeSettings(); });
+$('setReady').addEventListener('click', () => { const goReady = !S.ready; applyDraft(); toggleReady(); if (goReady) closeSettings(); });
+$('setWatch').addEventListener('click', toggleWatcher);
+$('setCopy').addEventListener('click', async () => {
+  const link = `${location.origin}/?room=${ROOM}`;
+  let ok = false;
+  try { await navigator.clipboard.writeText(link); ok = true; } catch { /* */ }
+  if (!ok) {
+    try { const ta = document.createElement('textarea'); ta.value = link; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch { /* */ }
+  }
+  $('setCopy').textContent = ok ? 'コピーしました' : 'コピーできません';
+  setTimeout(() => { $('setCopy').textContent = 'コピー'; }, 1600);
 });
 
 let monitorKey = '';
@@ -2797,14 +3019,9 @@ function renderLobby() {
       ? `2人以上で始められます（${MAX_PLAYERS}人まで）。QRコードからほかの人を招待してください`
       : `全員が準備完了になると始まります（${readyN} / ${act.length}人・${MAX_PLAYERS}人まで）`) + (S.host ? '。ゲーム設定は部屋の奥のPCの前で「行動」' : '') + '。はじめての人は奥の本の前で「行動」→ 遊び方';
   const s = lb.settings;
-  $('setPreset').value = s.preset; $('setTime').value = String(s.time); $('setNpc').value = String(s.npc); $('setWatchers').value = String(s.watchers);
-  if (OFFLINE) $('setBots').value = String(s.bots || 2);
-  const custom = s.preset === 'custom';
-  $('setNote').textContent = S.host ? '' : '設定を変更できるのはホスト（サーバーのPC）だけです';
   const pl = { easy: 'イージー', normal: 'ノーマル', hard: 'ハード', custom: 'カスタム' }[s.preset];
-  $('setSummary').textContent = `設定：${pl} ・ ${Math.floor(s.time / 60)}分${s.time % 60 ? '30秒' : ''} ・ NPC ${s.npc}体 ・ 監視員 ${s.watchers}人`;
-  for (const id of ['setPreset', 'setWatchers']) $(id).disabled = !S.host;
-  for (const id of ['setTime', 'setNpc']) $(id).disabled = !S.host;
+  $('setSummary').textContent = `設定：${pl} ・ ${fmtMin(s.time)} ・ NPC ${s.npc}体 ・ 監視員 ${s.watchers}人`;
+  renderSettings();
   updateScreens();
 }
 

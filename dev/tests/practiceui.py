@@ -11,7 +11,7 @@ async def main():
         pg.on('console', lambda m: errs.append(m.text) if m.type=='error' else None)
         pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
         await pg.goto('http://127.0.0.1:3200/'); await pg.wait_for_timeout(2000)
-        await pg.fill('#nameInput', 'テスター'); await pg.tap('#createBtn')
+        await pg.tap('#tCreate'); await pg.wait_for_timeout(300); await pg.fill('#nameInput', 'テスター'); await pg.tap('#nameGo')
         await pg.wait_for_function("window.__hl && window.__hl.S.welcomed && document.getElementById('roomCode').textContent.length===4", timeout=20000)
         await pg.wait_for_timeout(1500)
         await pg.tap('#qrMin'); await pg.wait_for_timeout(300)

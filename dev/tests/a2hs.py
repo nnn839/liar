@@ -16,8 +16,9 @@ async def main():
             rot = await pg.evaluate("getComputedStyle(document.getElementById('rotate')).display!=='none'")
             if vis and not rot:
                 await pg.tap('#a2hsBtn'); await pg.wait_for_timeout(300)
-            info = await pg.evaluate("""() => { const c = document.querySelector('#nameScreen .card'); const r = c.getBoundingClientRect(); const h = document.getElementById('a2hsHelp');
-              return {card:[Math.round(r.top),Math.round(r.bottom)], scrollH: c.scrollHeight, clientH: c.clientHeight, help: !h.classList.contains('hidden'), helpText: h.textContent.slice(0,30), body: document.body.className}; }""")
+            # タイトル画面の左の列（ロゴ・メニュー・ホーム画面に追加）が画面からはみ出していないか
+            info = await pg.evaluate("""() => { const c = document.getElementById('tMain'); const r = c.getBoundingClientRect(); const h = document.getElementById('a2hsHelp');
+              return {card:[Math.round(r.top),Math.round(r.bottom)], viewH: innerHeight, help: !h.classList.contains('hidden'), helpText: h.textContent.slice(0,30), body: document.body.className}; }""")
             await pg.screenshot(path=f'/tmp/a2hs_{tag}.png')
             print(tag, 'btn', vis, 'rotate', rot, info, 'errs', errs[:3])
             await ctx.close()

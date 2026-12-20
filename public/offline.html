@@ -510,6 +510,122 @@
   .tb .lvdots i.on { background: #ffd54a; box-shadow: 0 0 4px rgba(255,213,74,0.8); }
   .tb.lvswap { animation: lvSwap 0.22s ease-out; }
   @keyframes lvSwap { from { transform: scale(0.86) rotate(-8deg); } to { transform: none; } }
+
+  /* ==== タイトル画面（左にロゴとメニュー、右に保菌者） ==== */
+  #titleScreen { position: fixed; inset: 0; z-index: 55; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  #titleScreen .tShade { position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(90deg, rgba(5,5,6,0.94) 0%, rgba(5,5,6,0.82) 28%, rgba(5,5,6,0.35) 52%, rgba(5,5,6,0) 68%),
+      radial-gradient(ellipse 70% 90% at 72% 48%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.6) 100%); }
+  /* 左の列：ふだんは縦の真ん中。画面が低くて入りきらないときは上から並べてスクロール */
+  #titleScreen .tMain { position: absolute; left: calc(7vw + env(safe-area-inset-left, 0px)); top: 0; bottom: 0; width: min(560px, 46vw); display: flex; flex-direction: column; overflow-y: auto; padding: 10px 0; }
+  #titleScreen .tIn { margin: auto 0; }
+  .tLogo { margin: 0 0 5vh; font-size: clamp(56px, 10vw, 150px); font-weight: 900; line-height: 0.86; letter-spacing: 0.05em; color: #fff;
+    font-family: "Arial Black", "Helvetica Neue", Arial, system-ui, sans-serif; text-shadow: 0 6px 30px rgba(0,0,0,0.55); }
+  .tLogo .i { color: #e3261c; }
+  .tMenu { border-top: 1px solid rgba(255,255,255,0.13); }
+  .tMenu button { position: relative; display: flex; align-items: center; gap: clamp(16px, 2.6vw, 36px); width: 100%; margin: 0; padding: clamp(10px, 2.3vh, 20px) 10px;
+    background: transparent; border: 0; border-bottom: 1px solid rgba(255,255,255,0.13); border-radius: 0; text-align: left; color: #fff;
+    font-size: clamp(18px, 2.3vw, 32px); font-weight: 800; letter-spacing: 0.02em; transition: background 0.15s, padding 0.15s; }
+  .tMenu button i { font-style: normal; font-size: clamp(11px, 1vw, 14px); font-weight: 600; letter-spacing: 0.08em; color: rgba(255,255,255,0.5); min-width: 1.6em; }
+  .tMenu button::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: #e3261c; transform: scaleY(0); transition: transform 0.15s; }
+  .tMenu button:hover, .tMenu button:focus-visible { background: linear-gradient(90deg, rgba(227,38,28,0.2), rgba(227,38,28,0)); padding-left: 16px; outline: none; }
+  .tMenu button:hover::before, .tMenu button:focus-visible::before { transform: scaleY(1); }
+  .tMenu button:active { transform: none; background: rgba(227,38,28,0.25); }
+  .tErr { color: #ff7a6b; font-size: 13px; line-height: 1.5; margin-top: 10px; }
+  .tErr:empty { display: none; }
+  .tFoot { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 12px; letter-spacing: 0.14em; color: rgba(255,255,255,0.5); }
+  .tFoot b { color: rgba(255,255,255,0.85); letter-spacing: 0.04em; font-weight: 700; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tFoot button { padding: 3px 10px; font-size: 11px; letter-spacing: 0.04em; border-radius: 0; background: transparent; border: 1px solid rgba(255,255,255,0.25); color: rgba(255,255,255,0.75); }
+  #titleScreen .a2hs { justify-content: flex-start; width: auto; border-radius: 0; margin-top: 12px; }
+  #titleScreen #a2hsHelp { border-radius: 0; background: rgba(0,0,0,0.6); }
+  @media (max-width: 620px) { #titleScreen .tMain { width: 84vw; } }
+  @media (max-height: 460px) {
+    .tLogo { font-size: 64px; margin-bottom: 14px; }
+    .tMenu button { padding: 8px 8px; font-size: 18px; }
+    .tFoot { margin-top: 10px; }
+    #titleScreen .a2hs { margin-top: 8px; padding: 4px 8px; font-size: 12px; }
+  }
+
+  /* ==== パネル（コードで参加・名前・マッチ設定）：黒い板に赤い差し色 ==== */
+  .pOverlay { position: fixed; inset: 0; z-index: 56; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4,4,5,0.8); }
+  #settingsModal.pOverlay { z-index: 50; background: rgba(4,4,5,0.5); }
+  .pnl { position: relative; display: flex; flex-direction: column; width: min(720px, 100%); max-height: 100%; overflow: hidden;
+    background: #121415; border: 1px solid rgba(255,255,255,0.09); box-shadow: 0 24px 70px rgba(0,0,0,0.65); color: #f1f1ef; }
+  .pnl::before { content: ''; position: absolute; left: 0; top: 0; width: 118px; height: 4px; background: #d44a3c; }
+  .pnl.wide { width: min(980px, 100%); }
+  .pnl .grow { flex: 1; min-width: 0; }
+  .pHd { display: flex; align-items: flex-end; gap: 16px; padding: 30px 36px 18px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.18em; color: #d65b4e; }
+  .eyebrow.sm { letter-spacing: 0.06em; margin-bottom: 10px; }
+  .pHd h2 { margin: 6px 0 0; font-size: 34px; font-weight: 900; letter-spacing: 0.02em; }
+  .pBd { padding: 32px 36px 22px; overflow: auto; min-height: 0; }
+  .pFt { display: flex; align-items: center; gap: 12px; padding: 18px 36px; border-top: 1px solid rgba(255,255,255,0.08); }
+  .pFt .note { flex: 1; font-size: 11px; color: rgba(255,255,255,0.45); letter-spacing: 0.04em; }
+  .pBtn { min-width: 120px; min-height: 54px; padding: 10px 20px; border-radius: 0; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.22);
+    color: #f1f1ef; font-size: 17px; font-weight: 900; letter-spacing: 0.06em; }
+  .pBtn:hover { background: rgba(255,255,255,0.07); }
+  .pBtn.red { background: #c9473a; border-color: #c9473a; color: #fff; }
+  .pBtn.red:hover { background: #d8513f; }
+  .pBtn.redline { border-color: #c9473a; background: rgba(201,71,58,0.07); min-width: 200px; font-size: 21px; }
+  .pBtn.redline.done { border-color: #3f8f55; background: rgba(63,143,85,0.15); }
+  .pBtn.light { border-color: rgba(255,255,255,0.55); }
+  .pBtn:disabled { opacity: 0.35; }
+  .bigIn { display: block; width: 100%; padding: 20px 16px; background: #0b0c0d; border: 1px solid #a5463c; border-radius: 0; text-align: center;
+    font-size: 40px; font-weight: 800; letter-spacing: 0.4em; text-indent: 0.4em; color: #f1f1ef; font-variant-numeric: tabular-nums; }
+  .bigIn.name { font-size: 28px; letter-spacing: 0.06em; text-indent: 0; }
+  .bigIn::placeholder { color: rgba(255,255,255,0.25); }
+  .bigIn:focus { outline: none; border-color: #d65b4e; box-shadow: 0 0 0 1px #d65b4e inset; }
+  .pHint { margin-top: 12px; text-align: center; font-size: 12px; color: rgba(255,255,255,0.55); line-height: 1.6; }
+  .pHint.err { color: #ff7a6b; }
+
+  /* マッチ設定 */
+  .modeBox { display: flex; align-items: center; gap: 22px; }
+  .modeBox span { font-size: 15px; font-weight: 700; color: rgba(255,255,255,0.8); }
+  .modeBox b { min-width: 300px; padding: 14px 24px; text-align: center; font-size: 26px; font-weight: 900; border: 1px solid rgba(255,255,255,0.28); }
+  .setGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; padding-top: 22px; }
+  .setGrid section + section { border-left: 1px solid rgba(255,255,255,0.08); padding-left: 36px; }
+  .segTabs { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid rgba(255,255,255,0.14); margin-bottom: 6px; }
+  .segTabs button { border: 0; border-radius: 0; background: transparent; padding: 11px 4px; font-size: 16px; font-weight: 700; color: rgba(255,255,255,0.65); }
+  .segTabs button.gold { color: #d6ad62; }
+  .segTabs button.on { background: #3a1e1b; color: #ec6152; }
+  .segTabs button:disabled { cursor: default; }
+  .sRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .sRow > span { font-size: 21px; font-weight: 800; }
+  .sRow > b { font-size: 19px; font-weight: 600; min-width: 4em; text-align: center; }
+  .stp { display: flex; align-items: center; gap: 6px; }
+  .stp b { min-width: 6.5em; text-align: center; font-size: 19px; font-weight: 600; }
+  .stp button { width: 34px; height: 34px; padding: 0; border-radius: 0; background: transparent; border: 1px solid #7a3a33; color: #e26a5b; font-size: 16px; font-weight: 700; }
+  .stp button:disabled { opacity: 0.25; }
+  .codeBox { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 14px 18px; border: 1px solid #6e2f29; background: rgba(110,47,41,0.08); }
+  .codeBox .lbl { font-size: 12px; color: rgba(255,255,255,0.55); font-weight: 700; }
+  .codeBox b { flex: 1; font-size: 30px; font-weight: 900; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
+  .codeBox button { border-radius: 0; background: transparent; border: 1px solid #7a3a33; color: #e26a5b; font-weight: 700; padding: 8px 14px; }
+  .sNote { margin-top: 12px; font-size: 12px; color: rgba(255,255,255,0.5); line-height: 1.6; }
+  .sNote:empty { display: none; }
+  .setFt { gap: 16px; }
+  .tLink { background: none; border: 0; padding: 8px 4px; color: #d6ad62; font-size: 16px; font-weight: 700; min-width: 150px; text-align: left; }
+  @media (max-width: 760px) {
+    .setGrid { grid-template-columns: 1fr; } .setGrid section + section { border-left: 0; padding-left: 0; margin-top: 16px; }
+    .modeBox b { min-width: 0; }
+  }
+  /* 横向きのスマホ（高さが低い）：詰めて1画面に収める */
+  @media (max-height: 460px) {
+    .pOverlay { padding: 6px calc(10px + env(safe-area-inset-right, 0px)) 6px calc(10px + env(safe-area-inset-left, 0px)); }
+    .pHd { padding: 12px 18px 8px; } .pHd h2 { font-size: 22px; margin-top: 2px; } .eyebrow { font-size: 9px; }
+    .pBd { padding: 14px 18px 10px; } .pFt { padding: 8px 18px; gap: 8px; }
+    .pBtn { min-height: 40px; min-width: 88px; font-size: 15px; padding: 6px 14px; } .pBtn.redline { min-width: 140px; font-size: 16px; }
+    .bigIn { padding: 10px 12px; font-size: 30px; } .bigIn.name { font-size: 22px; }
+    .pHint { margin-top: 6px; font-size: 11px; }
+    .modeBox { gap: 10px; } .modeBox span { font-size: 12px; } .modeBox b { min-width: 170px; padding: 6px 12px; font-size: 17px; }
+    .setGrid { padding-top: 10px; gap: 0 20px; } .setGrid section + section { padding-left: 20px; }
+    .eyebrow.sm { margin-bottom: 4px; }
+    .segTabs button { padding: 6px 2px; font-size: 13px; }
+    .sRow { min-height: 38px; } .sRow > span { font-size: 15px; } .sRow > b, .stp b { font-size: 15px; } .stp b { min-width: 5.5em; }
+    .stp button { width: 28px; height: 28px; font-size: 13px; }
+    .codeBox { margin-top: 8px; padding: 6px 10px; gap: 10px; } .codeBox b { font-size: 22px; } .codeBox button { padding: 5px 10px; font-size: 12px; }
+    .sNote { margin-top: 6px; font-size: 11px; }
+    .tLink { font-size: 13px; min-width: 0; }
+  }
 </style>
 </head>
 <body>
@@ -568,21 +684,39 @@
   </div>
 </div>
 <div id="readyBar" class="hidden"><button id="barWatcher">監視員希望：しない</button><button id="barReady" class="primary">準備完了</button></div>
-<div id="settingsModal" class="overlay hidden">
-  <div class="card">
-    <div class="row"><h2 class="grow">ゲーム設定</h2><button id="setClose" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
-    <div id="settingsBox">
-      
-      <div class="settings">
-        <label>難易度</label>
-        <select id="setPreset"><option value="easy">イージー</option><option value="normal">ノーマル</option><option value="hard">ハード</option><option value="custom">カスタム</option></select>
-        <label>制限時間</label><select id="setTime"></select>
-        <label>NPCの数</label><select id="setNpc"></select>
-        <label>監視員の数</label><select id="setWatchers"><option>1</option><option>2</option><option>3</option><option>4</option></select>
-        <label id="setBotsRow" class="hidden" style="display:contents"><span>ボットの数</span><select id="setBots"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
-      </div>
+<!-- ロビーのPC：マッチ設定（ホストだけが変えられる。OK で決定、閉じるで取り消し） -->
+<div id="settingsModal" class="pOverlay hidden">
+  <div class="pnl wide" id="setPanel">
+    <div class="pHd">
+      <div class="grow"><div class="eyebrow">LOBBY / SETUP</div><h2>マッチ設定</h2></div>
+      <div class="modeBox"><span>モード</span><b id="setMode">スタンダード</b></div>
     </div>
-    <div class="sub" id="setNote" style="margin:4px 0 0"></div>
+    <div class="pBd setGrid">
+      <section>
+        <div class="eyebrow sm">マッチ</div>
+        <div class="segTabs" id="setPresetTabs"><button data-v="easy">イージー</button><button data-v="normal">ノーマル</button><button data-v="hard">ハード</button><button data-v="custom" class="gold">カスタム</button></div>
+        <div class="sRow"><span>ラウンド時間</span><div class="stp" data-k="time"><button data-d="-1" aria-label="短く">&lt;</button><b id="setTimeV"></b><button data-d="1" aria-label="長く">&gt;</button></div></div>
+        <div class="sRow"><span>NPC数</span><div class="stp" data-k="npc"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setNpcV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
+        <div class="sRow"><span>監視員数</span><div class="stp" data-k="watchers"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setWatchersV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
+        <div class="sRow hidden" id="setBotsRow"><span>ボット数</span><div class="stp" data-k="bots"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setBotsV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
+      </section>
+      <section>
+        <div class="eyebrow sm">ルーム</div>
+        <div class="sRow"><span>最大人数</span><b id="setMaxV"></b></div>
+        <div class="sRow"><span>参加中</span><b id="setPlayersV"></b></div>
+        <div class="sRow"><span>ホスト</span><b id="setHostV"></b></div>
+        <div class="codeBox" id="setCodeBox"><span class="lbl">部屋番号</span><b id="setCodeV"></b><button id="setCopy">コピー</button></div>
+        <div class="sNote" id="setNote"></div>
+      </section>
+    </div>
+    <div class="pFt setFt">
+      <button class="tLink" id="setWatch">監視員を希望：しない</button>
+      <span class="grow"></span>
+      <button class="pBtn redline" id="setReady">準備完了</button>
+      <span class="grow"></span>
+      <button class="pBtn" id="setClose">閉じる</button>
+      <button class="pBtn light" id="setOk">OK</button>
+    </div>
   </div>
 </div>
 <div id="qrBox" class="hidden">
@@ -595,23 +729,45 @@
   <div class="sub" id="qrNote" style="margin:6px 0 0">同じWi-Fiにつないでください</div>
 </div>
 
-<div id="nameScreen" class="overlay hidden">
-  <div class="card">
-    <h1 class="logo"><span class="r">LIAR</span></h1>
-    <div class="sub">試作版 ・ 衝動を隠して逃げ切れ</div>
-    <label class="sub" style="display:block;margin-bottom:6px">名前（12文字まで）</label>
-    <div class="row"><input id="nameInput" class="grow" maxlength="12" autocomplete="off" placeholder="なまえ"><button id="joinBtn" class="primary">参加する</button></div>
-    <!-- 部屋モード（インターネットのサーバー）：部屋番号で入る・部屋を作る -->
-    <div id="roomBox" class="hidden">
-      <label class="sub" style="display:block;margin:10px 0 6px">部屋番号（4けた）</label>
-      <div class="row"><input id="roomInput" class="grow" maxlength="4" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="1234"><button id="enterBtn" class="primary">部屋に入る</button></div>
-      <div class="roomOr"><span>または</span></div>
-      <button id="createBtn" style="width:100%">新しい部屋を作る（ホストになる）</button>
-    </div>
-    <div class="sub" id="nameErr" style="color:#ff7a6b;margin-top:8px"></div>
+<!-- タイトル画面：うしろは3Dの駐車場（main.js の drawTitle） -->
+<div id="titleScreen" class="hidden">
+  <div class="tShade"></div>
+  <div class="tMain" id="tMain"><div class="tIn">
+    <h1 class="tLogo" aria-label="LIAR">L<span class="i">I</span>AR</h1>
+    <nav class="tMenu" id="tMenu">
+      <button id="tCode"><i></i><span>コードで参加</span></button>
+      <button id="tCreate"><i></i><span>ルーム作成</span></button>
+      <button id="tJoin"><i></i><span>参加する</span></button>
+      <button id="tHowto"><i></i><span>遊び方</span></button>
+      <button id="tOpt"><i></i><span>オプション</span></button>
+    </nav>
+    <div class="tErr" id="tErr"></div>
+    <div class="tFoot"><span>PLAYER</span><b id="tName"></b><button id="tNameBtn">名前を変える</button></div>
     <!-- ホーム画面に追加（アプリのように全画面で遊べる） -->
     <button id="a2hsBtn" class="a2hs hidden">ホーム画面に追加してアプリにする</button>
     <div id="a2hsHelp" class="hidden"></div>
+  </div></div>
+  <!-- コードで参加 -->
+  <div class="pOverlay hidden" id="codePanel">
+    <div class="pnl">
+      <div class="pHd"><div class="grow"><div class="eyebrow">SESSION / DIRECT JOIN</div><h2>コードで参加</h2></div></div>
+      <div class="pBd">
+        <input id="roomInput" class="bigIn" maxlength="4" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="1234" aria-label="部屋番号">
+        <div class="pHint" id="codeHint">ホストの画面に表示された4けたの部屋番号を入力してください。</div>
+      </div>
+      <div class="pFt"><span class="note">4けたの数字</span><button class="pBtn" id="codeBack">戻る</button><button class="pBtn red" id="codeGo">参加</button></div>
+    </div>
+  </div>
+  <!-- 名前を入力 -->
+  <div class="pOverlay hidden" id="namePanel">
+    <div class="pnl">
+      <div class="pHd"><div class="grow"><div class="eyebrow">PROFILE / NAME</div><h2>名前を入力</h2></div></div>
+      <div class="pBd">
+        <input id="nameInput" class="bigIn name" maxlength="12" autocomplete="off" placeholder="なまえ" aria-label="名前">
+        <div class="pHint" id="nameHint">ほかのプレイヤーに見える名前です。</div>
+      </div>
+      <div class="pFt"><span class="note">12文字まで ・ あとでタイトル画面から変えられます</span><button class="pBtn" id="nameBack">戻る</button><button class="pBtn red" id="nameGo">決定</button></div>
+    </div>
   </div>
 </div>
 

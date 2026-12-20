@@ -33,15 +33,19 @@ const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// ---- 監視員の構え（いつも銃を両手で胸の前に構えて歩く。参考：OUTLIER の監視員）----
-//  銃は胴（torso）にくっつけて描く（GUN_POS・GUN_TILT）。右手は銃のにぎり、左手は銃身の下をささえる。
+// ---- 監視員の構え（いつも銃を肩の高さに構え、スコープをのぞきながら歩く。参考：OUTLIER の監視員・本物のライフルの構え）----
+//  体は正面を向けず、銃を持つ右肩を引いて上半身を右へ約30度ひねる（AIM_TWIST）。銃はそのぶん逆にふって、まっすぐ前を向く（GUN_YAW）。
+//  立ち止まっているときは、前で銃をささえる左手の側の左足を半歩前に出し、右足を少し引く（AIM_LL・AIM_RL）。
+//  銃は胴（torso）にくっつけて描く（GUN_POS・GUN_YAW・GUN_TILT）。右手は銃のにぎり、左手は銃身の下をささえる。
 //  腕の角度は、手がその場所に来るように起動時に1回だけ計算する（RIFLE_R・RIFLE_L）
-const GUN_POS = [-0.085, 0.52, 0.24], GUN_TILT = 0.03;   // 胴から見た銃の後ろの端の位置（右へ・上へ・前へ）。肩の高さ（照準をのぞきこむ構え）
-const AIM_HEAD = [-0.12, 0.3];                          // 頭を少し右へ向けて、うつむき気味に照準をのぞきこむ
+const AIM_TWIST = -0.5, GUN_YAW = 0.5;                     // 上半身を右へひねる／銃は胴から見て左前へ（＝まっすぐ前）
+const GUN_POS = [-0.08, 0.5, 0.22], GUN_TILT = 0.03;      // 胴から見た銃の後ろの端の位置（右へ・上へ・前へ）。台じりを右肩の前に当てる
+const AIM_HEAD = [0.4, 0.22, 0.52];                       // 頭はひねった分だけ前へ向け直し、うつむき気味に、首を右（銃の方）へ約30度かしげてスコープをのぞく
+const AIM_LL = [0.32, 0.12, 0.3], AIM_RL = [-0.22, 0.14, 0.18];   // 立ち止まった時の足：左足を半歩前、右足を少し後ろ（ひざは軽く曲げる）
 const GUN_HOLD = 0.9 / 1.1;                              // 銃の大きさ（BODY_K でかける前。一人称の銃と同じ大きさになる）
 const GRIP_PT = [0, -0.11, 0.06], FORE_PT = [0, -0.075, 0.32];   // 銃から見た右手（にぎり）と左手（銃身の下）の場所
 function gunPt(p) {
-  const m = new Xf().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).rx(GUN_TILT).s(GUN_HOLD).t(p[0], p[1], p[2]).m;
+  const m = new Xf().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).ry(GUN_YAW).rx(GUN_TILT).s(GUN_HOLD).t(p[0], p[1], p[2]).m;
   return [m[12], m[13], m[14]];
 }
 function handAt(side, A) {
@@ -388,7 +392,11 @@ export function poseFor(anim, t, ch) {
     default: break;
   }
   // 監視員はいつも両手で銃を構える（倒れた時・蹴られて吹っ飛ぶ時は別）。少し前かがみ
-  if (ch && ch.type === 'r' && kind !== 'down' && kind !== 'ragdoll') { P.ra = RIFLE_R.slice(); P.la = RIFLE_L.slice(); P.lean += 0.1; P.head = [P.head[0] * 0.3 + AIM_HEAD[0], P.head[1] * 0.3 + AIM_HEAD[1]]; }
+  if (ch && ch.type === 'r' && kind !== 'down' && kind !== 'ragdoll') {
+    P.ra = RIFLE_R.slice(); P.la = RIFLE_L.slice(); P.lean += 0.1; P.twist += AIM_TWIST;
+    P.head = [P.head[0] * 0.3 + AIM_HEAD[0], P.head[1] * 0.3 + AIM_HEAD[1], AIM_HEAD[2]];
+    if (kind === 'idle') { P.ll = AIM_LL.slice(); P.rl = AIM_RL.slice(); P.y -= 0.03; }   // 立ち止まったら、左足を半歩前に出して少し腰を落とす
+  }
   if (ch && ch.sway > 0 && kind !== 'burst' && kind !== 'down' && kind !== 'sit' && kind !== 'ragdoll') {
     // 酔っぱらいの兆候：上半身がぐらぐら揺れ、ときどき横へよろめく（腕でバランスをとる）
     const T = ch.clock !== undefined ? ch.clock : t, w = ch.sway, lu = drunkLurch(T);
@@ -825,7 +833,7 @@ export function drawChar(R, ch, time, lod = 0) {
     if (P.can && side < 0) R.draw('cyl', el.clone().t(0, -0.38, 0.06).s(0.08, 0.14, 0.08).m, CAN);
   }
   // 監視員の銃：一人称の画面の銃と同じ麻酔銃を、胸の前に両手で構える（胴にくっつけて描くので、腕と一緒に動く）
-  if (armed && ch.anim !== 'ragdoll') drawTranqGun(R, xs[1].clone().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).rx(GUN_TILT).s(GUN_HOLD), detail);
+  if (armed && ch.anim !== 'ragdoll') drawTranqGun(R, xs[1].clone().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).ry(GUN_YAW).rx(GUN_TILT).s(GUN_HOLD), detail);
 }
 // 監視員の麻酔銃（一人称の画面の銃と、ほかの人から見た手の銃で同じ形）
 //  黒い胴・オレンジの輪・銀色の銃口・上の細い筒（後ろは丸いふた、前にオレンジの留め具）・左の横に青緑の通気口と灰色のパッド

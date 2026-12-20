@@ -13,7 +13,7 @@ export function boneXfs(root, P, out = new Array(NB)) {
   const inf = P.inflate || 1;
   out[0] = root.clone();
   const torso = root.clone().t(0, HIP + 0.05, 0).ry(P.twist || 0).rz(P.side || 0).rx(P.lean || 0);
-  const head = torso.clone().t(0, 0.67, 0.03).ry(P.head[0]).rx(P.head[1]);
+  const head = torso.clone().t(0, 0.67, 0.03).ry(P.head[0]).rx(P.head[1]).rz(P.head[2] || 0);   // head[2]：首をかしげる（監視員がスコープをのぞく時など）
   out[2] = inf !== 1 ? head.s(Math.sqrt(inf), 1, Math.sqrt(inf)) : head;
   for (const side of [1, -1]) {
     const L = side > 0 ? P.ll : P.rl;

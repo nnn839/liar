@@ -23,6 +23,9 @@ export const RULES = {
   nearWatcher: 10, viewDist: 20, viewHalfAngle: Math.PI / 4,
   frenzyTime: 30,
   rollCd: 20, saluteTime: 3, npcSaluteDelay: 0.5,   // 点呼（Hey!）から NPC が敬礼するまでの秒数
+  // 保菌者のダッシュのスタミナ：満タンから10秒ダッシュできる。やめて1秒たつと回復しはじめ、12秒で満タン。
+  // 使い切ると 25% まで回復するまでダッシュできない（監視員は試合中いつもダッシュ・スタミナ無限）
+  staminaTime: 10, staminaRegen: 12, staminaDelay: 1, staminaResume: 0.25,
   shootRange: 10, bulletsMax: 3, bulletRegen: 23, shotCd: 0.6,   // 弾の補充：23秒に1発（以前の30秒の1.3倍の速さ）
   prepTime: 23, countdown: 3, resultTime: 10, loadTime: 3.5,
   sneezeKnock: 1, sneezeRadius: 2.5, sneezeAt: 1.6,   // くしゃみの暴発でハクションとなる秒（動き・音・吹き飛ばし）

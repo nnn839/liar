@@ -980,15 +980,15 @@ function botWatcher(p, dt, now, obs) {
         w.path = bfs(nearestNode(c.x, c.z), nearestNode(tgt.x, tgt.z)) || [];
         w.state = 'walk'; w.goal = { type: 'chase' }; p.repathAt = now + 1500;
       }
-      updateNpc(w, dt * (best > 9 ? DASH_SPEED / WALK_SPEED : 1), now);
-      mirrorWalker(p, best > 9); c.cy = c.yaw;
+      updateNpc(w, dt * (DASH_SPEED / WALK_SPEED), now);   // 監視員はいつもダッシュ
+      mirrorWalker(p, true); c.cy = c.yaw;
       return;
     }
     if (d > 8.5) {
-      const sp = best > 9 ? DASH_SPEED : WALK_SPEED;
+      const sp = DASH_SPEED;
       const [cx, cz] = collide(c.x + (dx / d) * sp * dt, c.z + (dz / d) * sp * dt);
       c.x = cx; c.z = cz;
-      c.anim = best > 9 ? 'run' : 'walk'; c.moving = true; c.dash = best > 9;
+      c.anim = 'run'; c.moving = true; c.dash = true;
     } else {
       c.anim = 'idle'; c.moving = false; c.dash = false;
       if (p.aimId !== tgt.id) { p.aimId = tgt.id; p.aimAt = now + rand(700, 1400); }
@@ -1004,8 +1004,8 @@ function botWatcher(p, dt, now, obs) {
     return;
   }
   p.aimId = null;
-  updateNpc(w, dt, now);
-  mirrorWalker(p, false);
+  updateNpc(w, dt * (DASH_SPEED / WALK_SPEED), now);
+  mirrorWalker(p, true);
   c.cy = (w.anim === 'look' || w.anim === 'idle') ? w.yaw + Math.sin(now / 900) * 0.9 : w.yaw;
 }
 // テスト用（オフラインのみ）

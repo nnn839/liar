@@ -81,7 +81,7 @@ const S = {
 };
 // 設定（この端末に保存）：視点の感度・上下反転・スマホのボタンの大きさ／不透明度／配置
 const BTN_ALPHA = 0.62;   // ボタンの不透明度（はじめの値）
-const OPT = { v: 5, sens: 1, invY: false, btnScale: 1, btnAlpha: BTN_ALPHA, hudScale: 1, layout: {} };
+const OPT = { v: 5, sens: 1, invY: false, btnScale: 1, btnAlpha: BTN_ALPHA, hudScale: 1, layout: {}, layoutW: {} };   // layoutW：監視員のボタン配置
 try {
   const saved = JSON.parse(localStorage.getItem('hl_opts') || '{}');
   // 前の版のはじめの値（80%）のままなら、新しいはじめの値にそろえる
@@ -97,6 +97,7 @@ const L = {
   anim: 'idle', animStart: 0, saluteUntil: 0, seat: -1, drinkUntil: 0,
   burstUntil: 0, burstSym: null, burstStart: 0, knock: null, relHold: false, relAnimUntil: 0, lastSend: 0,
   relLv: 0, selLv: 0, relAnimLv: 0, qPending: false, endureHeld: false, relHoldStart: 0, bdir: 0, bnext: 0, kickUntil: 0, kickCdUntil: 0, stumbleUntil: 0, ragdollUntil: 0, ragdoll: null, gameStartAt: 0,
+  stam: 1, tired: false, stamRestAt: 0,   // ダッシュのスタミナ（1＝満タン）
 };
 
 // スマホのブラウザで画面がズームしないようにする（スティックと視点を両手で同時に動かすと、ピンチと間違えてズームしてしまう）
@@ -1744,7 +1745,7 @@ function onPhase(m) {
   }
   if (prev !== m.phase) {
     held.dash = false;
-    L.burstUntil = 0; L.drinkUntil = 0; L.relHold = false; L.saluteUntil = 0; L.knock = null;
+    L.burstUntil = 0; L.drinkUntil = 0; L.relHold = false; L.saluteUntil = 0; L.knock = null; L.stam = 1; L.tired = false; held.dash = false;
     L.relLv = 0; L.selLv = 0; L.qPending = false; L.endureHeld = false; L.kickUntil = 0; L.stumbleUntil = 0; L.ragdollUntil = 0; L.ragdoll = null;
     if (m.phase === 'countdown') L.introStart = now();
     if (m.phase === 'game') { L.gameStartAt = now(); L.camPitch = m.role === 'watcher' ? 0.1 : 0.34; }   // 保菌者は少し上から見下ろす
@@ -2022,7 +2023,14 @@ function joyMove(e) {
 }
 
 // タッチボタン
-function updateDashBtn() { const b = $('tbDash'); if (b) b.classList.toggle('on', held.dash); }
+function updateDashBtn() { const b = $('tbDash'); if (b) { b.classList.toggle('on', held.dash && !L.tired); b.classList.toggle('cd', L.tired); } }
+// スタミナを使うのは、試合中の保菌者だけ（監視員は試合中いつもダッシュ・スタミナ無限）
+const stamUsed = () => S.role === 'hazmat' && S.inGame && S.phase === 'game';
+function dashNow() {
+  if (S.role === 'watcher' && S.inGame && S.phase === 'game') return true;
+  const want = held.dash || keys.has('ShiftLeft') || keys.has('ShiftRight');
+  return want && !(stamUsed() && (L.tired || L.stam <= 0));
+}
 // ボタンに数字（残り秒数）を重ねる
 function setNum(el, n) { const i = el.querySelector('.num'); if (i && i.textContent !== String(n)) i.textContent = String(n); }
 // 画面の高さで3段階の大きさにする（アプリ内の横画面は高さ300px前後）。設定の「大きさ」も掛ける
@@ -2049,7 +2057,15 @@ const DEFAULT_LAYOUT = {
   rel: { x: 0.937, y: 0.536 }, act: { x: 0.719, y: 0.672 }, salute: { x: 0.912, y: 0.817 },
   endure: { x: 0.788, y: 0.849 }, lvl: { x: 0.952, y: 0.311 }, joy: { x: 0.107, y: 0.761 },
 };
-const layOf = (slot) => (OPT.layout && OPT.layout[slot]) || DEFAULT_LAYOUT[slot] || null;
+// 監視員（試合中）のはじめの配置：ジャンプ・射撃・点呼・スティック（ダッシュボタンはない）
+const DEFAULT_LAYOUT_W = { jump: { x: 0.827, y: 0.630 }, rel: { x: 0.937, y: 0.536 }, salute: { x: 0.912, y: 0.817 }, joy: { x: 0.107, y: 0.761 } };
+// 今どちらの配置を使うか（'h'：保菌者・ふだん、'w'：試合中の監視員）。配置画面で編集中の内容があればそれを先に使う
+let LAYROLE = 'h', LAYOVER = null;
+const layOf = (slot) => {
+  if (LAYOVER && LAYOVER[slot]) return LAYOVER[slot];
+  const own = LAYROLE === 'w' ? OPT.layoutW : OPT.layout, def = LAYROLE === 'w' ? DEFAULT_LAYOUT_W : DEFAULT_LAYOUT;
+  return (own && own[slot]) || def[slot] || DEFAULT_LAYOUT[slot] || null;
+};
 // ボタン1つの大きさ（画面の高さ・設定の「ボタンの大きさ」・配置画面で決めた倍率）
 function slotSize(slot, Z) {
   const d = SLOT_DEF[slot];
@@ -2091,7 +2107,8 @@ function buildTouchButtons(force = false) {
   const box = $('tbtns');
   const show = isTouch && canControlPhase() && !layoutEditing;
   const Z = touchSize();
-  const key = [show, S.phase, S.role, S.sym, Z.k, window.innerWidth, window.innerHeight, OPT.btnScale, JSON.stringify(OPT.layout)].join('|');
+  if (!layoutEditing) { LAYROLE = S.phase === 'game' && S.role === 'watcher' ? 'w' : 'h'; LAYOVER = null; }
+  const key = [show, S.phase, S.role, S.sym, Z.k, window.innerWidth, window.innerHeight, OPT.btnScale, JSON.stringify(OPT.layout), JSON.stringify(OPT.layoutW), LAYROLE].join('|');
   if (!force && key === tbKey) return;
   tbKey = key;
   readSafe();
@@ -2104,7 +2121,8 @@ function buildTouchButtons(force = false) {
   const defs = [];
   const B = (slot, icon, label, opts = {}) => defs.push({ slot, icon, label, ...opts });
   B('jump', 'jump', 'ジャンプ', { down: doJump });
-  B('dash', 'dash', 'ダッシュ', { id: 'tbDash', down: () => { held.dash = !held.dash; updateDashBtn(); } });
+  // 監視員は試合中いつもダッシュなので、ダッシュボタンはない
+  if (!(S.phase === 'game' && S.role === 'watcher')) B('dash', 'dash', 'ダッシュ', { id: 'tbDash', down: () => { if (L.tired) return; held.dash = !held.dash; updateDashBtn(); } });
   if (S.phase === 'game' && S.role === 'watcher') {
     B('rel', 'shoot', '射撃', { down: doShoot, id: 'tbShoot', main: true });
     B('salute', 'roll', '点呼', { down: doRollcall, id: 'tbRoll', cls: 'sal' });
@@ -2194,8 +2212,23 @@ window.addEventListener('resize', () => buildTouchButtons());
 
 // ------------------------------------------------------------
 // ボタン配置の変更（設定から）：ボタンを指で動かして「完了」
-function openLayoutEdit() {
+// 配置画面：保菌者と監視員の配置を切りかえて編集できる。切りかえても、完了を押すまで両方の編集を覚えておく
+let leRole = 'h';
+const lePending = { h: null, w: null };
+function leCapture() {
+  const o = {};
+  for (const el of $('leStage').children) {
+    const w = parseFloat(el.style.width);
+    o[el.dataset.slot] = { x: (parseFloat(el.style.left) + w / 2) / window.innerWidth, y: (parseFloat(el.style.top) + w / 2) / window.innerHeight, s: parseFloat(el.dataset.s) || 1 };
+  }
+  return o;
+}
+function openLayoutEdit(role) {
+  if (!layoutEditing) { lePending.h = null; lePending.w = null; leRole = role || (S.phase === 'game' && S.role === 'watcher' ? 'w' : 'h'); }
+  else if (role) leRole = role;
   layoutEditing = true;
+  LAYROLE = leRole; LAYOVER = lePending[leRole];
+  $('leRoleH').classList.toggle('on', leRole === 'h'); $('leRoleW').classList.toggle('on', leRole === 'w');
   closeOpt();
   $('menuScreen').classList.add('hidden');
   buildTouchButtons(true);
@@ -2205,7 +2238,9 @@ function openLayoutEdit() {
   stage.innerHTML = '';
   const Z = touchSize();
   readSafe();
-  const items = Object.keys(SLOT_DEF).map((slot) => ({ slot, icon: slot === 'rel' ? 'dance' : slot, label: SLOT_DEF[slot].name }));
+  const items = leRole === 'w'
+    ? [{ slot: 'jump', icon: 'jump', label: 'ジャンプ' }, { slot: 'rel', icon: 'shoot', label: '射撃' }, { slot: 'salute', icon: 'roll', label: '点呼' }]
+    : Object.keys(SLOT_DEF).map((slot) => ({ slot, icon: slot === 'rel' ? 'dance' : slot, label: SLOT_DEF[slot].name }));
   items.push({ slot: 'joy', icon: null, label: 'スティック' });
   for (const it of items) {
     const el = document.createElement('div');
@@ -2272,20 +2307,31 @@ $('leMinus').addEventListener('click', () => leResize(-0.1));
 $('lePlus').addEventListener('click', () => leResize(0.1));
 function closeLayoutEdit(save) {
   if (save) {
-    OPT.layout = {};
-    for (const el of $('leStage').children) {
-      const w = parseFloat(el.style.width);
-      OPT.layout[el.dataset.slot] = { x: (parseFloat(el.style.left) + w / 2) / window.innerWidth, y: (parseFloat(el.style.top) + w / 2) / window.innerHeight, s: parseFloat(el.dataset.s) || 1 };
-    }
+    lePending[leRole] = leCapture();
+    if (lePending.h) OPT.layout = lePending.h;
+    if (lePending.w) OPT.layoutW = lePending.w;
     saveOpt();
   }
+  lePending.h = null; lePending.w = null;
   $('layoutEdit').classList.add('hidden');
   layoutEditing = false;
   buildTouchButtons(true);
 }
+function leSwitch(role) {
+  if (role === leRole) return;
+  lePending[leRole] = leCapture();
+  openLayoutEdit(role);
+}
+$('leRoleH').addEventListener('click', () => leSwitch('h'));
+$('leRoleW').addEventListener('click', () => leSwitch('w'));
 $('leDone').addEventListener('click', () => closeLayoutEdit(true));
 $('leCancel').addEventListener('click', () => closeLayoutEdit(false));
-$('leReset').addEventListener('click', () => { OPT.layout = {}; saveOpt(); closeLayoutEdit(false); openLayoutEdit(); });
+$('leReset').addEventListener('click', () => {
+  // 今編集している方（保菌者／監視員）だけを、はじめの配置にもどす
+  if (leRole === 'w') OPT.layoutW = {}; else OPT.layout = {};
+  lePending[leRole] = null; saveOpt();
+  openLayoutEdit(leRole);
+});
 
 // 設定画面：視点の感度・上下反転・（スマホ）ボタンの大きさ・不透明度・配置
 function openOpt() {
@@ -2308,7 +2354,7 @@ $('optSens').addEventListener('input', (e) => { OPT.sens = +e.target.value; $('o
 $('optInv').addEventListener('change', (e) => { OPT.invY = e.target.checked; saveOpt(); });
 $('optSize').addEventListener('input', (e) => { OPT.btnScale = +e.target.value; $('optSizeV').textContent = Math.round(OPT.btnScale * 100) + '%'; saveOpt(); buildTouchButtons(true); });
 $('optAlpha').addEventListener('input', (e) => { OPT.btnAlpha = +e.target.value; $('optAlphaV').textContent = Math.round(OPT.btnAlpha * 100) + '%'; saveOpt(); buildTouchButtons(true); });
-$('optLayout').addEventListener('click', openLayoutEdit);
+$('optLayout').addEventListener('click', () => openLayoutEdit());
 $('optReset').addEventListener('click', () => {
   Object.assign(OPT, { v: 5, sens: 1, invY: false, btnScale: 1, btnAlpha: BTN_ALPHA, hudScale: 1, layout: {} }); saveOpt(); applyHudScale(); buildTouchButtons(true); openOpt();
 });
@@ -2539,8 +2585,8 @@ function updateLocal(dt) {
     else if (L.burstSym === 'drunk' && !drinkingNow && il > 0.15) {
       // 四つんばいで這って自販機を目指せる（ダッシュで速く這う）
       const dx = cf[0] * iz + cr[0] * ix, dz = cf[1] * iz + cr[1] * ix, dl = Math.hypot(dx, dz) || 1;
-      dash = held.dash || keys.has('ShiftLeft') || keys.has('ShiftRight');
-      const sp = (dash ? 1.9 : 0.95) * Math.min(1, il);
+      dash = dashNow();
+      const sp = dash ? 1.9 : 0.95;
       mx = (dx / dl) * sp; mz = (dz / dl) * sp; moving = true;
       L.yaw += angleDiff(Math.atan2(dx, dz), L.yaw) * Math.min(1, dt * 5);
     } else if (L.burstSym === 'breakdance') {
@@ -2555,7 +2601,7 @@ function updateLocal(dt) {
     // （背中が進む方向を向いている間だけゲージが減る）
     if (il > 0.15) {
       const dx = cf[0] * iz + cr[0] * ix, dz = cf[1] * iz + cr[1] * ix, dl = Math.hypot(dx, dz) || 1;
-      const sp = 1.15 * Math.min(1, il);
+      const sp = 1.15;
       mx = (dx / dl) * sp; mz = (dz / dl) * sp; moving = true;
       L.yaw += angleDiff(Math.atan2(dx, dz) + Math.PI, L.yaw) * Math.min(1, dt * 5);
     } else {
@@ -2575,8 +2621,8 @@ function updateLocal(dt) {
     if (L.seat >= 0) { L.seat = -1; send({ t: 'stand' }); }
     const dx = cf[0] * iz + cr[0] * ix, dz = cf[1] * iz + cr[1] * ix;
     const dl = Math.hypot(dx, dz) || 1;
-    dash = held.dash || keys.has('ShiftLeft') || keys.has('ShiftRight');
-    let sp = (dash ? DASH_SPEED : WALK_SPEED) * Math.min(1, il);
+    dash = dashNow();
+    let sp = dash ? DASH_SPEED : WALK_SPEED;   // スティックを浅く倒しても最速（ゆっくり歩きはしない）
     if (S.sym === 'bulb' && L.relHold) sp *= 0.5;
     if (S.sym === 'bigbutt' && L.relHold) sp *= 0.7;
     if (t < L.kickUntil) sp *= 0.3;
@@ -2623,6 +2669,16 @@ function updateLocal(dt) {
     if (L.y <= 0) { L.y = 0; L.vy = 0; L.landUntil = t + (moving ? 180 : 330); }
   }
   L.moving = moving; L.dash = dash && moving;
+  // スタミナ：ダッシュしている間へり、やめて少したつと回復する
+  if (stamUsed()) {
+    if (L.dash) {
+      L.stam -= dt / RULES.staminaTime; L.stamRestAt = t + RULES.staminaDelay * 1000;
+      if (L.stam <= 0) { L.stam = 0; L.tired = true; held.dash = false; updateDashBtn(); }
+    } else if (t >= L.stamRestAt) {
+      L.stam = Math.min(1, L.stam + dt / RULES.staminaRegen);
+      if (L.tired && L.stam >= RULES.staminaResume) { L.tired = false; updateDashBtn(); }
+    }
+  } else if (L.stam !== 1 || L.tired) { L.stam = 1; L.tired = false; updateDashBtn(); }
   let anim = 'idle';
   if (t < L.ragdollUntil) anim = 'ragdoll';
   else if (L.seat >= 0) anim = 'sit';
@@ -3288,15 +3344,7 @@ function updateHud(specTarget) {
     $('meName').textContent = S.name;
     $('meRole').textContent = S.role === 'watcher' ? '監視員' : '保菌者';
   }
-  // ゲージの四角は、左上の情報の下に置く（情報の大きさを変えても重ならないように）
-  {
-    const tl = $('tlInfo'), stb = $('status');
-    // スマホだけ（PCはゲージの四角を左下に置く）
-    if (document.body.classList.contains('touch') && !tl.classList.contains('hidden')) {
-      const r = tl.getBoundingClientRect();
-      stb.style.setProperty('top', Math.round(r.bottom + 6) + 'px', 'important');
-    } else stb.style.removeProperty('top');
-  }
+  // ゲージの四角は、スマホもPCも画面の下の真ん中（index.html の #status）
   // カウントダウン
   if (ph === 'countdown') {
     const n = Math.ceil((S.phaseEndsAt - t) / 1000);
@@ -3325,7 +3373,10 @@ function updateHud(specTarget) {
     st.classList.remove('w');
     // 症状・%・ゲージの3つだけ
     st.innerHTML = `<div class="symRow"><span class="sym">${S2.name}</span><span class="pct${danger ? ' danger' : ''}">${Math.floor(g)}%</span></div>` +
-      `<div class="segs${danger ? ' danger' : ''}${g >= 85 ? ' hot' : ''}">${segs}</div>`;
+      `<div class="segs${danger ? ' danger' : ''}${g >= 85 ? ' hot' : ''}">${segs}</div>` +
+      // ゲージの下の端：ダッシュのスタミナ（細い線）
+      `<div class="stam${L.tired ? ' tired' : ''}"><i style="width:${(L.stam * 100).toFixed(1)}%"></i></div>`;
+    updateDashBtn();
     // 発散ボタン：押している間は白く光らせ、待ち時間（おなら・げっぷ・くしゃみ）は秒数を重ねる
     const relCd = me.relCd > 0 && !!S2.cd, off = relCd || me.burst > 0;
     const rel = $('tbRel');
@@ -3353,10 +3404,11 @@ function updateHud(specTarget) {
     const bm = me.bm || RULES.bulletsMax;
     for (let i = 0; i < bm; i++) dots += `<i class="${i < b ? '' : 'e'}"></i>`;
     st.classList.add('w');
-    st.innerHTML = `<div class="symRow"><span class="sym">監視員</span><span class="pct" style="color:#fff">${b}<small style="font-size:12px;color:#aaa"> / ${bm}</small></span></div>` +
+    // 1行目：監視員・点呼・弾の数、2行目：弾の玉、下の端：次の1発までの回復（細い線）
+    st.innerHTML = `<div class="symRow"><span class="sym">監視員</span><span class="st${me.rcd > 0 ? '' : ' ok'}">${me.rcd > 0 ? `点呼 ${Math.ceil(me.rcd / 1000)}秒` : '点呼OK'}</span>` +
+      `<span class="pct" style="color:#fff">${b}<small style="font-size:11px;color:#aaa"> / ${bm}</small></span></div>` +
       `<div class="ammo">${dots}</div>` +
-      (b < bm ? `<div class="segs" style="padding:2px"><i class="on" style="flex:none;width:${(me.rg || 0) * 100}%;height:4px;background:#ddd"></i></div>` : '') +
-      `<div class="stRow"><span class="st${me.rcd > 0 ? '' : ' ok'}">${me.rcd > 0 ? `点呼 ${Math.ceil(me.rcd / 1000)}秒` : '点呼OK'}</span></div>`;
+      `<div class="stam rg"><i style="width:${b < bm ? ((me.rg || 0) * 100).toFixed(1) : 100}%"></i></div>`;
     const rb = $('tbRoll'); if (rb) { rb.classList.toggle('cd', me.rcd > 0); setNum(rb, me.rcd > 0 ? Math.ceil(me.rcd / 1000) : ''); }
     const sb = $('tbShoot'); if (sb) sb.classList.toggle('cd', b <= 0);
   }

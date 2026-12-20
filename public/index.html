@@ -724,6 +724,10 @@
   .leBar::before { content: ''; position: absolute; left: 0; top: 0; width: 48px; height: 3px; background: var(--pLine); }
   .leBar button { border-radius: 0; }
   .leSize b { color: var(--pGold); }
+  .leRole { display: inline-flex; gap: 0; }
+  .leRole button { padding: 4px 10px; font-size: 12px; }
+  .leRole button.on { background: #3a1e1b; border-color: var(--pRed); color: #ec6152; }
+  @media (max-width: 900px) { .leBar .leTip { display: none; } }
   .leItem.drag { outline-color: var(--pLine); }
 
   /* 症状記録・遊び方（黒い板に） */
@@ -768,6 +772,32 @@
   #rotate h2 { font-size: 22px; font-weight: 900; margin: 6px 0 8px; }
   #rotate .sub { margin: 0; }
   .tLink:hover { background: none; }
+
+  /* ==== 暴発ゲージ（監視員は弾）：画面の下の真ん中。高さは前の2/3 ==== */
+  #status { top: auto !important; right: auto !important; left: 50% !important; bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    transform: translateX(-50%) scale(var(--hudS, 1)) !important; transform-origin: bottom center !important;
+    min-width: 300px !important; padding: 4px 12px 5px !important; border-top-width: 2px !important; }
+  #status .symRow { align-items: center; gap: 10px; }
+  #status .symRow .sym { font-size: 13px; }
+  #status .symRow .pct { font-size: 17px; }
+  #status .symRow .st { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: #e8962e; flex: 1; }
+  #status .symRow .st.ok { color: #9fd3a8; }
+  #status .segs { margin: 3px 0 0; padding: 2px; gap: 2px; }
+  #status .segs i { height: 7px; }
+  #status .ammo { margin: 3px 0 0; gap: 4px; }
+  #status .ammo i { width: 6px; height: 12px; border-radius: 3px 3px 1px 1px; }
+  #status .stam { height: 3px; margin-top: 3px; background: rgba(255,255,255,0.1); overflow: hidden; }
+  #status .stam i { display: block; height: 100%; background: #7fd6cf; transition: width 0.1s linear; }
+  #status .stam.tired i { background: #ff5340; }
+  #status .stam.rg i { background: #dcdcdc; }
+  body.touch #status { top: auto !important; bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important; min-width: 230px !important; padding: 3px 9px 4px !important; }
+  body.touch #status .symRow .sym { font-size: 12px; }
+  body.touch #status .symRow .pct { font-size: 14px; }
+  body.touch #status .segs i { height: 6px; }
+  body.touch.tsz0 #status { top: auto !important; min-width: 190px !important; padding: 2px 8px 3px !important; }
+  body.touch.tsz0 #status .segs { margin: 2px 0 0; padding: 1px; }
+  /* PC：下の真ん中の「今できること」は、ゲージの上へ */
+  #prompts { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
 </style>
 </head>
 <body>
@@ -1024,7 +1054,7 @@
 </div>
 <div id="layoutEdit" class="hidden">
   <div id="leStage"></div>
-  <div class="leBar"><span>指で動かす・選んで大きさ</span><span id="leSizeBox" class="leSize"><button id="leMinus">－</button><b id="leSizeV">－</b><button id="lePlus">＋</button></span><button id="leReset">最初の配置</button><button id="leCancel">やめる</button><button id="leDone" class="primary">完了</button></div>
+  <div class="leBar"><span class="leRole"><button id="leRoleH" class="on">保菌者</button><button id="leRoleW">監視員</button></span><span class="leTip">指で動かす・選んで大きさ</span><span id="leSizeBox" class="leSize"><button id="leMinus">－</button><b id="leSizeV">－</b><button id="lePlus">＋</button></span><button id="leReset">最初の配置</button><button id="leCancel">やめる</button><button id="leDone" class="primary">完了</button></div>
 </div>
 <div id="lvMeter" class="hidden"></div>
 <div id="safeProbe"></div>

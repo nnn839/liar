@@ -112,9 +112,11 @@
   音は音の時計で前もって予約し（`play(..., { delay, keep })`）、数字も同じ時計で毎フレーム出す。中断したら予約した音は止める（`stopCountdown()`）。
 - 弾の当たる範囲は人のまわりの円柱：半径 `RULES.shotRadius`＝0.55m・高さ `RULES.shotHeight`＝2m（前は0.42m・1.9m。ユーザーの希望で少し大きく）。
 - 飛び蹴り：ジャンプ中にキック（`doKick()` → `startFlyKick()`、サーバーは `{t:'kick', fly:1, yaw}` → `startFlyKick()`・`stepFlyKick()`）。
-  秒数・速さは shared.js の `FLYK`（air 0.5秒で約3m前へ水平に飛ぶ → 床に手から落ちて丸まる → upAt 2.05秒から起き上がる → end 2.6秒）。
+  秒数・速さは shared.js の `FLYK`（air 0.5秒で約3m前へ足から飛ぶ → 床に落ちて丸まる → upAt 2.05秒から起き上がる → end 2.6秒）。
   飛んでいる間に `FLYK.reach`＝1m まで近づいた相手（試合中は保菌者だけ・ロビーはだれでも）に当たり、飛んできた向きへ吹っ飛ばす（`knockDown()`）。
-  姿は chars.js の `flyKickPose()`（`FK_DIVE`・`FK_CATCH`・`FK_BALL`）。参考動画どおり、頭から前へ飛んで（腕は前、足は後ろ）、ひざをついて丸まる。
+  姿は chars.js の `flyKickPose()`（`FK_CHAMBER`・`FK_KICK`・`FK_CATCH`・`FK_BALL`）。参考動画どおり**足から**飛ぶ横向きの飛び蹴り：
+  体を横に90度回して（`spin`）水平に倒し（`roll`。頭が後ろ・足が前）、ひざを引きつけてから蹴り足を前へ伸ばす。下になった左手は床へ。
+  落ちたら転がるようにひざをついて丸まり、起き上がりながら前へ向き直る。（はじめ頭から飛ぶ形で作ったら「足で飛び蹴りしている」と直された）
   叫び声 `kick_voice_1/2.mp3`（ElevenLabs の防護服の声「Hyaaah!」。ユーザーが選んだ1本に2回入っていたのを分けた）。床に落ちた音は `kick_hit` を低く（`flyLand`）。
 - 点呼（Hey!）から NPC が敬礼するまで 0.5 秒（`RULES.npcSaluteDelay`。前は 0.4 秒で、人が少し遅れると目立ちすぎた）。
 - 我慢中の震えは「よく見たらわかる」くらい（chars.js の `flags & 1`。数ミリの細かい揺れ）。

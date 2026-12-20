@@ -146,27 +146,31 @@ function clapArms(P, t, A = 1) {
   P.la = arm; P.ra = arm.slice();
   return o;
 }
-// 飛び蹴り（ジャンプ中にキック。参考動画どおり。秒数は shared.js の FLYK）
-//  〜0.15秒：空中で体を前へ倒す → 〜0.5秒：体を水平にして前へ飛ぶ（腕は前へ伸ばし、片足は後ろへ伸ばし、もう片足は曲げる。
-//  落ちる前に手を下へ出す）→ 0.5秒：床に手から落ちる → 〜0.8秒：ひざをついて丸まる（頭を床へ）→ 2.05秒まで丸まったまま
-//  （ときどき小さく震える）→ 2.6秒：手で床を押して起き上がる
-const FK_DIVE = { pitch: 1.25, y: -0.3, lean: 0.05, head: [0, -0.45], la: [2.35, 0.3, 0.25, 0], ra: [2.25, 0.26, 0.35, 0], ll: [-0.18, 0.06, 0.2], rl: [0.85, 0.14, 1.55] };
-const FK_CATCH = { pitch: 1.5, y: -0.36, lean: 0.1, head: [0, -0.2], la: [1.75, 0.36, 0.2, 0], ra: [1.7, 0.32, 0.25, 0], ll: [-0.1, 0.08, 0.35], rl: [0.3, 0.1, 0.9] };
-const FK_BALL = { pitch: 0, y: -0.41, lean: 1.75, head: [0.15, 0.35], la: [1.55, 0.42, 1.35, 0], ra: [1.5, 0.4, 1.4, 0], ll: [0.6, 0.12, 2.17], rl: [0.6, 0.12, 2.17] };
+// 飛び蹴り（ジャンプ中にキック。参考動画どおり、足から飛ぶ横向きの飛び蹴り。秒数は shared.js の FLYK）
+//  〜0.1秒：空中で体を横に向け、蹴る足のひざを胸へ引きつける → 〜0.2秒：足から前へ蹴り出す（体は横向きで水平。
+//  下になった左手は床の方へ、右手は胸の前）→ 〜0.5秒：そのまま足から飛び、落ちる前に手を床へ出す →
+//  0.5秒：床に落ちる → 〜0.8秒：転がるようにひざをついて丸まる（頭を床へ）→ 2.05秒まで丸まったまま
+//  （ときどき小さく震える）→ 2.6秒：手で床を押して起き上がりながら、前へ向き直る
+//  spin：体を進む向きから90度横へ回す、roll：横向きのまま倒して水平に（頭が後ろ、足が前）
+const FK_SIDE = Math.PI / 2;
+const FK_CHAMBER = { spin: FK_SIDE, roll: -0.9, pitch: 0, y: -0.15, lean: 0.2, head: [0, 0.4], la: [0.6, 0.9, 1.0, 0], ra: [0.9, 0.5, 1.6, 0], ll: [1.2, 0.15, 1.9], rl: [1.55, -0.05, 2.15] };
+const FK_KICK = { spin: FK_SIDE, roll: -1.35, pitch: 0, y: -0.3, lean: 0.15, head: [0, 0.55], la: [0.2, 1.45, 0.3, 0], ra: [0.75, 0.3, 1.45, 0], ll: [1.25, 0.2, 1.95], rl: [0.05, -0.08, 0.02] };
+const FK_CATCH = { spin: FK_SIDE, roll: -1.45, pitch: 0, y: -0.42, lean: 0.3, head: [0, 0.3], la: [0.4, 1.6, 0.1, 0], ra: [1.2, 0.6, 0.6, 0], ll: [0.9, 0.2, 1.5], rl: [0.3, 0, 0.4] };
+const FK_BALL = { spin: FK_SIDE, roll: 0, pitch: 0, y: -0.41, lean: 1.75, head: [0.15, 0.35], la: [1.55, 0.42, 1.35, 0], ra: [1.5, 0.4, 1.4, 0], ll: [0.6, 0.12, 2.17], rl: [0.6, 0.12, 2.17] };
 function fkSet(P, A, B, k) {
-  P.pitch = lerp(A.pitch, B.pitch, k); P.y = lerp(A.y, B.y, k); P.lean = lerp(A.lean, B.lean, k);
-  for (const n of ['head', 'la', 'ra', 'll', 'rl']) P[n] = A[n].map((v, i) => lerp(v, B[n][i], k));
+  for (const n of ['spin', 'roll', 'pitch', 'y', 'lean']) P[n] = lerp(A[n] || 0, B[n] || 0, k);
+  for (const n of ['head', 'la', 'ra', 'll', 'rl']) P[n] = A[n].map((v, i) => lerp(v, B[n][i] || 0, k));
 }
 function flyKickPose(P, t) {
   const F = FLYK;
-  if (t < F.air) {
-    // 前へ倒れこみながら飛ぶ（はじめの0.15秒で水平に。最後の0.15秒で手を床へ出す）
-    const a = ease(clamp(t / 0.15, 0, 1)), c2 = ease(clamp((t - (F.air - 0.16)) / 0.16, 0, 1));
-    fkSet(P, basePose(), FK_DIVE, a);
-    if (c2 > 0) { const D = { ...P, head: P.head.slice(), la: P.la.slice(), ra: P.ra.slice(), ll: P.ll.slice(), rl: P.rl.slice() }; fkSet(P, D, FK_CATCH, c2); }
-    P.ll[0] += 0.12 * Math.sin(t * 22) * a * (1 - c2);   // 後ろの足で空を蹴る
-  } else if (t < F.land) {
-    // 床に落ちて、つぶれながら丸まる（小さく弾む）
+  if (t < 0.1) fkSet(P, basePose(), FK_CHAMBER, ease(t / 0.1));                          // 横を向いて、ひざを引きつける
+  else if (t < 0.2) fkSet(P, FK_CHAMBER, FK_KICK, ease((t - 0.1) / 0.1));                  // 足から蹴り出す
+  else if (t < F.air - 0.14) {
+    fkSet(P, FK_KICK, FK_KICK, 0);                                                         // 足を伸ばしたまま飛ぶ
+    P.ll[2] += 0.15 * Math.sin((t - 0.2) * 18);                                            // 曲げた足を少し動かす
+  } else if (t < F.air) fkSet(P, FK_KICK, FK_CATCH, ease((t - (F.air - 0.14)) / 0.14));   // 落ちる前に手を床へ
+  else if (t < F.land) {
+    // 床に落ちて、転がるようにひざをついて丸まる（小さく弾む）
     const k = ease(clamp((t - F.air) / (F.land - F.air), 0, 1));
     fkSet(P, FK_CATCH, FK_BALL, k);
     P.y += 0.05 * Math.sin(clamp((t - F.air) / 0.18, 0, 1) * Math.PI);
@@ -177,7 +181,7 @@ function flyKickPose(P, t) {
     P.lean += 0.03 * Math.sin(b * 4.2); P.head[0] += 0.08 * Math.sin(b * 1.7);
     P.roll = 0.03 * Math.sin(b * 23) * Math.max(0, Math.sin(b * 2.4));
   } else {
-    // 手で床を押して、上体を起こしながら立ち上がる
+    // 手で床を押して上体を起こし、立ち上がりながら前へ向き直る
     const k = ease(clamp((t - F.upAt) / (F.end - F.upAt), 0, 1)), m = Math.sin(k * Math.PI);
     fkSet(P, FK_BALL, basePose(), k);
     P.la = [P.la[0] + 0.3 * m, P.la[1], Math.max(0, P.la[2] - 0.8 * m), 0]; P.ra = [P.ra[0] + 0.3 * m, P.ra[1], Math.max(0, P.ra[2] - 0.8 * m), 0];

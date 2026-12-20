@@ -626,6 +626,145 @@
     .sNote { margin-top: 6px; font-size: 11px; }
     .tLink { font-size: 13px; min-width: 0; }
   }
+
+  /* ==== 全体の見た目をパネルの形にそろえる（角ばった黒い板・左上の赤い線・赤い決定ボタン） ==== */
+  :root { --pRed: #c9473a; --pLine: #d44a3c; --pEye: #d65b4e; --pGold: #d6ad62; --pBg: #121415; }
+  button { border-radius: 0; background: rgba(18,20,21,0.92); border: 1px solid rgba(255,255,255,0.22); font-weight: 700; }
+  button:hover { background: rgba(40,43,45,0.95); }
+  button.primary { background: var(--pRed); border: 1px solid var(--pRed); color: #fff; font-weight: 900; }
+  button.primary:hover { background: #d8513f; }
+  button.danger { background: var(--pRed); }
+  button.on { background: #3a1e1b; border-color: var(--pRed); color: #ec6152; }
+  button.ghost { background: transparent; }
+  input, select { border-radius: 0; }
+  input[type=range], input[type=checkbox] { accent-color: var(--pLine); }
+  .card { border-radius: 0; position: relative; background: var(--pBg); }
+  .card::before { content: ''; position: absolute; left: 0; top: 0; width: 118px; height: 4px; background: var(--pLine); }
+  .tag { border-radius: 0; }
+  .pLead { font-size: 14px; color: rgba(255,255,255,0.75); line-height: 1.6; }
+  .pTtl { margin: 2px 0 0; font-size: 20px; font-weight: 900; letter-spacing: 0.02em; color: #f1f1ef; }
+  #resultScreen.pOverlay, #connScreen.pOverlay { z-index: 50; }
+  #errScreen.pOverlay { z-index: 300; }
+  #connScreen .dots::after { content: '…'; animation: blink 1.2s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.2; } }
+
+  /* 結果 */
+  #resultScreen .pnl { width: min(620px, 100%); }
+  #resultScreen .plist { margin: 14px 0 0; }
+  #resultScreen .plist li { font-size: 16px; padding: 9px 4px; border-bottom-color: rgba(255,255,255,0.08); }
+  #resultScreen .tag { font-size: 12px; padding: 3px 8px; }
+
+  /* ロビーの準備完了バー */
+  #readyBar { gap: 10px; }
+  #readyBar button { padding: 12px 20px; min-height: 48px; font-size: 15px; box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
+  #readyBar button:not(.primary):not(.on):not(.done) { color: var(--pGold); }
+  #readyBar button.done { background: rgba(18,20,21,0.92); border-color: #3f8f55; color: #7fd08f; }
+  @media (max-height: 520px) { #readyBar button { padding: 9px 14px; min-height: 40px; font-size: 14px; } }
+
+  /* 右上の ≡・記録 */
+  #menuBtn, #recBtn { border-radius: 0; background: rgba(18,20,21,0.9); border-color: rgba(255,255,255,0.25); }
+
+  /* お知らせ・観戦バー・テスト用 */
+  #toast div { border-radius: 0; border-left-color: var(--pLine); background: rgba(18,20,21,0.92); }
+  #specBar { border-radius: 0; background: rgba(18,20,21,0.92); }
+  #dbgPanel { border-radius: 0; background: var(--pBg); }
+
+  /* 部屋番号・QR */
+  #qrBox { border-radius: 0; background: rgba(18,20,21,0.95); border-color: rgba(255,255,255,0.12); box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+  #qrBox::before { content: ''; position: absolute; left: 0; top: 0; width: 64px; height: 3px; background: var(--pLine); }
+  #qrTitle { font-size: 11px; letter-spacing: 0.12em; color: var(--pEye); }
+  #roomCode { color: #fff; letter-spacing: 0.24em; }
+  #qrBox img { border-radius: 0; }
+  #qrBox .qrHead button { border-radius: 0; }
+  #qrClose { background: rgba(58,30,27,0.9); }
+
+  /* ≡ メニュー（タイトルと同じ、番号つきの行） */
+  #menuScreen { background: rgba(4,4,5,0.6); }
+  #menuScreen .menuCard { width: min(440px, 94%); max-height: calc(100% - 16px); padding: 0; gap: 0; display: flex; flex-direction: column; background: var(--pBg); border-color: rgba(255,255,255,0.09); }
+  #menuScreen .mList { padding: 6px 24px 18px; display: flex; flex-direction: column; counter-reset: mi; }
+  #menuScreen .mList button { counter-increment: mi; display: flex; align-items: center; gap: 18px; width: 100%; padding: 13px 8px; background: transparent; border: 0; border-bottom: 1px solid rgba(255,255,255,0.1);
+    text-align: left; font-size: 17px; font-weight: 800; color: #fff; position: relative; }
+  #menuScreen .mList button::before { content: counter(mi, decimal-leading-zero); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: rgba(255,255,255,0.45); min-width: 1.6em; }
+  #menuScreen .mList button::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--pLine); transform: scaleY(0); transition: transform 0.15s; }
+  #menuScreen .mList button:hover { background: linear-gradient(90deg, rgba(227,38,28,0.18), rgba(227,38,28,0)); }
+  #menuScreen .mList button:hover::after { transform: scaleY(1); }
+  #menuScreen #mQuit, #menuScreen #mLeave { color: #ec6152; }
+  #mHelpText { margin-top: 10px; padding: 10px 12px; border-left: 2px solid var(--pLine); background: rgba(255,255,255,0.03); }
+  @media (max-height: 520px) {
+    #menuScreen .menuCard { width: min(560px, 94%); }
+    #menuScreen .mList { padding: 2px 16px 10px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+    #menuScreen .mList button { padding: 8px 6px; font-size: 14px; gap: 10px; }
+    #mHelpText { grid-column: 1 / -1; }
+  }
+
+  /* オプション */
+  #optScreen { background: rgba(4,4,5,0.6); }
+  #optScreen .menuCard { width: min(640px, 94%); max-height: calc(100% - 12px); padding: 0; gap: 0; display: flex; flex-direction: column; background: var(--pBg); border-color: rgba(255,255,255,0.09); overflow: hidden; }
+  #optScreen .optGrid { display: grid; grid-template-columns: 1fr; gap: 14px; overflow-y: auto; }
+  #optScreen .optRow { font-size: 14px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  #optScreen .optRow b { color: var(--pGold); font-weight: 700; }
+  #optScreen input[type=range] { accent-color: var(--pLine); }
+  #optScreen input[type=checkbox] { accent-color: var(--pLine); width: 16px; height: 16px; }
+  #optScreen #optTouch { gap: 14px; }
+  #optScreen .pBtn { padding: 8px 18px; }
+  #optScreen #optLayout { width: 100%; min-height: 46px; font-size: 15px; }
+  @media (max-height: 460px) {
+    #optScreen .menuCard { width: min(680px, 96%); display: flex; padding: 0; }
+    #optScreen .optGrid { grid-template-columns: 1fr 1fr; gap: 8px 20px; }
+    #optScreen .optRow { font-size: 12px; padding-bottom: 6px; }
+    #optScreen #optLayout { min-height: 34px; font-size: 12px; padding: 4px 8px; align-self: center; }
+    #optScreen .pBd { padding-top: 10px; padding-bottom: 8px; }
+  }
+
+  /* ボタン配置の変更 */
+  .leBar { background: rgba(18,20,21,0.95); border-color: rgba(255,255,255,0.14); padding: 6px 10px; }
+  .leBar::before { content: ''; position: absolute; left: 0; top: 0; width: 48px; height: 3px; background: var(--pLine); }
+  .leBar button { border-radius: 0; }
+  .leSize b { color: var(--pGold); }
+  .leItem.drag { outline-color: var(--pLine); }
+
+  /* 症状記録・遊び方（黒い板に） */
+  #recScreen, #howScreen { background: rgba(4,4,5,0.6); }
+  #recScreen .recCard, #howScreen .howCard { position: relative; background: var(--pBg); border: 1px solid rgba(255,255,255,0.09); border-radius: 0; box-shadow: 0 24px 70px rgba(0,0,0,0.65); }
+  #recScreen .recCard::before, #howScreen .howCard::before { content: ''; position: absolute; left: 0; top: 0; width: 118px; height: 4px; background: var(--pLine); z-index: 1; }
+  #recScreen .recHead, #howScreen .recHead { padding: 14px 16px 10px 22px; border-bottom-color: rgba(255,255,255,0.08); }
+  #recScreen .recHead .eyebrow, #howScreen .recHead .eyebrow { font-size: 10px; }
+  #recPage, #howPage { font-size: 12px; color: rgba(255,255,255,0.5); letter-spacing: 0.08em; }
+  #recScreen .recImg { border-radius: 0; }
+  #recList li img { border-radius: 0; }
+  #recList li.sel { background: #3a1e1b; border-left-color: var(--pLine); }
+  #recScreen .recCtl { background: transparent; color: var(--pGold); border: 1px solid var(--pGold); }
+  #recRows .rr { border-radius: 0; }
+  #howLines p { border-radius: 0; }
+  #howScreen .howFoot { padding: 10px 16px; border-top-color: rgba(255,255,255,0.08); }
+  #howScreen .howFoot .pBtn { min-width: 110px; min-height: 42px; font-size: 15px; padding: 6px 14px; }
+  #howDots { gap: 6px; }
+  #howDots i { width: 18px; height: 3px; border-radius: 0; }
+  #howDots i.on { background: var(--pLine); }
+  .closeBtn { border-radius: 0; background: transparent; color: #f1f1ef; border: 1px solid rgba(255,255,255,0.3); box-shadow: none; font-weight: 800; padding: 6px 14px 6px 10px; }
+  .closeBtn b { background: transparent; color: #ec6152; border-radius: 0; width: auto; height: auto; font-size: 13px; }
+  .closeBtn:hover { background: rgba(255,255,255,0.07); }
+  @media (max-height: 520px) {
+    #recScreen .recHead, #howScreen .recHead { padding: 8px 10px 6px 14px; }
+    .pTtl { font-size: 16px; } #recScreen .recHead .eyebrow, #howScreen .recHead .eyebrow { font-size: 9px; }
+    #howScreen .howFoot { padding: 5px 10px 6px; } #howScreen .howFoot .pBtn { min-height: 32px; min-width: 88px; font-size: 13px; }
+  }
+  @media (max-height: 360px) {
+    #recScreen .recHead .eyebrow, #howScreen .recHead .eyebrow { display: none; }
+    #howScreen .howFoot .pBtn { min-height: 28px; }
+  }
+
+  /* 準備画面のこまかいところ */
+  #prepScreen .pWatch { border-radius: 0; border-left: 3px solid var(--pLine); }
+
+  /* 横向きの案内 */
+  #rotate { background: #0e1011; gap: 22px; }
+  #rotate .ph { border-color: var(--pLine); border-radius: 8px; }
+  #rotate .rotTxt { position: relative; padding-top: 14px; }
+  #rotate .rotTxt::before { content: ''; position: absolute; left: 50%; top: 0; width: 64px; height: 3px; margin-left: -32px; background: var(--pLine); }
+  #rotate h2 { font-size: 22px; font-weight: 900; margin: 6px 0 8px; }
+  #rotate .sub { margin: 0; }
+  .tLink:hover { background: none; }
 </style>
 </head>
 <body>
@@ -720,7 +859,7 @@
   </div>
 </div>
 <div id="qrBox" class="hidden">
-  <div class="row qrHead"><b style="font-size:14px" id="qrTitle">参加用QRコード</b><span style="flex:1"></span><button id="qrMin" title="小さくする">－</button><button id="qrClose" title="閉じる（メニューからまた出せます）">✕</button></div>
+  <div class="row qrHead"><b id="qrTitle">参加用QRコード</b><span style="flex:1"></span><button id="qrMin" title="小さくする">－</button><button id="qrClose" title="閉じる（メニューからまた出せます）">✕</button></div>
   <div id="roomCode" class="hidden"></div>
   <div class="sub" style="margin:6px 0">スマホのカメラで読み込んで参加</div>
   <img id="qrImg" alt="参加用QRコード">
@@ -813,18 +952,17 @@
   </div>
 </div>
 
-<div id="resultScreen" class="overlay hidden">
-  <div class="card">
-    <h1 id="resultTitle"></h1>
-    <div class="sub" id="resultSub"></div>
-    <ul class="plist" id="resultList"></ul>
-    <div class="sub">まもなくロビーに戻ります</div>
+<div id="resultScreen" class="pOverlay hidden">
+  <div class="pnl">
+    <div class="pHd"><div class="grow"><div class="eyebrow">MATCH / RESULT</div><h2 id="resultTitle"></h2></div></div>
+    <div class="pBd"><div class="pLead" id="resultSub"></div><ul class="plist" id="resultList"></ul></div>
+    <div class="pFt"><span class="note">まもなくロビーに戻ります</span></div>
   </div>
 </div>
 
 <div id="recScreen" class="hidden">
   <div class="recCard">
-    <div class="recHead"><span class="dot"></span><span>症状記録</span><span class="grow"></span><span id="recPage"></span><button id="recX" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
+    <div class="recHead"><div class="grow"><div class="eyebrow">ARCHIVE / SYMPTOM LOG</div><h3 class="pTtl">症状記録</h3></div><span id="recPage"></span><button id="recX" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
     <div class="recBody">
       <ul id="recList"></ul>
       <div class="recImg"><img id="recImg" alt=""></div>
@@ -839,41 +977,44 @@
 </div>
 <div id="howScreen" class="hidden">
   <div class="howCard">
-    <div class="recHead"><span class="dot gold"></span><span>遊び方</span><span class="grow"></span><span id="howPage"></span><button id="howX" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
+    <div class="recHead"><div class="grow"><div class="eyebrow">LOBBY / GUIDE</div><h3 class="pTtl">遊び方</h3></div><span id="howPage"></span><button id="howX" class="closeBtn" aria-label="閉じる"><b>✕</b>閉じる</button></div>
     <div class="howBody">
       <div class="howImg" id="howImg"></div>
       <div class="howText"><h2 id="howTitle"></h2><div id="howLines"></div></div>
     </div>
-    <div class="howFoot"><button id="howPrev" class="ghost">‹ 前へ</button><div id="howDots"></div><button id="howNext" class="primary">次へ ›</button></div>
+    <div class="howFoot"><button id="howPrev" class="pBtn">‹ 前へ</button><div id="howDots"></div><button id="howNext" class="pBtn red">次へ ›</button></div>
   </div>
 </div>
 <div id="menuScreen" class="hidden">
-  <div class="menuCard">
-    <div class="menuHead">メニュー</div>
-    <button id="mResume">再開</button>
-    <button id="mHowto">遊び方</button>
-    <button id="mRecord" class="hidden">症状記録</button>
-    <button id="mOpt">設定（感度・ボタン）</button>
-    <button id="mHelp">操作説明</button>
-    <button id="mInvite" class="hidden">部屋番号・招待（QR）</button>
-    <button id="mQuit" class="hidden">試合から抜ける</button>
-    <button id="mLeave" class="hidden">部屋を出る</button>
-    <div id="mHelpText" class="hidden"></div>
+  <div class="menuCard pnl">
+    <div class="pHd"><div class="grow"><div class="eyebrow">SYSTEM / MENU</div><h2>メニュー</h2></div></div>
+    <div class="pBd mList">
+      <button id="mResume">再開</button>
+      <button id="mHowto">遊び方</button>
+      <button id="mRecord" class="hidden">症状記録</button>
+      <button id="mOpt">オプション（感度・ボタン）</button>
+      <button id="mHelp">操作説明</button>
+      <button id="mInvite" class="hidden">部屋番号・招待（QR）</button>
+      <button id="mQuit" class="hidden">試合から抜ける</button>
+      <button id="mLeave" class="hidden">部屋を出る</button>
+      <div id="mHelpText" class="hidden"></div>
+    </div>
   </div>
 </div>
 <div id="optScreen" class="hidden">
-  <div class="menuCard">
-    <div class="menuHead">設定</div>
+  <div class="menuCard pnl">
+    <div class="pHd"><div class="grow"><div class="eyebrow">SYSTEM / OPTIONS</div><h2>オプション</h2></div></div>
+    <div class="pBd optGrid">
     <label class="optRow">視点の感度 <b id="optSensV">1.0</b><input type="range" id="optSens" min="0.3" max="3" step="0.1"></label>
     <label class="optRow chk"><input type="checkbox" id="optInv"> 上下の視点操作を反転</label>
     <label class="optRow">情報の大きさ（時間・ゲージなど） <b id="optHudV">100%</b><input type="range" id="optHud" min="0.7" max="1.6" step="0.05"></label>
     <div id="optTouch">
       <label class="optRow">ボタンの大きさ（全部） <b id="optSizeV">100%</b><input type="range" id="optSize" min="0.7" max="1.4" step="0.05"></label>
       <label class="optRow">ボタンの不透明度 <b id="optAlphaV">80%</b><input type="range" id="optAlpha" min="0.25" max="1" step="0.05"></label>
-      <button id="optLayout">配置と1つずつの大きさ</button>
+      <button id="optLayout" class="pBtn redline">ボタンの配置と1つずつの大きさ</button>
     </div>
-    <button id="optReset" class="ghost">元に戻す</button>
-    <button id="optClose" class="primary">閉じる</button>
+    </div>
+    <div class="pFt"><button id="optReset" class="pBtn">元に戻す</button><span class="grow"></span><button id="optClose" class="pBtn light">閉じる</button></div>
   </div>
 </div>
 <div id="layoutEdit" class="hidden">
@@ -882,13 +1023,21 @@
 </div>
 <div id="lvMeter" class="hidden"></div>
 <div id="safeProbe"></div>
-<div id="connScreen" class="overlay hidden">
-  <div class="card" style="text-align:center"><h2>サーバーに接続しています…</h2><div class="sub" id="connSub">サーバーのPCが起動しているか、同じWi-Fiにつながっているか確認してください</div></div>
+<div id="connScreen" class="pOverlay hidden">
+  <div class="pnl">
+    <div class="pHd"><div class="grow"><div class="eyebrow">NETWORK / CONNECTING</div><h2>サーバーに接続しています<span class="dots"></span></h2></div></div>
+    <div class="pBd"><div class="pLead" id="connSub">サーバーのPCが起動しているか、同じWi-Fiにつながっているか確認してください</div></div>
+  </div>
 </div>
 
-<div id="rotate"><div class="ph"></div><h2>スマホを横向きにしてください</h2><div class="sub">このゲームは横画面で遊びます。画面の自動回転がオフの場合はオンにしてください。</div><button id="rotateSkip">縦のまま続ける</button></div>
+<div id="rotate"><div class="ph"></div><div class="rotTxt"><div class="eyebrow">DEVICE / ROTATE</div><h2>スマホを横向きにしてください</h2><div class="sub">このゲームは横画面で遊びます。画面の自動回転がオフの場合はオンにしてください。</div></div><button id="rotateSkip" class="pBtn">縦のまま続ける</button></div>
 
-<div id="errScreen" class="overlay hidden"><div class="card"><h2>表示できません</h2><div class="sub" id="errMsg"></div></div></div>
+<div id="errScreen" class="pOverlay hidden">
+  <div class="pnl">
+    <div class="pHd"><div class="grow"><div class="eyebrow">ERROR</div><h2>表示できません</h2></div></div>
+    <div class="pBd"><div class="pLead" id="errMsg"></div></div>
+  </div>
+</div>
 
 <script>window.HL_OFFLINE = true;</script>
 <script type="module" src="main.js"></script>

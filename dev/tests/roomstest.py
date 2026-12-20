@@ -26,7 +26,9 @@ async def main():
         await Cp.fill('#nameInput', 'C'); await Cp.click('#nameGo'); await Cp.wait_for_timeout(1500)
         print('C wrong code err:', await Cp.evaluate("[!document.getElementById('codePanel').classList.contains('hidden'), document.getElementById('codeHint').textContent]"))
         # B joins by link
-        await Bp.goto(BASE + '?room=' + code); await Bp.wait_for_timeout(3000)
+        await Bp.goto(BASE + '?room=' + code)
+        # 3Dを描くページがいくつも同時に動くと遅いので、決まった秒数ではなく「番号入りのパネルが出るまで」待つ
+        await Bp.wait_for_function("!document.getElementById('codePanel').classList.contains('hidden')", timeout=20000)
         print('B prefilled', await Bp.evaluate("[!document.getElementById('codePanel').classList.contains('hidden'), document.getElementById('roomInput').value]"))
         await Bp.tap('#codeGo'); await Bp.wait_for_timeout(300)
         await Bp.fill('#nameInput', 'ゲストB'); await Bp.tap('#nameGo'); await Bp.wait_for_timeout(2500)
@@ -39,7 +41,9 @@ async def main():
         await D.click('#tCreate'); await D.fill('#nameInput', 'D'); await D.click('#nameGo'); await D.wait_for_timeout(1500)
         print('C code2', code2, '| D busy err:', await D.evaluate("document.getElementById('tErr').textContent"))
         # reload B: should rejoin same room
-        await Bp.reload(); await Bp.wait_for_timeout(7000)
+        await Bp.reload()
+        try: await Bp.wait_for_function("window.__hl && window.__hl.S.welcomed && window.__hl.S.lobby", timeout=20000)
+        except Exception: pass
         print('B after reload room', await Bp.evaluate("[window.location.search, window.__hl.S.welcomed, window.__hl.S.lobby && window.__hl.S.lobby.players.length]"))
         # both ready -> prep
         await A.evaluate("document.getElementById('barReady').click()"); await Bp.evaluate("document.getElementById('barReady').click()"); await A.wait_for_timeout(6000)

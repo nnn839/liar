@@ -647,10 +647,13 @@ export function createRenderer(canvas, opts = {}) {
     },
     // 床の光の地図：canvas、と x0, z0, 幅, 奥行き
     setLightMap(canvasEl, x0, z0, w, d) {
-      if (!canvasEl) { lightMap = null; return; }
+      if (!canvasEl) { lightMap = null; return null; }
       const tex = R.texture(canvasEl, { repeat: false, mip: false });
       lightMap = { tex, rect: new Float32Array([x0, z0, 1 / w, 1 / d]) };
+      return lightMap;
     },
+    // 作っておいた光の地図に切りかえる（マップごとに1枚）
+    useLightMap(lm) { lightMap = lm || null; },
     draw(meshName, model, mat) {
       const m = meshes[meshName];
       if (R.shadowPass) {

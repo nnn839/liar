@@ -617,7 +617,12 @@ export function drawChar(R, ch, time, lod = 0) {
 
   let jx = 0, jz = 0, jy = 0;
   if (P.jitter) { jx = (Math.random() - 0.5) * P.jitter * 2; jz = (Math.random() - 0.5) * P.jitter * 2; jy = (Math.random() - 0.5) * P.jitter; }
-  if (ch.flags & 1) { jx += (Math.random() - 0.5) * 0.025; jz += (Math.random() - 0.5) * 0.025; }
+  // 我慢中：よく見るとわかるくらいの、小さく細かい震え（前は1フレームごとにランダムに±1.2cm で目立ちすぎた）
+  if (ch.flags & 1) {
+    const ph = (ch.id || 0) * 1.7;
+    jx += 0.0035 * Math.sin(time * 52 + ph) + 0.0015 * Math.sin(time * 83 + ph * 2);
+    jz += 0.0035 * Math.sin(time * 47 + ph * 1.3) + 0.0015 * Math.sin(time * 91 + ph);
+  }
 
   const root = new Xf().t(ch.x + jx, (ch.y || 0) + jy, ch.z + jz).s(BODY_K).ry(ch.yaw || 0).t(P.x, P.y, P.z)
     .t(0, P.pivot, 0).ry(P.spin).rz(P.roll).rx(P.pitch).t(0, -P.pivot, 0);

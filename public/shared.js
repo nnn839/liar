@@ -22,7 +22,7 @@ export const RULES = {
   drinkBuy: 1.5, drinkSip: 2.5, drinkEffect: 10, drinkCd: 20,
   nearWatcher: 10, viewDist: 20, viewHalfAngle: Math.PI / 4,
   frenzyTime: 30,
-  rollCd: 20, saluteTime: 3,
+  rollCd: 20, saluteTime: 3, npcSaluteDelay: 0.5,   // 点呼（Hey!）から NPC が敬礼するまでの秒数
   shootRange: 10, bulletsMax: 3, bulletRegen: 23, shotCd: 0.6,   // 弾の補充：23秒に1発（以前の30秒の1.3倍の速さ）
   prepTime: 23, countdown: 3, resultTime: 10, loadTime: 3.5,
   sneezeKnock: 1, sneezeRadius: 2.5, sneezeAt: 1.6,   // くしゃみの暴発でハクションとなる秒（動き・音・吹き飛ばし）
@@ -71,56 +71,42 @@ export const PRESETS = {
 };
 export const NPC_MIN = 10, NPC_MAX = 60;
 
-// ---- マップ（屋内施設1フロア：x -32〜32, z -22〜22）----
-// 6つのエリア（3列×2段）
-//   北：バックルーム（薄暗い黄色の迷路）・病院（明るい白）・プール（天窓の光）
-//   南：駐車場（暗いオレンジの灯り）・ロビー（作品が並ぶアトリウム）・パーティールーム（暗がりにネオン）
+// ---- マップ ----
+// 2つのマップ（いつもの「施設」と、家具店の「LIAR HOME」）。どちらも同じ広さ（x -32〜32, z -22〜22）
 export const MAP_W = 64, MAP_D = 44, WALL_H = 4.3;   // 天井は高め
 export const MAX_PLAYERS = 6;   // 1回の試合に参加できる最大人数（ボットもふくむ）
 export const HALF_W = MAP_W / 2, HALF_D = MAP_D / 2;
-const XC = 11;   // 列の境目（x = ±11）
-export const ZONES = {
-  back:  { name: 'バックルーム',     en: 'BACKROOMS',  x0: -32, x1: -XC, z0: -22, z1: 0 },
-  hosp:  { name: '病院',             en: 'HOSPITAL',   x0: -XC, x1: XC,  z0: -22, z1: 0 },
-  pool:  { name: 'プール',           en: 'POOL',       x0: XC,  x1: 32,  z0: -22, z1: 0 },
-  park:  { name: '駐車場',           en: 'PARKING',    x0: -32, x1: -XC, z0: 0,   z1: 22 },
-  hall:  { name: 'ロビー',           en: 'LOBBY',      x0: -XC, x1: XC,  z0: 0,   z1: 22 },
-  party: { name: 'パーティールーム', en: 'PARTY ROOM', x0: XC,  x1: 32,  z0: 0,   z1: 22 },
-};
-const ZGRID = [['back', 'hosp', 'pool'], ['park', 'hall', 'party']];
-export function zoneOf(x, z) { return ZGRID[z < 0 ? 0 : 1][x < -XC ? 0 : x < XC ? 1 : 2]; }
-// 壁の分け目（エリアの境目で壁紙を変える）
-export const ZONE_CUTS_X = [-XC, XC], ZONE_CUTS_Z = [0];
+// マッチ設定で選べるマップ
+export const MAP_LIST = [
+  { id: 'lab', name: '施設', en: 'FACILITY' },
+  { id: 'home', name: 'LIAR HOME', en: 'LIAR HOME' },
+];
+// 今使っているマップの中身（useMap で入れかわる。ほかのファイルからは同じ名前で読める）
+export let ZONES, BLOCKS, BOXES, DOORS, HEADERS, ARCS, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, CEIL_LIGHTS, BENCHES, SEATS, VENDING, DECOR;
+export let MAP_ID = 'lab';
+export const MAPS = {};
+let CUR = { zoneOf: () => null };
+export function zoneOf(x, z) { return CUR.zoneOf(x, z); }
 
-// 障害物 {x,z,w,d,h,kind}
-export const BOXES = [];
+// 障害物 {x,z,w,d,h,kind}（作っている最中のマップに足していく）
 const T = 0.3;
-// 出入り口（壁のすき間）の中心。NPCの道しるべに使う
-export const DOORS = [];
-// 出入り口の上の壁（見た目だけ。天井が高いので、入口の上をふさいで「戸口」に見せる）
-export const HEADERS = [];
-// 軸に沿った壁を、すき間（gaps：中心と幅）を空けて並べる
-function wallLine(axis, at, from, to, gaps, kind) {
+// 軸に沿った壁を、すき間（gaps：中心と幅）を空けて並べる。arch：出入り口の上をアーチにする
+function wallLine(axis, at, from, to, gaps, kind, opt = {}) {
+  const th = opt.th || T, h = opt.h || WALL_H;
   for (const [c, w] of gaps) {
     DOORS.push(axis === 'x' ? { x: c, z: at } : { x: at, z: c });
-    if (kind !== 'ledge') HEADERS.push({ axis, at, c, w, kind, arch: kind === 'zwall' });
+    if (kind !== 'ledge' && h >= WALL_H) HEADERS.push({ axis, at, c, w, kind, arch: opt.arch ?? kind === 'zwall' });
   }
   const cuts = gaps.map(([c, w]) => [c - w / 2, c + w / 2]).sort((a, b) => a[0] - b[0]);
   let a = from;
   for (const [g0, g1] of [...cuts, [to, to]]) {
     if (g0 - a > 0.2) {
       const mid = (a + g0) / 2, len = g0 - a;
-      BOXES.push(axis === 'x' ? { x: mid, z: at, w: len, d: T, h: WALL_H, kind } : { x: at, z: mid, w: T, d: len, h: WALL_H, kind });
+      BOXES.push(axis === 'x' ? { x: mid, z: at, w: len, d: th, h, kind } : { x: at, z: mid, w: th, d: len, h, kind });
     }
     a = g1;
   }
 }
-// エリアの境目
-wallLine('z', -XC, -HALF_D, HALF_D, [[-16, 3], [-6, 3.2], [6, 3.2], [16, 3]], 'zwall');
-wallLine('z', XC, -HALF_D, HALF_D, [[-15, 3], [-4.5, 3.2], [5, 3.2], [15.5, 3]], 'zwall');
-wallLine('x', 0, -HALF_W, -XC - 0.15, [[-26, 3], [-17, 3]], 'zwall');
-wallLine('x', 0, -XC + 0.15, XC - 0.15, [[-5.5, 3.2], [5.5, 3.2]], 'zwall');
-wallLine('x', 0, XC + 0.15, HALF_W, [[17, 3], [26, 3]], 'zwall');
 const P = (x, z, w, d, kind, extra = {}) => BOXES.push({ x, z, w, d, h: WALL_H, kind, ...extra });
 const O = (x, z, w, d, h, kind, extra = {}) => BOXES.push({ x, z, w, d, h, kind, ...extra });
 // 斜めの壁：2点を結ぶ。rot はy軸まわりの回転（箱のローカルxが壁の向き）
@@ -129,7 +115,6 @@ function segWall(x1, z1, x2, z2, kind = 'iwall', extra = {}) {
   BOXES.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, w: len, d: T, h: WALL_H, kind, rot: Math.atan2(-dz, dx), ...extra });
 }
 // 曲がった壁：中心(cx,cz)・半径r・角度a0〜a1（点＝中心＋r(cos a, sin a)）。当たり判定は短い斜めの壁の列、見た目はなめらかな曲面
-export const ARCS = [];
 function arcWall(cx, cz, r, a0, a1, kind = 'iwall', h = WALL_H) {
   const n = Math.max(3, Math.ceil((Math.abs(a1 - a0) * r) / 0.6));
   const id = ARCS.length, am = (a0 + a1) / 2;
@@ -143,6 +128,75 @@ function arcWall(cx, cz, r, a0, a1, kind = 'iwall', h = WALL_H) {
 }
 // 丸い柱
 const COL = (x, z, dia, kind, h = WALL_H) => BOXES.push({ x, z, w: dia, d: dia, h, kind, round: true });
+
+// マップを作りはじめる（zoneFn：その点がどのエリアか）
+function beginMap(zoneFn) {
+  BOXES = []; DOORS = []; HEADERS = []; ARCS = []; CEIL_LIGHTS = []; BENCHES = []; SEATS = []; VENDING = [];
+  ZONES = {}; POOL = null; STAGE = null; ZONE_CUTS_X = []; ZONE_CUTS_Z = []; DECOR = {};
+  CUR = { zoneOf: zoneFn };
+}
+// いす・自販機の当たり判定と座席を足して、マップを登録する
+function finishMap(id) {
+  for (const b of BENCHES) BOXES.push({ x: b.x, z: b.z, w: b.w, d: b.d, h: 0.45, kind: 'bench', face: b.face, style: b.style, tint: b.tint });
+  // 座席：いす1列に3席
+  BENCHES.forEach((b, bi) => {
+    for (const off of [-0.7, 0, 0.7]) {
+      const sx = b.x + (b.w > b.d ? off : 0);
+      const sz = b.z + (b.w > b.d ? 0 : off);
+      SEATS.push({
+        id: SEATS.length, bench: bi, x: sx, z: sz, face: b.face,
+        ax: sx + Math.sin(b.face) * 0.75, az: sz + Math.cos(b.face) * 0.75,
+      });
+    }
+  });
+  // 自販機（face：正面の向き）
+  for (const v of VENDING) {
+    const side = Math.abs(Math.sin(v.face)) > 0.5;
+    BOXES.push({ x: v.x, z: v.z, w: side ? 0.8 : 1.0, d: side ? 1.0 : 0.8, h: 1.9, kind: 'vending', face: v.face });
+    v.ax = v.x + Math.sin(v.face) * 0.95;
+    v.az = v.z + Math.cos(v.face) * 0.95;
+  }
+  // スポーン地点の選択はエリア単位
+  BLOCKS = Object.entries(ZONES).map(([zid, z]) => ({ id: zid, name: z.name, en: z.en, x0: z.x0, x1: z.x1, z0: z.z0, z1: z.z1 }));
+  MAPS[id] = { id, zoneOf: CUR.zoneOf, ZONES, BLOCKS, BOXES, DOORS, HEADERS, ARCS, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, CEIL_LIGHTS, BENCHES, SEATS, VENDING, DECOR };
+}
+// 使うマップを切りかえる（サーバーでは部屋ごとに、処理の入口で呼ぶ）
+export function useMap(id) {
+  const m = MAPS[id] || MAPS.lab;
+  if (CUR === m) return m;
+  CUR = m; MAP_ID = m.id;
+  ({ ZONES, BLOCKS, BOXES, DOORS, HEADERS, ARCS, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, CEIL_LIGHTS, BENCHES, SEATS, VENDING, DECOR } = m);
+  return m;
+}
+
+// ============================================================
+// マップ1「施設」（屋内施設1フロア）
+// 6つのエリア（3列×2段）
+//   北：バックルーム（薄暗い黄色の迷路）・病院（明るい白）・プール（天窓の光）
+//   南：駐車場（暗いオレンジの灯り）・ロビー（作品が並ぶアトリウム）・パーティールーム（暗がりにネオン）
+// ============================================================
+function buildLab() {
+const XC = 11;   // 列の境目（x = ±11）
+const ZGRID = [['back', 'hosp', 'pool'], ['park', 'hall', 'party']];
+beginMap((x, z) => ZGRID[z < 0 ? 0 : 1][x < -XC ? 0 : x < XC ? 1 : 2]);
+ZONES = {
+  back:  { name: 'バックルーム',     en: 'BACKROOMS',  x0: -32, x1: -XC, z0: -22, z1: 0 },
+  hosp:  { name: '病院',             en: 'HOSPITAL',   x0: -XC, x1: XC,  z0: -22, z1: 0 },
+  pool:  { name: 'プール',           en: 'POOL',       x0: XC,  x1: 32,  z0: -22, z1: 0 },
+  park:  { name: '駐車場',           en: 'PARKING',    x0: -32, x1: -XC, z0: 0,   z1: 22 },
+  hall:  { name: 'ロビー',           en: 'LOBBY',      x0: -XC, x1: XC,  z0: 0,   z1: 22 },
+  party: { name: 'パーティールーム', en: 'PARTY ROOM', x0: XC,  x1: 32,  z0: 0,   z1: 22 },
+};
+
+// 壁の分け目（エリアの境目で壁紙を変える）
+ZONE_CUTS_X = [-XC, XC]; ZONE_CUTS_Z = [0];
+
+// エリアの境目
+wallLine('z', -XC, -HALF_D, HALF_D, [[-16, 3], [-6, 3.2], [6, 3.2], [16, 3]], 'zwall');
+wallLine('z', XC, -HALF_D, HALF_D, [[-15, 3], [-4.5, 3.2], [5, 3.2], [15.5, 3]], 'zwall');
+wallLine('x', 0, -HALF_W, -XC - 0.15, [[-26, 3], [-17, 3]], 'zwall');
+wallLine('x', 0, -XC + 0.15, XC - 0.15, [[-5.5, 3.2], [5.5, 3.2]], 'zwall');
+wallLine('x', 0, XC + 0.15, HALF_W, [[17, 3], [26, 3]], 'zwall');
 
 // バックルーム：黄色い壁の迷路（行き止まりと抜け道）
 P(-26, -17.5, T, 7, 'iwall'); P(-15.5, -17, T, 6, 'iwall');
@@ -174,7 +228,7 @@ O(-9.6, -1.1, 1, 1, 1.2, 'planter');
 
 // プール：水を抜いたプール（縁は低い段。はしごの所から出入り）と飛び込み台・監視台
 const PX0 = 15.5, PX1 = 28, PZ0 = -16, PZ1 = -6.5;
-export const POOL = { x0: PX0, x1: PX1, z0: PZ0, z1: PZ1 };
+POOL = { x0: PX0, x1: PX1, z0: PZ0, z1: PZ1 };
 wallLine('x', PZ0, PX0, PX1, [[21.75, 2.2]], 'ledge');
 wallLine('x', PZ1, PX0, PX1, [[18.5, 2.2], [25, 2.2]], 'ledge');
 wallLine('z', PX0, PZ0, PZ1, [[-11, 2.2]], 'ledge');
@@ -211,7 +265,7 @@ arcWall(-6.6, 17, 3.0, Math.PI * 0.55, Math.PI * 1.45); arcWall(6.4, 16.6, 3.2, 
 for (const x of [-7.8, 7.8]) for (const z of [4.2, 11.6]) COL(x, z, 0.8, 'hcol');
 
 // パーティールーム：丸いステージ・DJブース・丸テーブル・模様の柱
-export const STAGE = { x: 22.5, z: 12.5, r: 4.2 };
+STAGE = { x: 22.5, z: 12.5, r: 4.2 };
 O(22.5, 18.4, 3.2, 0.9, 1.05, 'djbooth');
 for (const [x, z] of [[14.5, 4.5], [30, 4.5], [15.2, 18.6], [29.6, 18.6]]) COL(x, z, 1.1, 'mpillar');
 // DJの後ろの曲がった壁と、手前の2つの角の丸い壁
@@ -221,7 +275,6 @@ for (const [x, z] of [[16, 8.5], [28.5, 8], [17, 15.6], [28.8, 14.6]]) O(x, z, 0
 O(12.6, 11.5, 0.12, 3, 1.7, 'screen'); O(31.2, 2.0, 0.45, 0.45, 1.15, 'cooler');
 
 // 天井照明（エリアごとに形と色を変える）
-export const CEIL_LIGHTS = [];
 for (let x = -29.5; x < -12; x += 4.5) for (let z = -19.5; z < -1; z += 4.5) CEIL_LIGHTS.push({ x, z, kind: 'panel', warm: 1 });
 for (let x = -8.5; x < 10; x += 4.25) for (let z = -12.5; z < -1; z += 4) CEIL_LIGHTS.push({ x, z, kind: 'panel' });
 for (const x of [-7.5, 0, 7.5]) CEIL_LIGHTS.push({ x, z: -19, kind: 'panel' });
@@ -231,7 +284,7 @@ for (const [x, z] of [[-5.5, 4], [5.5, 4], [0, 8], [-6.6, 13], [6.4, 13], [0, 17
 for (const [x, z] of [[16, 4], [29, 4], [16, 19], [29, 19]]) CEIL_LIGHTS.push({ x, z, kind: 'round' });
 
 // 待合いす（3席つながり。face：座ったときの向き）
-export const BENCHES = [
+BENCHES = [
   { x: -29.5, z: -21.62, w: 2.1, d: 0.6, face: 0 },
   { x: -17.5, z: -1.6, w: 2.1, d: 0.6, face: Math.PI },
   { x: -5, z: -9.2, w: 2.1, d: 0.6, face: 0 },
@@ -246,23 +299,8 @@ export const BENCHES = [
   { x: 13.2, z: 14.6, w: 0.6, d: 2.1, face: Math.PI / 2 },
   { x: 31.62, z: 11.8, w: 0.6, d: 2.1, face: -Math.PI / 2 },
 ];
-for (const b of BENCHES) BOXES.push({ x: b.x, z: b.z, w: b.w, d: b.d, h: 0.45, kind: 'bench', face: b.face });
-
-// 座席：いす1列に3席
-export const SEATS = [];
-BENCHES.forEach((b, bi) => {
-  for (const off of [-0.7, 0, 0.7]) {
-    const sx = b.x + (b.w > b.d ? off : 0);
-    const sz = b.z + (b.w > b.d ? 0 : off);
-    SEATS.push({
-      id: SEATS.length, bench: bi, x: sx, z: sz, face: b.face,
-      ax: sx + Math.sin(b.face) * 0.75, az: sz + Math.cos(b.face) * 0.75,
-    });
-  }
-});
-
 // 自販機（face：正面の向き）
-export const VENDING = [
+VENDING = [
   { x: -31.55, z: -11, face: Math.PI / 2 },
   { x: 10.45, z: -10.5, face: -Math.PI / 2 },
   { x: 31.55, z: -7.4, face: -Math.PI / 2 },
@@ -270,15 +308,172 @@ export const VENDING = [
   { x: -10.45, z: 10.5, face: Math.PI / 2 },
   { x: 31.55, z: 6.5, face: -Math.PI / 2 },
 ];
-for (const v of VENDING) {
-  const side = Math.abs(Math.sin(v.face)) > 0.5;
-  BOXES.push({ x: v.x, z: v.z, w: side ? 0.8 : 1.0, d: side ? 1.0 : 0.8, h: 1.9, kind: 'vending', face: v.face });
-  v.ax = v.x + Math.sin(v.face) * 0.95;
-  v.az = v.z + Math.cos(v.face) * 0.95;
+finishMap('lab');
 }
 
-// スポーン地点の選択はエリア単位
-export const BLOCKS = Object.entries(ZONES).map(([id, z]) => ({ id, name: z.name, en: z.en, x0: z.x0, x1: z.x1, z0: z.z0, z1: z.z1 }));
+// ============================================================
+// マップ2「LIAR HOME」（北欧風の大きな家具店の中）
+// 床の矢印にそって一方通行でぐるっと回る：入口 → リビング → ベッドルーム → レストラン → マーケットホール → セルフ倉庫 → レジ → 出口
+// ところどころに「SHORTCUT（近道）」のすき間がある。マップの中の文字は英語だけ
+//   北：リビング（ソファの部屋とキッチン）・ベッドルーム（ベッド・たんす・机）・レストラン
+//   南：レジ（入口と出口・ビストロ）・セルフ倉庫（背の高い棚）・マーケットホール（番号つきの売り場）
+// ============================================================
+function buildHome() {
+const XC = 11;
+const ZG = [['living', 'bed', 'food'], ['exit', 'ware', 'market']];
+beginMap((x, z) => ZG[z < 0 ? 0 : 1][x < -XC ? 0 : x < XC ? 1 : 2]);
+ZONES = {
+  living: { name: 'リビング',         en: 'LIVING ROOMS', x0: -32, x1: -XC, z0: -22, z1: 0 },
+  bed:    { name: 'ベッドルーム',     en: 'BEDROOMS',     x0: -XC, x1: XC,  z0: -22, z1: 0 },
+  food:   { name: 'レストラン',       en: 'RESTAURANT',   x0: XC,  x1: 32,  z0: -22, z1: 0 },
+  exit:   { name: 'レジ',             en: 'CHECKOUT',     x0: -32, x1: -XC, z0: 0,   z1: 22 },
+  ware:   { name: 'セルフ倉庫',       en: 'SELF-SERVE',   x0: -XC, x1: XC,  z0: 0,   z1: 22 },
+  market: { name: 'マーケットホール', en: 'MARKET HALL',  x0: XC,  x1: 32,  z0: 0,   z1: 22 },
+};
+ZONE_CUTS_X = [-XC, XC]; ZONE_CUTS_Z = [0];
+DECOR = { rugs: [], signs: [], panels: [], path: [], shortcuts: [], aisles: [] };
+// NPC が集まりやすいエリア（ぶらぶら歩くときの行き先の重み）
+DECOR.busy = { market: 3, food: 1.4 };
+const flat = { arch: false };
+// 仕切り（天井まで届かない白い壁）：h 3.0、厚さ 0.2
+const part = (axis, at, from, to, gaps = [], h = 3.0, th = 0.2, kind = 'pwall') => wallLine(axis, at, from, to, gaps, kind, { h, th });
+// 近道のすき間（看板つき）
+const shortcut = (x, z, axis) => DECOR.shortcuts.push({ x, z, axis });
+
+// ---- エリアの境目（天井まで届く壁。出入り口は平ら）----
+wallLine('z', -XC, -HALF_D, HALF_D, [[-18.5, 3.4], [3, 3.0], [12, 3.4]], 'zwall', flat);
+wallLine('z', XC, -HALF_D, HALF_D, [[-15, 2.4], [-4, 3.4], [6, 2.4], [18, 3.4]], 'zwall', flat);
+wallLine('x', 0, -HALF_W, -XC - 0.15, [[-26.9, 3.4], [-16, 2.4]], 'zwall', flat);
+wallLine('x', 0, -XC + 0.15, XC - 0.15, [[-2, 2.6]], 'zwall', flat);
+wallLine('x', 0, XC + 0.15, HALF_W, [[16, 2.4], [28.5, 3.6]], 'zwall', flat);
+shortcut(-11, 3, 'z'); shortcut(11, -15, 'z'); shortcut(11, 6, 'z'); shortcut(-16, 0, 'x'); shortcut(-2, 0, 'x'); shortcut(16, 0, 'x');
+
+// ---- リビング（北西）：3本の通路をS字に。ソファの部屋（座れる）とキッチン ----
+part('z', -25, -15, -0.15, [[-6.5, 2.2]]); shortcut(-25, -6.5, 'z');
+part('z', -18, -21.85, -5);
+// 西の通路：外壁ぞいの3つの部屋（仕切り）
+part('x', -7.5, -31.85, -28.8, [], 2.6, 0.15); part('x', -14.5, -31.85, -28.8, [], 2.6, 0.15);
+for (const [zc, tint] of [[-3.8, 0], [-11, 1], [-18.2, 2]]) {
+  BENCHES.push({ x: -31.62, z: zc, w: 0.6, d: 2.1, face: Math.PI / 2, style: 'sofa', tint });
+  O(-29.6, zc, 0.55, 1.0, 0.42, 'ctable');
+  DECOR.rugs.push({ x: -30.1, z: zc, w: 2.6, d: 3.2, tint });
+  DECOR.panels.push({ side: 'W', pos: zc, w: 5.6, tint });
+}
+O(-30.9, -6.5, 0.75, 0.75, 0.8, 'armchair', { face: Math.PI / 2 }); COL(-31.5, -1.1, 0.42, 'flamp', 1.7);
+O(-29.4, -7.1, 0.8, 0.32, 2.0, 'bookcase', { face: Math.PI });
+O(-30.9, -13.5, 0.75, 0.75, 0.8, 'armchair', { face: Math.PI / 2 }); COL(-31.5, -8.4, 0.42, 'flamp', 1.7);
+COL(-31.5, -15.4, 0.42, 'flamp', 1.7); O(-31.3, -21.2, 1, 1, 1.2, 'planter');
+// 真ん中の通路：キッチン（L2の西側）
+part('x', -10, -20.9, -18.1, [], 2.6, 0.15); part('x', -15, -20.9, -18.1, [], 2.6, 0.15);
+for (const zc of [-12.3, -7.8]) {
+  O(-18.45, zc, 0.6, 3.4, 0.92, 'kcounter', { face: -Math.PI / 2 });
+  DECOR.panels.push({ x: -18.12, z: zc - (zc < -10 ? 0.6 : -0.6), w: 4.6, face: -Math.PI / 2, tint: 3 });
+}
+O(-18.5, -14.5, 0.7, 0.7, 1.9, 'fridge', { face: -Math.PI / 2 }); O(-18.5, -5.55, 0.7, 0.7, 1.9, 'fridge', { face: -Math.PI / 2 });
+O(-20.3, -12.5, 0.8, 1.2, 0.76, 'dtable'); O(-20.3, -7.5, 0.8, 1.2, 0.76, 'dtable');
+O(-24.4, -19.5, 1, 1, 1.2, 'planter'); O(-24.4, -1.2, 1, 1, 1.2, 'planter');
+// 東の通路：もう2つのソファの部屋
+part('x', -15.5, -13.9, -11.15, [], 2.6, 0.15); part('x', -8.3, -13.9, -11.15, [], 2.6, 0.15);
+for (const [zc, tint] of [[-11.9, 3], [-4.6, 4]]) {
+  BENCHES.push({ x: -11.47, z: zc, w: 0.6, d: 2.1, face: -Math.PI / 2, style: 'sofa', tint });
+  O(-13.4, zc, 0.55, 1.0, 0.42, 'ctable');
+  DECOR.rugs.push({ x: -12.9, z: zc, w: 2.6, d: 3.2, tint: tint + 1 });
+  DECOR.panels.push({ side: 'E', x: -11.15, pos: zc, w: 6.6, tint });
+}
+O(-12.6, -7.9, 0.8, 0.32, 2.0, 'bookcase', { face: 0 }); COL(-11.6, -14.8, 0.42, 'flamp', 1.7); COL(-11.6, -1.4, 0.42, 'flamp', 1.7);
+O(-12.0, -9.3, 0.75, 0.75, 0.8, 'armchair', { face: -Math.PI / 2 });
+
+// ---- ベッドルーム（北の真ん中）：横の通路を3本。ベッド（足もとのベンチに座れる）・たんす・机 ----
+part('x', -15, -10.85, 6, [[-2.5, 2.2]]); shortcut(-2.5, -15, 'x');
+part('x', -8, -6, 10.85, [[3, 2.2]]); shortcut(3, -8, 'x');
+for (const x of [-8.4, -3.6, 1.2, 6]) part('z', x, -21.85, -18.6, [], 2.6, 0.15);
+for (const [xc, tint] of [[-6, 0], [-1.2, 2], [3.6, 4]]) {
+  O(xc, -20.75, 1.6, 2.1, 0.55, 'hbed', { tint });
+  O(xc - 1.15, -21.55, 0.45, 0.4, 0.55, 'nstand'); O(xc + 1.15, -21.55, 0.45, 0.4, 0.55, 'nstand');
+  BENCHES.push({ x: xc, z: -19.38, w: 2.1, d: 0.5, face: 0, style: 'bedbench', tint });
+  DECOR.panels.push({ side: 'N', pos: xc, w: 4.5, tint: tint + 5 });
+}
+O(-8.2, -14.55, 2.0, 0.6, 2.2, 'wardrobe', { face: 0 }); O(1.5, -14.55, 2.0, 0.6, 2.2, 'wardrobe', { face: 0, tint: 1 });
+O(4.3, -14.6, 1.2, 0.5, 0.9, 'dresser', { face: 0 });
+O(-3.6, -7.45, 1.4, 0.7, 0.75, 'desk', { face: Math.PI }); O(7.6, -7.45, 1.4, 0.7, 0.75, 'desk', { face: Math.PI });
+O(-7.2, -1.4, 1.3, 2.0, 0.9, 'dset'); O(7.4, -1.4, 1.3, 2.0, 0.9, 'dset');
+BENCHES.push({ x: 2.0, z: -0.47, w: 2.1, d: 0.6, face: Math.PI, style: 'sofa', tint: 5 });
+O(9.9, -21.2, 1, 1, 1.2, 'planter');
+
+// ---- レストラン（北東）：料理のカウンター・テーブル席・壁ぞいのベンチ ----
+O(20, -21.2, 11, 1.0, 1.0, 'fcounter');
+O(27.6, -19.4, 1.3, 0.7, 1.0, 'cashier'); O(13.4, -20.9, 0.7, 0.6, 1.1, 'traystack');
+for (const x of [15.8, 20.2, 24.6]) for (const z of [-14.2, -9.8, -5.4]) O(x, z, 1.3, 2.0, 0.9, 'dset', { food: 1 });
+BENCHES.push({ x: 31.62, z: -14, w: 0.6, d: 2.1, face: -Math.PI / 2, style: 'diner' });
+BENCHES.push({ x: 31.62, z: -8.6, w: 0.6, d: 2.1, face: -Math.PI / 2, style: 'diner' });
+BENCHES.push({ x: 22, z: -0.47, w: 2.1, d: 0.6, face: Math.PI, style: 'diner' });
+O(31.5, -2.6, 0.5, 1.4, 1.8, 'trayrack');
+O(12.0, -10, 1, 1, 1.2, 'planter');
+
+// ---- マーケットホール（南東）：棚の列でS字に。13〜22番の売り場 ----
+part('z', 25, 0.15, 16, [[9, 2.4]], 2.2, 0.9, 'mshelf'); shortcut(25, 9, 'z');
+part('z', 18, 6, 21.85, [[13, 2.4]], 2.2, 0.9, 'mshelf'); shortcut(18, 13, 'z');
+O(31.3, 4.6, 0.8, 4.0, 2.0, 'wshelf', { face: -Math.PI / 2 }); O(31.3, 11.4, 0.8, 4.0, 2.0, 'wshelf', { face: -Math.PI / 2, tint: 1 });
+O(26.8, 6.0, 1.2, 1.2, 0.8, 'mbin', { tint: 0 }); O(26.6, 13.4, 1.0, 1.6, 0.8, 'mtable', { tint: 0 });
+O(31.4, 17.4, 0.3, 2.4, 2.0, 'textile');
+O(19.4, 20.9, 1.2, 1.2, 0.8, 'mbin', { tint: 1 }); O(24.6, 21.0, 1.2, 1.2, 0.8, 'mbin', { tint: 2 });
+O(19.4, 10.4, 1.0, 1.6, 0.8, 'mtable', { tint: 1 }); O(19.4, 16.6, 1.2, 1.2, 0.8, 'mbin', { tint: 3 });
+for (const x of [14.2, 17.2, 20.2, 23.2]) COL(x, 2.6, 0.7, 'lampstand', 1.7);
+O(12.7, 9.2, 1.6, 2.2, 0.45, 'rugpile'); O(12.3, 15.2, 1.0, 1.2, 1.6, 'framestand');
+O(13.4, 21.3, 1.4, 1.0, 1.2, 'plantstand');
+for (const [n, label, x, z] of [[13, 'COOKING', 28.7, 3.6], [14, 'TABLEWARE', 28.7, 10.4], [15, 'TEXTILES', 28.7, 16.8], [16, 'BEDDING', 22.3, 19.6],
+  [17, 'BATHROOM', 21.6, 13.6], [18, 'STORAGE', 21.6, 8.6], [19, 'LIGHTING', 18.7, 2.8], [20, 'RUGS', 14.6, 7.0], [21, 'FRAMES', 14.6, 12.6], [22, 'PLANTS', 14.6, 17.8]]) {
+  DECOR.signs.push({ n, label, x, z });
+}
+
+// ---- セルフ倉庫（南の真ん中）：天井近くまである棚の列。通路の番号 ----
+[-6.6, -2.2, 2.2, 6.6].forEach((x, i) => { O(x, 9, 1.1, 10, 3.8, 'rack', { tint: i }); DECOR.aisles.push({ n: 31 + i, x, z0: 4, z1: 14 }); });
+for (const [x, z, r] of [[-5.2, 15.6, 0.2], [-1.0, 20.6, -0.1], [3.4, 15.4, 0.35], [7.6, 20.6, 0]]) O(x, z, 1.2, 1.0, 1.2, 'pallet', { rot: r });
+O(-8.8, 1.6, 0.7, 1.4, 1.0, 'trolley'); O(9.3, 15.4, 0.7, 1.4, 1.0, 'trolley', { rot: 0.4 });
+BENCHES.push({ x: 4, z: 21.62, w: 2.1, d: 0.6, face: Math.PI, style: 'plain' });
+
+// ---- レジ（南西）：北は入口の通路、南はレジの列・ビストロ・出口 ----
+part('x', 4.5, -31.85, -15);
+for (const z of [7.5, 10.5, 13.5, 16.5]) O(-21, z, 3.2, 0.8, 0.95, 'checkout', { lane: Math.round((z - 4.5) / 3) });
+O(-31.4, 10, 0.8, 3.0, 1.05, 'bistro');
+COL(-27.2, 8.6, 0.7, 'hightable', 1.05); COL(-27.2, 12.4, 0.7, 'hightable', 1.05);
+BENCHES.push({ x: -27, z: 21.62, w: 2.1, d: 0.6, face: Math.PI, style: 'plain' });
+BENCHES.push({ x: -27.5, z: 4.92, w: 2.1, d: 0.6, face: 0, style: 'plain' });
+O(-15.4, 7.2, 1.2, 1.2, 0.8, 'mbin', { tint: 4 }); O(-15.4, 18.2, 1.2, 1.2, 0.8, 'mbin', { tint: 2 });
+O(-30.4, 3.5, 0.7, 0.5, 1.0, 'bagstand'); O(-13.2, 20.8, 0.7, 0.5, 1.0, 'bagstand');
+O(-24.5, 1.0, 1, 1, 1.2, 'planter');
+
+// 床の通り道（矢印の向きに進む）
+DECOR.path = [[-30.5, 2.3], [-26.9, 2.3], [-26.9, -18.3], [-22.9, -18.3], [-22.9, -2.6], [-15.9, -2.6], [-15.9, -18.5], [-11, -18.5],
+  [8.4, -16.85], [8.4, -10.25], [-8.5, -10.25], [-8.5, -4.5], [11, -4.5], [13.2, -4.5], [13.2, -17.4], [29.8, -17.4], [29.8, -1.2], [29.1, 0.2],
+  [29.1, 19.2], [22.2, 19.2], [22.2, 4.4], [15.5, 4.4], [15.5, 18], [11, 18], [-9.1, 18], [-9.1, 12], [-11, 12], [-26, 12], [-29.4, 15.4], [-30.6, 18.6]];
+// 外の出入口（飾り）
+DECOR.doors = [{ side: 'W', pos: 2.3, sign: 'entrance' }, { side: 'W', pos: 18.6, sign: 'exit' }];
+
+// ---- 天井照明 ----
+for (let x = -29; x < -12; x += 4) for (let z = -20; z < -1; z += 4.5) CEIL_LIGHTS.push({ x, z, kind: 'spot' });
+for (let x = -8.5; x < 10; x += 4.5) for (const z of [-19.5, -12, -4.5]) CEIL_LIGHTS.push({ x, z, kind: 'spot' });
+for (const x of [15.8, 20.2, 24.6]) for (const z of [-14.2, -9.8, -5.4]) CEIL_LIGHTS.push({ x, z, kind: 'pendant' });
+for (const x of [14, 20, 26]) CEIL_LIGHTS.push({ x, z: -19, kind: 'panel' });
+for (let x = 13.5; x < 32; x += 4.5) for (let z = 2.5; z < 22; z += 4.5) CEIL_LIGHTS.push({ x, z, kind: 'panel' });
+for (const x of [-9.1, -4.4, 0, 4.4, 9.1]) for (const z of [3, 9, 15, 20]) CEIL_LIGHTS.push({ x, z, kind: 'ftube' });
+for (let x = -29; x < -12; x += 4.5) for (const z of [2.3, 8, 12.5, 17, 20.5]) CEIL_LIGHTS.push({ x, z, kind: 'panel' });
+
+// 自販機（ドリンク）
+VENDING = [
+  { x: -25.55, z: -11, face: -Math.PI / 2 },
+  { x: 10.45, z: -11, face: -Math.PI / 2 },
+  { x: 31.55, z: -18.6, face: -Math.PI / 2 },
+  { x: -31.55, z: 6.4, face: Math.PI / 2 },
+  { x: -10.45, z: 18.2, face: Math.PI / 2 },
+  { x: 31.55, z: 20.4, face: -Math.PI / 2 },
+];
+finishMap('home');
+}
+
+buildLab();
+buildHome();
+useMap('lab');
 
 // ---- ロビー（試合前の部屋：x -9〜9, z -6.5〜6.5。バックルーム風）----
 export const LOBBY = { hw: 9, hd: 6.5 };

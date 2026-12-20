@@ -603,6 +603,8 @@
   .codeBox button { border-radius: 0; background: transparent; border: 1px solid #7a3a33; color: #e26a5b; font-weight: 700; padding: 8px 14px; }
   .sNote { margin-top: 12px; font-size: 12px; color: rgba(255,255,255,0.5); line-height: 1.6; }
   .sNote:empty { display: none; }
+  .eyebrow.sm.grp { margin-top: 14px; }
+  @media (max-height: 460px) { .eyebrow.sm.grp { margin-top: 4px; } #setPanel .pBd { padding-top: 6px; padding-bottom: 4px; } #setPanel .codeBox { margin-top: 5px; } #setPanel .sRow { min-height: 32px; } }
   .setFt { gap: 16px; }
   .tLink { background: none; border: 0; padding: 8px 4px; color: #d6ad62; font-size: 16px; font-weight: 700; min-width: 150px; text-align: left; }
   @media (max-width: 760px) {
@@ -621,7 +623,7 @@
     .setGrid { padding-top: 10px; gap: 0 20px; } .setGrid section + section { padding-left: 20px; }
     .eyebrow.sm { margin-bottom: 4px; }
     .segTabs button { padding: 6px 2px; font-size: 13px; }
-    .sRow { min-height: 38px; } .sRow > span { font-size: 15px; } .sRow > b, .stp b { font-size: 15px; } .stp b { min-width: 5.5em; }
+    .sRow { min-height: 33px; } .sRow > span { font-size: 15px; } .sRow > b, .stp b { font-size: 15px; } .stp b { min-width: 5.5em; }
     .stp button { width: 28px; height: 28px; font-size: 13px; }
     .codeBox { margin-top: 8px; padding: 6px 10px; gap: 10px; } .codeBox b { font-size: 22px; } .codeBox button { padding: 5px 10px; font-size: 12px; }
     .sNote { margin-top: 6px; font-size: 11px; }
@@ -835,16 +837,18 @@
       <section>
         <div class="eyebrow sm">マッチ</div>
         <div class="segTabs" id="setPresetTabs"><button data-v="easy">イージー</button><button data-v="normal">ノーマル</button><button data-v="hard">ハード</button><button data-v="custom" class="gold">カスタム</button></div>
+        <div class="sRow"><span>マップ</span><div class="stp" data-k="map"><button data-d="-1" aria-label="前のマップ">&lt;</button><b id="setMapV"></b><button data-d="1" aria-label="次のマップ">&gt;</button></div></div>
         <div class="sRow"><span>ラウンド時間</span><div class="stp" data-k="time"><button data-d="-1" aria-label="短く">&lt;</button><b id="setTimeV"></b><button data-d="1" aria-label="長く">&gt;</button></div></div>
         <div class="sRow"><span>NPC数</span><div class="stp" data-k="npc"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setNpcV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
-        <div class="sRow"><span>監視員数</span><div class="stp" data-k="watchers"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setWatchersV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
         <div class="sRow hidden" id="setBotsRow"><span>ボット数</span><div class="stp" data-k="bots"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setBotsV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
       </section>
       <section>
-        <div class="eyebrow sm">ルーム</div>
-        <div class="sRow"><span>最大人数</span><b id="setMaxV"></b></div>
+        <div class="eyebrow sm">監視員</div>
+        <div class="sRow"><span>監視員数</span><div class="stp" data-k="watchers"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setWatchersV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
+        <div class="sRow"><span>弾の数</span><div class="stp" data-k="bullets"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setBulletsV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
+        <div class="sRow"><span>弾の回復</span><div class="stp" data-k="regen"><button data-d="-1" aria-label="はやく">&lt;</button><b id="setRegenV"></b><button data-d="1" aria-label="おそく">&gt;</button></div></div>
+        <div class="eyebrow sm grp">ルーム</div>
         <div class="sRow"><span>参加中</span><b id="setPlayersV"></b></div>
-        <div class="sRow"><span>ホスト</span><b id="setHostV"></b></div>
         <div class="codeBox" id="setCodeBox"><span class="lbl">部屋番号</span><b id="setCodeV"></b><button id="setCopy">コピー</button></div>
         <div class="sNote" id="setNote"></div>
       </section>

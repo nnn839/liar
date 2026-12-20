@@ -28,8 +28,20 @@
 - `public/core.js`：ゲームのルール本体 `createGame()`。サーバーとブラウザ（オフライン）で共用。
   1回呼ぶごとに独立した部屋。サーバーがルールの権限を持ち、移動だけはクライアントが決める。
 - `public/shared.js`：定数（`RULES`・`SYMPTOMS`・速度・`WALL_H`）とマップ（箱・回転した壁・円柱・弧の壁・NPC の道）。
+  **マップは2つ**：`buildLab()`（施設）と `buildHome()`（LIAR HOME）。`MAPS[id]` にまとめ、`useMap(id)` で
+  `BOXES`・`ZONES`・`SEATS`・`VENDING`・`DECOR` などの中身が入れかわる（ほかのファイルは同じ名前で読める）。
+  どちらも同じ広さ（x -32〜32, z -22〜22）・同じエリアの分け方（3列×2段）。`MAP_LIST` がマッチ設定の選択肢。
+  LIAR HOME の飾り（床の通り道 `DECOR.path`・ラグ・壁の色・売り場の番号の看板・近道・通路の番号）は `DECOR` に入っている。
+  `DECOR.busy` は NPC が集まりやすいエリアの重み（マーケットホール）。
+- `public/core.js`：試合が始まるとき（`startPrep`）に `G.map = settings.map`。サーバーには部屋がいくつもあるので、
+  入口（`step`・メッセージ）で毎回 `enterMap()`（＝`useMap(G.map)`＋その地図の NPC の道）を呼ぶ。道はマップごとに `NAV_CACHE`。
+  `phase` のメッセージに `map` が入っていて、ブラウザは `setClientMap()` で見た目・光の地図を切りかえる。
 - `public/main.js`：クライアント（入力・カメラ・HUD・部屋の UI・締めのカメラなど）。
   タイトル画面のうしろの3D（駐車場に保菌者が1人）は `TITLE3D`・`drawTitle()`。カメラ位置・動きの順番・奥を歩く人はここで変える。
+  タイトルはいつも「施設」の駐車場（`SCENES.lab`・`LIGHTMAPS.lab`）。
+  マップの見た目は `buildScene(id)`（共通部分＋施設だけの飾り）と、LIAR HOME の小物 `homeProp()`・飾り `buildHomeExtras()`。
+  LIAR HOME の小さな箱は `makeBatcher()` で素材ごとに1つの形にまとめている（描く回数：施設 約1090、LIAR HOME 約660）。
+  光の地図は `makeLightMap(id)`（マップごと。`R.useLightMap` で切りかえ）。
 - `public/gl.js`（WebGL1 の自前レンダラー）、`chars.js`（キャラの姿勢・アニメ）、`skel.js`、
   `bodymesh.js`（`dev/tools/bodygen.mjs` が作る。手で編集しない）、`tex.js`（看板・電光掲示板などの絵）、
   `icons.js`、`howto.js`＋`symdata.js`（遊び方の本）、`audio.js`（効果音）、`portrait.js`。
@@ -60,10 +72,20 @@
   新しく画面を足すときも `.pnl`（`.pHd`＋`.eyebrow`＋`h2`／`.pBd`／`.pFt`）と `.pBtn` を使う。
   ≡メニューはタイトルと同じ番号つきの行（番号は CSS の counter で、見えているものだけ数える）。≡ の「オプション（感度・ボタン）」。
   試合中のタッチボタン（丸）・左上のゲージなどの HUD・ロード画面・症状選択の画面は、もとの形のまま。
-- ロビーの PC の「マッチ設定」：左「マッチ」（イージー〜カスタムのタブ・ラウンド時間・NPC数・監視員数を「＜ ＞」）、
-  右「ルーム」（最大人数・参加中・ホスト・部屋番号とコピー（招待リンク））、上に「モード」（スタンダード／ソロ練習）。
+- ロビーの PC の「マッチ設定」：左「マッチ」（イージー〜カスタムのタブ・マップ・ラウンド時間・NPC数（オフラインはボット数も）を「＜ ＞」）、
+  右上「監視員」（監視員数・弾の数 1〜6発・弾の回復＝1発回復するまでの秒数 10〜60秒）、右下「ルーム」（参加中「1 / 6人」・部屋番号とコピー（招待リンク））、
+  上に「モード」（スタンダード／ソロ練習）。弾の数と回復は `G.settings.bullets`・`G.settings.regen`（はじめは `RULES.bulletsMax`＝3・`RULES.bulletRegen`＝23）。
+  回復の秒数は 10・15・20・23・30・40・50・60 の段階で動く（main.js の `REGEN_STEPS`）。スマホの横画面でスクロールなしに収まるように詰めてある。
   変えた内容は下書きで、「OK」で決定・「閉じる」で取り消し（ホストだけ変えられる）。下に監視員希望と準備完了（1人なら「練習開始」）。
 - スマホのボタン配置の初期値・ボタンごとの大きさ・情報の大きさは、オプションの画面で変えられる。
+- マップは「施設」と「LIAR HOME」。ロビーの PC のマッチ設定の「マップ ＜ ＞」でホストが選ぶ（はじめは施設）。
+  LIAR HOME は**屋内**の北欧風の大きな家具店（IKEA っぽさを強く。ただし本物の名前・ロゴは使わない。看板は自前のデザイン）。
+  床の白い矢印と暗めの通り道で一方通行に1周：入口 → リビング（ソファの部屋・キッチン）→ ベッドルーム（ベッド・たんす・机）→
+  レストラン → マーケットホール（棚でS字、13〜22番の売り場）→ セルフ倉庫（高い棚・通路番号）→ レジ → 出口。SHORTCUT のすき間あり。
+  エリアは リビング・ベッドルーム・レストラン（北）／レジ・セルフ倉庫・マーケットホール（南）。座れるのはソファ・ベッドの足もとのベンチ・
+  レストランのベンチ・倉庫とレジのベンチ。自販機は各エリアに1台。
+- 点呼（Hey!）から NPC が敬礼するまで 0.5 秒（`RULES.npcSaluteDelay`。前は 0.4 秒で、人が少し遅れると目立ちすぎた）。
+- 我慢中の震えは「よく見たらわかる」くらい（chars.js の `flags & 1`。数ミリの細かい揺れ）。
 - 細かいルール（速度・ゲージの量など）は `README.txt` と `shared.js` の `RULES`・`SYMPTOMS` を見る。
 
 ## 効果音・声（ElevenLabs）
@@ -81,7 +103,7 @@ node dev/tests/quittest.mjs    # 練習モード・試合から抜ける・中�
 node dev/tests/cursetest.mjs   # 口悪
 node dev/tests/kick2.mjs       # キック・撃たれたとき
 node dev/tests/bottest.mjs     # ボット
-node dev/tests/mapcheck.mjs    # 席・自販機に行けるか、NPC の道
+node dev/tests/mapcheck.mjs    # 席・自販機に行けるか、NPC の道（施設と LIAR HOME の両方）
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・

@@ -7,6 +7,7 @@ import {
   backWallTex, backFloorTex, ceilTileTex, hospWallTex, hospFloorTex, partyWallTex, partyFloorTex, mosaicTex,
   hallWallTex, hallFloorTex, plasterTex, noticeTex, zoneSignTex, readyTex,
   poolFloorTex, poolWallTex, parkFloorTex, parkWallTex, atriumFloorTex,
+  homeFloorTex, wareFloorTex, homeLogoTex, sectionSignTex, aisleSignTex, laneTex, homeSignTex, menuBoardTex, artTex, floorArrowTex,
 } from './tex.js';
 import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience } from './audio.js';
 import { ICONS } from './icons.js';
@@ -17,6 +18,7 @@ import {
   WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, PRESETS, BOXES, VENDING, BLOCKS, HALF_W, HALF_D, WALL_H, NPC_MIN, NPC_MAX,
   collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, ZONES, zoneOf,
   drunkAmount, drunkLurch, sweepCollide, rayWallDist, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
+  MAP_LIST, MAPS, useMap, DECOR,
 } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
@@ -201,7 +203,15 @@ function loadTextures() {
     ['lobbyFloor', () => R.texture(lobbyFloorTex())], ['pcScreen', () => R.texture(pcScreenTex())], ['book', () => R.texture(bookTex())],
     ['vend', () => R.texture(vendTex())], ['locker', () => R.texture(lockerTex())], ['clock', () => R.texture(clockTex())],
     ['notice0', () => R.texture(noticeTex(0))], ['notice1', () => R.texture(noticeTex(1))],
-    ...Object.entries(ZONES).map(([k, z]) => ['zs_' + k, () => R.texture(zoneSignTex(z.name, z.en))]),
+    ...Object.entries(MAPS.lab.ZONES).map(([k, z]) => ['zs_' + k, () => R.texture(zoneSignTex(z.name, z.en))]),
+    ...Object.entries(MAPS.home.ZONES).map(([k, z]) => ['zs_' + k, () => R.texture(zoneSignTex(z.name, z.en, '#0b4ea2', 'FOLLOW THE ARROWS', '#ffd21f', '#ffffff'))]),
+    ['f_home', () => R.texture(homeFloorTex(), rep)], ['f_ware', () => R.texture(wareFloorTex(), rep)],
+    ['h_logo', () => R.texture(homeLogoTex())], ['h_menu', () => R.texture(menuBoardTex())], ['h_arrow', () => R.texture(floorArrowTex())],
+    ...['shortcut', 'entrance', 'exit', 'bistro', 'follow', 'trays'].map((k) => ['h_' + k, () => R.texture(homeSignTex(k))]),
+    ...MAPS.home.DECOR.signs.map((g) => ['h_sec' + g.n, () => R.texture(sectionSignTex(g.n, g.label))]),
+    ...MAPS.home.DECOR.aisles.map((a) => ['h_aisle' + a.n, () => R.texture(aisleSignTex(a.n))]),
+    ...[1, 2, 3, 4].map((n) => ['h_lane' + n, () => R.texture(laneTex(n))]),
+    ...[0, 1, 2].map((k) => ['h_art' + k, () => R.texture(artTex(k))]),
     ...['lobby', 'setting', 'howto', 'tolab', 'bio', 'disinfect', 'exit', 'staff', 'wash', 'records'].map((k) => ['sign:' + k, () => R.texture(signTex(k))]),
   ];
   let i = 0;
@@ -293,6 +303,54 @@ const ZM = {
     ceil: { c: [0.3, 0.29, 0.28], s: 0, ns: 1 },
   },
 };
+// LIAR HOME（家具店）のエリアごとの床・壁・天井
+const HOME_WALL = { c: [0.82, 0.82, 0.8], s: 0.12, h: 20 };
+const HOME_CEIL = { c: [0.16, 0.16, 0.17], s: 0, ns: 1 };
+const homeFloor = (tint) => useTex({ c: tint, s: 0.55, h: 70, r: 0.25, tm: 2, ts: [1 / 4, 1 / 4], to: [0, 0], ns: 1 }, 'f_home');
+const HZM = {
+  living: { floor: homeFloor([0.86, 0.85, 0.83]), wall: HOME_WALL, ceil: HOME_CEIL },
+  bed: { floor: homeFloor([0.86, 0.85, 0.83]), wall: HOME_WALL, ceil: HOME_CEIL },
+  food: { floor: useTex({ c: [1, 1, 1], s: 0.3, h: 40, r: 0.1, tm: 2, ts: [1 / 3.4, 1 / 3.4], to: [0.5, 0], ns: 1 }, 'f_park'), wall: { c: [0.86, 0.84, 0.8], s: 0.1, h: 20 }, ceil: HOME_CEIL },
+  exit: { floor: homeFloor([0.84, 0.85, 0.86]), wall: HOME_WALL, ceil: HOME_CEIL },
+  ware: { floor: useTex({ c: [1, 1, 1], s: 0.25, h: 30, r: 0.1, tm: 2, ts: [1 / 4, 1 / 4], to: [0, 0], ns: 1 }, 'f_ware'), wall: { c: [0.78, 0.79, 0.8], s: 0.1, h: 20 }, ceil: { c: [0.12, 0.12, 0.13], s: 0, ns: 1 } },
+  market: { floor: homeFloor([0.86, 0.86, 0.87]), wall: HOME_WALL, ceil: HOME_CEIL },
+};
+const hsign = (k, e) => useTex({ c: [1, 1, 1], s: 0.25, h: 40, r: 0.15, ns: 1, e: e || null }, k);
+// LIAR HOME の小物の色
+const HM = {
+  blue: { c: [0.04, 0.3, 0.64], s: 0.5, h: 40, r: 0.15 },
+  yellow: { c: [1, 0.82, 0.12], s: 0.5, h: 40, r: 0.15 },
+  white: { c: [0.84, 0.84, 0.82], s: 0.4, h: 40, r: 0.15 },
+  birch: { c: [0.86, 0.74, 0.56], s: 0.35, h: 30, r: 0.1 },
+  oak: { c: [0.68, 0.5, 0.32], s: 0.35, h: 30, r: 0.1 },
+  black: { c: [0.08, 0.08, 0.09], s: 0.5, h: 50, r: 0.2 },
+  steel: { c: [0.62, 0.64, 0.66], s: 0.9, h: 70, r: 0.5 },
+  rackBlue: { c: [0.1, 0.28, 0.6], s: 0.6, h: 50, r: 0.25 },
+  rackOrange: { c: [0.95, 0.45, 0.08], s: 0.6, h: 50, r: 0.25 },
+  cardboard: { c: [0.66, 0.5, 0.33], s: 0.1, h: 10 },
+  cardboard2: { c: [0.58, 0.44, 0.29], s: 0.1, h: 10 },
+  label: { c: [0.95, 0.95, 0.92], s: 0.1, h: 10 },
+  glass: { c: [0.7, 0.85, 0.9], s: 1.4, h: 120, r: 0.8, a: 0.35 },
+  duct: { c: [0.62, 0.64, 0.66], s: 1.0, h: 80, r: 0.6 },
+  lampOn: { c: [1, 0.92, 0.75], e: [1, 0.86, 0.6], u: 1, ns: 1 },
+  tubeOn: { c: [0.95, 0.98, 1], e: [0.9, 0.95, 1], u: 1, ns: 1 },
+  path: { c: [0.53, 0.53, 0.51], s: 0.6, h: 70, r: 0.25, ns: 1 },
+  // 矢印：通り道と同じ色の地に白い矢印（透明にしない）
+  arrow: useTex({ c: [1, 1, 1], s: 0.6, h: 70, r: 0.25, ns: 1 }, 'h_arrow'),
+  line: { c: [0.95, 0.78, 0.1], s: 0.3, h: 30, ns: 1 },
+  fabric: [{ c: [0.42, 0.45, 0.48], s: 0.1, h: 10, b: 0.3 }, { c: [0.16, 0.27, 0.45], s: 0.1, h: 10, b: 0.3 }, { c: [0.78, 0.72, 0.62], s: 0.1, h: 10, b: 0.3 },
+    { c: [0.35, 0.47, 0.36], s: 0.1, h: 10, b: 0.3 }, { c: [0.62, 0.3, 0.24], s: 0.1, h: 10, b: 0.3 }, { c: [0.85, 0.82, 0.76], s: 0.1, h: 10, b: 0.3 }],
+  rug: [{ c: [0.82, 0.78, 0.7], s: 0.05, h: 5, ns: 1 }, { c: [0.56, 0.62, 0.68], s: 0.05, h: 5, ns: 1 }, { c: [0.72, 0.52, 0.38], s: 0.05, h: 5, ns: 1 },
+    { c: [0.4, 0.44, 0.38], s: 0.05, h: 5, ns: 1 }, { c: [0.86, 0.84, 0.8], s: 0.05, h: 5, ns: 1 }, { c: [0.3, 0.33, 0.4], s: 0.05, h: 5, ns: 1 }],
+  paint: [{ c: [0.42, 0.55, 0.6] }, { c: [0.85, 0.72, 0.5] }, { c: [0.55, 0.62, 0.5] }, { c: [0.32, 0.36, 0.44] }, { c: [0.8, 0.6, 0.55] },
+    { c: [0.7, 0.75, 0.8] }, { c: [0.9, 0.85, 0.75] }, { c: [0.5, 0.58, 0.68] }, { c: [0.62, 0.68, 0.58] }, { c: [0.82, 0.72, 0.68] }],
+  goods: [{ c: [0.85, 0.25, 0.2], s: 0.4, h: 40 }, { c: [0.2, 0.45, 0.75], s: 0.4, h: 40 }, { c: [0.95, 0.8, 0.2], s: 0.4, h: 40 },
+    { c: [0.3, 0.6, 0.4], s: 0.4, h: 40 }, { c: [0.92, 0.92, 0.9], s: 0.4, h: 40 }, { c: [0.25, 0.25, 0.27], s: 0.4, h: 40 }, { c: [0.85, 0.55, 0.65], s: 0.4, h: 40 }],
+  leaf: { c: [0.22, 0.46, 0.2], s: 0.2, h: 14, b: 0.5 },
+  menu: hsign('h_menu', [0.6, 0.6, 0.6]),
+  logo: hsign('h_logo', [0.35, 0.35, 0.35]),
+};
+for (const m of HM.paint) Object.assign(m, { s: 0.05, h: 8 });
 // 新しいエリアの小物の色
 const XM = {
   poolFloor: useTex({ c: [1, 1, 1], s: 0.6, h: 70, r: 0.35, tm: 2, ts: [1 / 3, 1 / 3], to: [0, 0], ns: 1 }, 'f_pool'),
@@ -403,6 +461,7 @@ const newGeo = () => ({ p: [], n: [], uv: [] });
 
 // 障害物・小物の見た目（本番マップとロビーで共用）
 function propBox(add, b) {
+  if (b.style || HOME_KINDS.has(b.kind)) { homeProp(add, b); return; }
   const along = b.w > b.d;
   if (b.kind === 'pillar') {
     roundColumn(add, b, MAT.plaster, 0.9, MAT.dark, MAT.white);
@@ -574,16 +633,436 @@ function propBox(add, b) {
     add('cyl', new Xf().t(b.x, 1.0, b.z).s(0.06, 0.16, 0.06), XM.neonPink);
   }
 }
-const staticDraws = [];
-(function buildMap() {
-  const add = (mesh, xf, mat) => staticDraws.push([mesh, xf.m, mat]);
+// ============================================================
+// LIAR HOME（家具店）の小物と飾り
+// ============================================================
+// たくさんの小さな箱を、素材ごとに1つの形にまとめる（スマホで描く回数を減らす）
+const UNIT_BOX = (() => {
+  const f = [[[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
+    [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]]];
+  return f.map(([n, u, v]) => ({ n, c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [0, 1, 2].map((i) => 0.5 * (n[i] + a * u[i] + b * v[i]))) }));
+})();
+function makeBatcher() {
+  const groups = new Map();
+  const tp = (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+  const tn = (m, n) => { const v = [m[0] * n[0] + m[4] * n[1] + m[8] * n[2], m[1] * n[0] + m[5] * n[1] + m[9] * n[2], m[2] * n[0] + m[6] * n[1] + m[10] * n[2]]; const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+  return {
+    // まとめてよい素材：テクスチャなし・透明でない
+    ok: (mat) => mat && !mat.tex && mat.a === undefined && !texUsers.some(([m]) => m === mat),
+    box(xf, mat) {
+      let g = groups.get(mat);
+      if (!g) groups.set(mat, g = newGeo());
+      const m = xf.m;
+      for (const fc of UNIT_BOX) {
+        const P = fc.c.map((p) => tp(m, p));
+        // 面の向き：変換した辺の外積（縮めた箱でも正しい向きになる）
+        const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[3][0] - P[0][0], P[3][1] - P[0][1], P[3][2] - P[0][2]];
+        let nn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const ref = tn(m, fc.n);
+        const l = Math.hypot(...nn) || 1; nn = nn.map((x) => x / l);
+        if (nn[0] * ref[0] + nn[1] * ref[1] + nn[2] * ref[2] < 0) nn = nn.map((x) => -x);
+        quadPush(g, P[0], P[1], P[2], P[3], nn, nn, nn, nn, [0, 0], [1, 0], [1, 1], [0, 1]);
+      }
+    },
+    flush(custom) { let i = 0; for (const [mat, g] of groups) if (g.p.length) custom('batch' + (i++), g, mat); groups.clear(); },
+  };
+}
+// 同じ場所なら毎回同じになる乱数（棚の品物の色など）
+const hrand = (a, b, c = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
+const HOME_KINDS = new Set(['pwall', 'mshelf', 'wshelf', 'ctable', 'armchair', 'flamp', 'bookcase', 'kcounter', 'fridge', 'dtable', 'hbed', 'nstand',
+  'wardrobe', 'dresser', 'desk', 'dset', 'fcounter', 'cashier', 'traystack', 'trayrack', 'mbin', 'mtable', 'textile', 'lampstand', 'rugpile',
+  'framestand', 'plantstand', 'rack', 'pallet', 'trolley', 'checkout', 'bistro', 'hightable', 'bagstand']);
+// 向きつきの小物：手前（face の向き）がローカルの +z。長さ L はローカル x、奥行き D はローカル z
+const homeDims = (b) => (Math.abs(Math.sin(b.face || 0)) > 0.5 ? [b.d, b.w] : [b.w, b.d]);
+const homeFrame = (b) => new Xf().t(b.x, 0, b.z).ry((b.rot || 0) + (b.face || 0));
+function homeChair(add, f, mat, legs = HM.black) {
+  // f：いすの真ん中（床）。手前がローカルの +z
+  add('box', f.clone().t(0, 0.45, 0).s(0.42, 0.04, 0.42), mat);
+  add('box', f.clone().t(0, 0.7, -0.2).s(0.42, 0.46, 0.04), mat);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add('box', f.clone().t(sx * 0.18, 0.22, sz * 0.18).s(0.03, 0.44, 0.03), legs);
+}
+function homeGoods(add, f, w, h, d, seedA, seedB, n = 3) {
+  // 棚板の上の品物（色ちがいの箱）。f：棚板のまん中の上
+  for (let i = 0; i < n; i++) {
+    const r = hrand(seedA, seedB, i), r2 = hrand(seedB, seedA, i + 7);
+    const bw = (w / n) * (0.6 + 0.3 * r), bh = h * (0.45 + 0.5 * r2);
+    add('box', f.clone().t(-w / 2 + (w / n) * (i + 0.5), bh / 2, 0).s(bw, bh, d * (0.6 + 0.3 * r2)), HM.goods[Math.floor(r * 97) % HM.goods.length]);
+  }
+}
+function homeProp(add, b) {
+  const k = b.kind;
+  if (k === 'bench') {
+    const [L] = homeDims(b);
+    const f = new Xf().t(b.x, 0, b.z).ry(b.face);
+    const fab = HM.fabric[(b.tint || 0) % HM.fabric.length];
+    if (b.style === 'sofa') {
+      add('box', f.clone().t(0, 0.2, -0.04).s(L, 0.26, 0.82), fab);
+      for (const o of [-0.7, 0, 0.7]) add('box', f.clone().t(o, 0.4, 0.03).s(0.68, 0.14, 0.66), fab);
+      add('box', f.clone().t(0, 0.62, -0.38).s(L, 0.6, 0.16), fab);
+      for (const o of [-0.7, 0, 0.7]) add('box', f.clone().t(o, 0.68, -0.25).rx(-0.12).s(0.64, 0.42, 0.13), fab);
+      for (const sx of [-1, 1]) add('box', f.clone().t(sx * (L / 2 + 0.08), 0.34, -0.04).s(0.16, 0.42, 0.82), fab);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add('box', f.clone().t(sx * (L / 2), 0.035, sz * 0.32).s(0.05, 0.07, 0.05), HM.oak);
+    } else if (b.style === 'bedbench') {
+      add('box', f.clone().t(0, 0.27, 0).s(L - 0.1, 0.18, 0.44), fab);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add('box', f.clone().t(sx * (L / 2 - 0.12), 0.09, sz * 0.16).s(0.05, 0.18, 0.05), HM.oak);
+      add('box', f.clone().t(0, 0.4, 0).s(L - 0.1, 0.06, 0.44), fab);
+    } else {
+      // diner（背もたれつきの木のベンチ）・plain（背もたれなし）
+      const wood = b.style === 'diner' ? HM.oak : HM.birch;
+      add('box', f.clone().t(0, 0.43, 0.02).s(L, 0.05, 0.46), wood);
+      for (const sx of [-1, 0, 1]) add('box', f.clone().t(sx * (L / 2 - 0.15), 0.2, 0.02).s(0.06, 0.4, 0.4), wood);
+      if (b.style === 'diner') {
+        add('box', f.clone().t(0, 0.47, 0.02).s(L - 0.1, 0.04, 0.42), HM.fabric[1]);
+        for (const y of [0.62, 0.8]) add('box', f.clone().t(0, y, -0.22).s(L, 0.1, 0.03), wood);
+      }
+    }
+    return;
+  }
+  const f = homeFrame(b);
+  const [L, D] = homeDims(b);
+  if (k === 'pwall') {
+    add('box', new Xf().t(b.x, b.h / 2, b.z).s(b.w, b.h, b.d), HM.white);
+    add('box', new Xf().t(b.x, 0.05, b.z).s(b.w + 0.03, 0.1, b.d + 0.03), HM.steel);
+  } else if (k === 'mshelf' || k === 'wshelf') {
+    // 売り場の棚（mshelf：両面・仕切りの代わり、wshelf：片面・壁ぞい）
+    const along = b.d > b.w, len = along ? b.d : b.w, th = along ? b.w : b.d;
+    const g = new Xf().t(b.x, 0, b.z).ry(along ? Math.PI / 2 : 0);
+    // g のローカル +z が手前か奥か（壁ぞいの棚は face の向きに品物を並べる）
+    const gz = along ? [1, 0] : [0, 1], fwd = [Math.sin(b.face || 0), Math.cos(b.face || 0)];
+    const front = gz[0] * fwd[0] + gz[1] * fwd[1] >= 0 ? 1 : -1;
+    const sides = k === 'mshelf' ? [-1, 1] : [front];
+    const bays = Math.max(1, Math.round(len / 1.2)), bw = len / bays;
+    for (let i = 0; i <= bays; i++) add('box', g.clone().t(-len / 2 + i * bw, b.h / 2, 0).s(0.05, b.h, th), HM.steel);
+    add('box', g.clone().t(0, b.h / 2, k === 'mshelf' ? 0 : -front * (th / 2 - 0.02)).s(len, b.h - 0.1, 0.03), HM.white);
+    const levels = [0.1, 0.5, 0.9, 1.3, 1.7].filter((y) => y < b.h - 0.25);
+    for (const y of levels) add('box', g.clone().t(0, y, 0).s(len, 0.03, th), HM.white);
+    for (const sd of sides) for (let i = 0; i < bays; i++) for (const [j, y] of levels.entries()) {
+      homeGoods(add, g.clone().t(-len / 2 + (i + 0.5) * bw, y + 0.015, sd * th / 4), bw - 0.12, 0.34, th / 2 - 0.08, b.x * 3 + i + sd, b.z * 5 + j, 3);
+    }
+    add('box', g.clone().t(0, b.h + 0.02, 0).s(len, 0.04, th), HM.yellow);
+  } else if (k === 'ctable') {
+    add('box', f.clone().t(0, b.h - 0.02, 0).s(L, 0.04, D), HM.birch);
+    add('box', f.clone().t(0, 0.12, 0).s(L - 0.08, 0.02, D - 0.08), HM.birch);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add('box', f.clone().t(sx * (L / 2 - 0.04), (b.h - 0.04) / 2, sz * (D / 2 - 0.04)).s(0.04, b.h - 0.04, 0.04), HM.birch);
+  } else if (k === 'armchair') {
+    const fab = HM.fabric[2 + (Math.round(b.z) & 1) * 2];
+    add('box', f.clone().t(0, 0.2, 0).s(0.72, 0.24, 0.72), fab);
+    add('box', f.clone().t(0, 0.37, 0.04).s(0.56, 0.12, 0.6), fab);
+    add('box', f.clone().t(0, 0.6, -0.3).s(0.72, 0.6, 0.14), fab);
+    for (const sx of [-1, 1]) add('box', f.clone().t(sx * 0.31, 0.42, 0).s(0.12, 0.3, 0.72), fab);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add('box', f.clone().t(sx * 0.3, 0.04, sz * 0.3).s(0.05, 0.08, 0.05), HM.oak);
+  } else if (k === 'flamp') {
+    add('cyl', new Xf().t(b.x, 0, b.z).s(0.34, 0.03, 0.34), HM.black);
+    add('cyl', new Xf().t(b.x, 0, b.z).s(0.03, b.h - 0.25, 0.03), HM.black);
+    add('cyl', new Xf().t(b.x, b.h - 0.32, b.z).s(0.42, 0.32, 0.42), HM.white);
+    add('sphere', new Xf().t(b.x, b.h - 0.22, b.z).s(0.12), HM.lampOn);
+  } else if (k === 'bookcase') {
+    add('box', f.clone().t(0, b.h / 2, -D / 2 + 0.01).s(L, b.h, 0.02), HM.white);
+    for (const sx of [-1, 1]) add('box', f.clone().t(sx * (L / 2 - 0.01), b.h / 2, 0).s(0.02, b.h, D), HM.white);
+    for (let i = 0; i < 6; i++) {
+      const y = 0.06 + i * ((b.h - 0.08) / 5);
+      add('box', f.clone().t(0, y, 0).s(L, 0.02, D), HM.white);
+      if (i < 5) {
+        let x = -L / 2 + 0.04;
+        for (let j = 0; x < L / 2 - 0.08 && j < 12; j++) {
+          const bw = 0.03 + 0.04 * hrand(b.x + j, b.z + i), bh = 0.2 + 0.12 * hrand(b.z + j, b.x - i);
+          add('box', f.clone().t(x + bw / 2, y + 0.01 + bh / 2, 0.01).s(bw, bh, D - 0.08), HM.goods[(j + i * 3) % HM.goods.length]);
+          x += bw + 0.005;
+        }
+      }
+    }
+  } else if (k === 'kcounter') {
+    // キッチン：下の棚・天板・流し・コンロ・上の棚
+    add('box', f.clone().t(0, 0.45, 0).s(L, 0.86, D), HM.white);
+    for (let i = 1; i < Math.round(L / 0.6); i++) add('box', f.clone().t(-L / 2 + i * (L / Math.round(L / 0.6)), 0.45, D / 2 + 0.002).s(0.01, 0.8, 0.01), HM.steel);
+    add('box', f.clone().t(0, 0.9, 0.01).s(L + 0.02, 0.04, D + 0.04), HM.oak);
+    add('box', f.clone().t(-L / 4, 0.915, 0.02).s(0.6, 0.02, 0.4), HM.steel);
+    add('box', f.clone().t(L / 4, 0.915, 0.02).s(0.58, 0.01, 0.48), HM.black);
+    add('box', f.clone().t(0, 1.25, -D / 2 + 0.02).s(L, 0.6, 0.03), HM.white);
+    add('box', f.clone().t(0, 1.85, -D / 2 + 0.18).s(L, 0.6, 0.34), HM.white);
+    for (let i = 1; i < Math.round(L / 0.6); i++) add('box', f.clone().t(-L / 2 + i * (L / Math.round(L / 0.6)), 1.85, -D / 2 + 0.355).s(0.01, 0.56, 0.01), HM.steel);
+  } else if (k === 'fridge') {
+    add('box', f.clone().t(0, b.h / 2, 0).s(L, b.h, D), HM.steel);
+    add('box', f.clone().t(0, 1.25, D / 2 + 0.002).s(L - 0.02, 0.01, 0.01), HM.black);
+    add('box', f.clone().t(L / 2 - 0.08, 1.0, D / 2 + 0.03).s(0.03, 0.5, 0.03), HM.black);
+  } else if (k === 'dtable') {
+    add('box', new Xf().t(b.x, b.h - 0.02, b.z).s(b.w, 0.04, b.d), HM.oak);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add('box', new Xf().t(b.x + sx * (b.w / 2 - 0.05), (b.h - 0.04) / 2, b.z + sz * (b.d / 2 - 0.05)).s(0.05, b.h - 0.04, 0.05), HM.oak);
+    for (const sz of [-1, 1]) homeChair(add, new Xf().t(b.x - b.w / 2 + 0.1, 0, b.z + sz * 0.28).ry(Math.PI / 2), HM.white);
+  } else if (k === 'hbed') {
+    const fab = HM.fabric[(b.tint || 0) % HM.fabric.length];
+    add('box', new Xf().t(b.x, 0.16, b.z).s(b.w, 0.2, b.d), HM.oak);
+    add('box', new Xf().t(b.x, 0.36, b.z).s(b.w - 0.08, 0.2, b.d - 0.08), HM.white);
+    add('box', new Xf().t(b.x, 0.48, b.z + 0.28).s(b.w - 0.02, 0.08, b.d * 0.68), fab);
+    for (const sx of [-0.36, 0.36]) add('box', new Xf().t(b.x + sx, 0.52, b.z - b.d / 2 + 0.3).s(0.6, 0.12, 0.34), HM.white);
+    add('box', new Xf().t(b.x, 0.62, b.z - b.d / 2 + 0.04).s(b.w + 0.1, 1.0, 0.08), HM.oak);
+  } else if (k === 'nstand') {
+    add('box', new Xf().t(b.x, b.h / 2, b.z).s(b.w, b.h, b.d), HM.white);
+    add('cyl', new Xf().t(b.x, b.h, b.z).s(0.08, 0.25, 0.08), HM.black);
+    add('cyl', new Xf().t(b.x, b.h + 0.22, b.z).s(0.26, 0.2, 0.26), HM.white);
+    add('sphere', new Xf().t(b.x, b.h + 0.28, b.z).s(0.07), HM.lampOn);
+  } else if (k === 'wardrobe' || k === 'dresser') {
+    const door = b.tint ? HM.oak : HM.white;
+    add('box', f.clone().t(0, b.h / 2, 0).s(L, b.h, D), HM.white);
+    add('box', f.clone().t(0, b.h / 2 + 0.02, D / 2 + 0.005).s(L - 0.04, b.h - 0.08, 0.01), door);
+    if (k === 'wardrobe') {
+      for (const o of [-L / 6, L / 6]) add('box', f.clone().t(o * 2 / 2 * 1.5, b.h / 2, D / 2 + 0.012).s(0.01, b.h - 0.1, 0.01), HM.steel);
+      for (const o of [-L / 3 + 0.06, 0.06, L / 3 + 0.06]) add('box', f.clone().t(o, 1.1, D / 2 + 0.03).s(0.02, 0.3, 0.02), HM.black);
+    } else {
+      for (const y of [0.32, 0.6]) add('box', f.clone().t(0, y, D / 2 + 0.012).s(L - 0.06, 0.01, 0.01), HM.steel);
+      add('box', f.clone().t(0, b.h, 0).s(L + 0.02, 0.03, D + 0.02), HM.oak);
+    }
+  } else if (k === 'desk') {
+    add('box', f.clone().t(0, b.h - 0.02, 0).s(L, 0.04, D), HM.white);
+    for (const sx of [-1, 1]) add('box', f.clone().t(sx * (L / 2 - 0.04), (b.h - 0.04) / 2, 0).s(0.04, b.h - 0.04, D - 0.06), HM.black);
+    add('box', f.clone().t(0.3, b.h + 0.15, -0.15).s(0.5, 0.3, 0.03), HM.black);
+    homeChair(add, f.clone().t(0, 0, D / 2 - 0.05).ry(Math.PI), HM.fabric[1]);
+  } else if (k === 'dset') {
+    // 食卓といす4つ（レストランはお皿とミートボールつき）
+    add('box', new Xf().t(b.x, 0.74, b.z).s(1.2, 0.04, 0.8), b.food ? HM.white : HM.oak);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add('box', new Xf().t(b.x + sx * 0.54, 0.36, b.z + sz * 0.34).s(0.05, 0.72, 0.05), HM.black);
+    for (const sz of [-1, 1]) for (const sx of [-0.3, 0.3]) homeChair(add, new Xf().t(b.x + sx, 0, b.z + sz * 0.72).ry(sz > 0 ? Math.PI : 0), b.food ? HM.birch : HM.white);
+    if (b.food) for (const sx of [-0.3, 0.3]) {
+      add('cyl', new Xf().t(b.x + sx, 0.76, b.z + 0.12).s(0.26, 0.015, 0.26), HM.white);
+      add('box', new Xf().t(b.x + sx, 0.79, b.z + 0.12).s(0.14, 0.04, 0.1), HM.cardboard2);
+    }
+  } else if (k === 'fcounter') {
+    // 料理のカウンター（手前にトレーをすべらせるレール、上にガラスの覆い）
+    add('box', new Xf().t(b.x, 0.45, b.z).s(b.w, 0.9, b.d), HM.white);
+    add('box', new Xf().t(b.x, 0.92, b.z).s(b.w + 0.04, 0.04, b.d + 0.04), HM.steel);
+    for (let i = 0; i < 8; i++) {
+      const x = b.x - b.w / 2 + 0.7 + i * ((b.w - 1.4) / 7);
+      add('box', new Xf().t(x, 0.95, b.z - 0.05).s(0.9, 0.04, 0.5), HM.steel);
+      add('box', new Xf().t(x, 0.975, b.z - 0.05).s(0.8, 0.02, 0.4), HM.goods[[0, 2, 3, 5, 0, 2, 4, 3][i]]);
+    }
+    add('box', new Xf().t(b.x, 1.32, b.z + 0.2).rx(0.25).s(b.w, 0.02, 0.5), HM.glass);
+    for (const sz of [0.62, 0.78]) add('box', new Xf().t(b.x, 0.86, b.z + sz).s(b.w, 0.03, 0.04), HM.steel);
+  } else if (k === 'cashier' || k === 'checkout') {
+    const along = b.w > b.d, len = along ? b.w : b.d;
+    const g = new Xf().t(b.x, 0, b.z).ry(along ? 0 : Math.PI / 2);
+    add('box', g.clone().t(0, b.h / 2, 0).s(len, b.h, 0.8), HM.white);
+    add('box', g.clone().t(0, b.h, 0).s(len + 0.02, 0.03, 0.82), HM.steel);
+    if (k === 'checkout') {
+      add('box', g.clone().t(0.3, b.h + 0.02, 0).s(len - 1.0, 0.02, 0.5), HM.black);
+      add('box', g.clone().t(-len / 2 + 0.3, b.h + 0.25, -0.15).s(0.32, 0.24, 0.04), HM.black);
+      add('box', g.clone().t(len / 2 - 0.08, 1.2, -0.32).s(0.05, 2.4, 0.05), HM.steel);
+    } else {
+      add('box', g.clone().t(0, b.h + 0.2, -0.1).s(0.36, 0.26, 0.04), HM.black);
+    }
+  } else if (k === 'traystack') {
+    add('box', new Xf().t(b.x, 0.45, b.z).s(b.w, 0.9, b.d), HM.steel);
+    for (let i = 0; i < 8; i++) add('box', new Xf().t(b.x, 0.92 + i * 0.025, b.z).s(b.w - 0.08, 0.02, b.d - 0.06), i % 2 ? HM.cardboard : HM.cardboard2);
+  } else if (k === 'trayrack') {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add('box', new Xf().t(b.x + sx * (b.w / 2 - 0.02), b.h / 2, b.z + sz * (b.d / 2 - 0.02)).s(0.03, b.h, 0.03), HM.steel);
+    for (let i = 0; i < 9; i++) add('box', new Xf().t(b.x, 0.15 + i * 0.18, b.z).s(b.w - 0.04, 0.02, b.d - 0.04), i % 3 ? HM.cardboard : HM.steel);
+  } else if (k === 'mbin') {
+    // 大きな箱いっぱいの品物（クッション・タオル・なべなど）
+    const wood = (b.tint || 0) % 2 ? HM.birch : HM.white;
+    add('box', new Xf().t(b.x, 0.04, b.z).s(b.w, 0.08, b.d), wood);
+    for (const sx of [-1, 1]) {
+      add('box', new Xf().t(b.x + sx * (b.w / 2 - 0.025), b.h / 2, b.z).s(0.05, b.h, b.d), wood);
+      add('box', new Xf().t(b.x, b.h / 2, b.z + sx * (b.d / 2 - 0.025)).s(b.w, b.h, 0.05), wood);
+    }
+    const base = [0, 1, 4, 3, 6][(b.tint || 0) % 5];
+    add('box', new Xf().t(b.x, b.h - 0.2, b.z).s(b.w - 0.1, 0.3, b.d - 0.1), HM.goods[base]);
+    for (let i = 0; i < 9; i++) {
+      const ox = (hrand(b.x, i) - 0.5) * (b.w - 0.3), oz = (hrand(b.z, i) - 0.5) * (b.d - 0.3), sz = 0.18 + 0.12 * hrand(i, b.x);
+      add('box', new Xf().t(b.x + ox, b.h - 0.04 + sz / 3, b.z + oz).ry(hrand(i, b.z) * 3).rz((hrand(b.z, i, 2) - 0.5) * 0.6).s(sz * 1.3, sz * 0.7, sz), HM.goods[(base + (i % 3)) % HM.goods.length]);
+    }
+  } else if (k === 'mtable') {
+    add('box', new Xf().t(b.x, b.h - 0.02, b.z).s(b.w, 0.04, b.d), HM.birch);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add('box', new Xf().t(b.x + sx * (b.w / 2 - 0.04), (b.h - 0.04) / 2, b.z + sz * (b.d / 2 - 0.04)).s(0.04, b.h - 0.04, 0.04), HM.birch);
+    for (let i = 0; i < 6; i++) {
+      const ox = ((i % 2) - 0.5) * (b.w * 0.5), oz = (Math.floor(i / 2) - 1) * (b.d * 0.3), hh = 0.1 + 0.2 * hrand(b.x, i);
+      add('box', new Xf().t(b.x + ox, b.h + hh / 2, b.z + oz).s(0.28, hh, 0.28), HM.goods[(i + (b.tint || 0) * 2) % 5 === 3 ? 4 : (i + (b.tint || 0)) % HM.goods.length]);
+    }
+  } else if (k === 'textile') {
+    for (const sz of [-1, 1]) add('box', new Xf().t(b.x, b.h / 2, b.z + sz * (b.d / 2 - 0.03)).s(0.04, b.h, 0.04), HM.steel);
+    add('box', new Xf().t(b.x, b.h - 0.05, b.z).s(0.04, 0.04, b.d), HM.steel);
+    for (let i = 0; i < 6; i++) add('box', new Xf().t(b.x + (i % 2 ? 0.05 : -0.05), b.h / 2 + 0.05, b.z - b.d / 2 + 0.25 + i * ((b.d - 0.5) / 5)).s(0.03, b.h - 0.2, 0.36), HM.fabric[i % HM.fabric.length]);
+  } else if (k === 'lampstand') {
+    add('cyl', new Xf().t(b.x, 0, b.z).s(b.w, 0.06, b.w), HM.white);
+    add('cyl', new Xf().t(b.x, 0, b.z).s(0.05, b.h, 0.05), HM.steel);
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + b.x, y = 0.75 + i * 0.4;
+      const lx = b.x + Math.cos(a) * 0.22, lz = b.z + Math.sin(a) * 0.22;
+      add('cyl', new Xf().t(lx, y, lz).s(0.26, 0.18, 0.26), [HM.white, HM.yellow, HM.blue][i]);
+      add('sphere', new Xf().t(lx, y + 0.06, lz).s(0.08), HM.lampOn);
+    }
+  } else if (k === 'rugpile') {
+    for (let i = 0; i < 7; i++) add('box', new Xf().t(b.x + (hrand(i, b.x) - 0.5) * 0.12, 0.03 + i * 0.06, b.z + (hrand(b.z, i) - 0.5) * 0.12).ry((hrand(i, i) - 0.5) * 0.08).s(b.w - 0.1, 0.05, b.d - 0.1), HM.rug[i % HM.rug.length]);
+  } else if (k === 'framestand') {
+    add('box', new Xf().t(b.x, b.h / 2, b.z).s(0.06, b.h, b.d), HM.black);
+    add('box', new Xf().t(b.x, 0.04, b.z).s(b.w, 0.08, b.d), HM.black);
+    [0, 1, 2].forEach((i) => {
+      const z = b.z - b.d / 2 + 0.25 + i * 0.36, y = 0.7 + (i % 2) * 0.45;
+      for (const sx of [-1, 1]) {
+        add('box', new Xf().t(b.x + sx * 0.05, y, z).s(0.03, 0.42, 0.34), HM.black);
+        add('quad', new Xf().t(b.x + sx * 0.068, y, z).ry(sx * Math.PI / 2).s(0.28, 0.36, 1), useTex({ c: [1, 1, 1], s: 0.2, h: 20, ns: 1 }, 'h_art' + ((i + (sx > 0 ? 1 : 0)) % 3)));
+      }
+    });
+  } else if (k === 'plantstand') {
+    add('box', new Xf().t(b.x, 0.3, b.z).s(b.w, 0.6, b.d), HM.birch);
+    add('box', new Xf().t(b.x, 0.75, b.z - b.d / 4).s(b.w, 0.3, b.d / 2), HM.birch);
+    for (let i = 0; i < 4; i++) {
+      const x = b.x - b.w / 2 + 0.2 + i * ((b.w - 0.4) / 3), z = b.z + (i % 2 ? 0.2 : -0.25), y = i % 2 ? 0.6 : 0.9;
+      add('cyl', new Xf().t(x, y, z).s(0.22, 0.2, 0.22), HM.white);
+      add('sphere', new Xf().t(x, y + 0.36, z).s(0.26, 0.3, 0.26), HM.leaf);
+    }
+  } else if (k === 'rack') {
+    // 倉庫の棚：青い柱とオレンジのはり。段ごとに段ボール箱
+    const g = new Xf().t(b.x, 0, b.z).ry(Math.PI / 2);   // 長い向き（z）をローカル x に
+    const len = b.d, th = b.w, n = Math.round(len / 2.5);
+    for (let i = 0; i <= n; i++) for (const sz of [-1, 1]) add('box', g.clone().t(-len / 2 + i * (len / n), b.h / 2, sz * (th / 2 - 0.04)).s(0.08, b.h, 0.08), HM.rackBlue);
+    const levels = [0.12, 1.3, 2.5, 3.65];
+    for (const y of levels) for (const sz of [-1, 1]) add('box', g.clone().t(0, y, sz * (th / 2 - 0.04)).s(len, 0.1, 0.06), HM.rackOrange);
+    for (const [j, y] of levels.entries()) {
+      if (j === 3) continue;
+      for (let i = 0; i < n * 2; i++) {
+        const r = hrand(b.x, i, j), bw = 0.7 + 0.45 * r, bh = 0.35 + 0.55 * hrand(i, b.x, j), bd = th - 0.15;
+        const x = -len / 2 + (i + 0.5) * (len / (n * 2));
+        add('box', g.clone().t(x, y + 0.05 + bh / 2, 0).s(Math.min(bw, len / (n * 2) - 0.05), bh, bd), r < 0.5 ? HM.cardboard : HM.cardboard2);
+        add('box', g.clone().t(x, y + 0.05 + bh * 0.7, th / 2 - 0.07).s(0.22, 0.12, 0.01), HM.label);
+        add('box', g.clone().t(x, y + 0.05 + bh * 0.7, -th / 2 + 0.07).s(0.22, 0.12, 0.01), HM.label);
+      }
+    }
+  } else if (k === 'pallet') {
+    const g = new Xf().t(b.x, 0, b.z).ry(b.rot || 0);
+    add('box', g.clone().t(0, 0.07, 0).s(b.w, 0.14, b.d), HM.birch);
+    add('box', g.clone().t(-0.15, 0.45, 0).s(b.w - 0.4, 0.62, b.d - 0.1), HM.cardboard);
+    add('box', g.clone().t(0.35, 0.36, 0.05).s(0.42, 0.44, b.d - 0.2), HM.cardboard2);
+    add('box', g.clone().t(0, 0.92, 0).s(b.w - 0.6, 0.32, b.d - 0.3), HM.cardboard2);
+    add('box', g.clone().t(-0.15, 0.55, b.d / 2 - 0.04).s(0.3, 0.16, 0.01), HM.label);
+  } else if (k === 'trolley') {
+    const g = new Xf().t(b.x, 0, b.z).ry(b.rot || 0);
+    add('box', g.clone().t(0, 0.24, 0).s(b.w, 0.05, b.d), HM.steel);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add('box', g.clone().t(sx * (b.w / 2 - 0.08), 0.1, sz * (b.d / 2 - 0.12)).s(0.06, 0.2, 0.12), HM.black);
+    for (const sx of [-1, 1]) add('box', g.clone().t(sx * (b.w / 2 - 0.03), 0.62, -b.d / 2 + 0.03).s(0.03, 0.8, 0.03), HM.steel);
+    add('box', g.clone().t(0, 1.0, -b.d / 2 + 0.03).s(b.w, 0.03, 0.03), HM.yellow);
+    add('box', g.clone().t(0, 0.45, 0.1).s(b.w - 0.12, 0.36, b.d - 0.5), HM.cardboard);
+  } else if (k === 'bistro') {
+    add('box', new Xf().t(b.x, b.h / 2, b.z).s(b.w, b.h, b.d), HM.yellow);
+    add('box', new Xf().t(b.x, b.h, b.z).s(b.w + 0.06, 0.04, b.d + 0.06), HM.steel);
+    add('box', new Xf().t(b.x - 0.1, b.h + 0.22, b.z - 0.6).s(0.4, 0.4, 0.6), HM.steel);
+    add('box', new Xf().t(b.x + b.w / 2 + 0.001, 0.5, b.z).s(0.01, 0.6, b.d - 0.2), HM.blue);
+  } else if (k === 'hightable') {
+    add('cyl', new Xf().t(b.x, 0, b.z).s(0.5, 0.04, 0.5), HM.black);
+    add('cyl', new Xf().t(b.x, 0, b.z).s(0.06, b.h, 0.06), HM.black);
+    add('cyl', new Xf().t(b.x, b.h - 0.03, b.z).s(b.w, 0.04, b.w), HM.white);
+  } else if (k === 'bagstand') {
+    for (const sx of [-1, 1]) add('box', new Xf().t(b.x + sx * (b.w / 2 - 0.03), b.h / 2, b.z).s(0.04, b.h, b.d), HM.steel);
+    for (let i = 0; i < 6; i++) add('box', new Xf().t(b.x, 0.15 + i * 0.13, b.z).s(b.w - 0.1, 0.1, b.d - 0.06), i < 4 ? HM.blue : HM.yellow);
+  }
+}
+// LIAR HOME の床の通り道・矢印・看板・天井のダクトなど（ぶつからない飾り）
+function buildHomeExtras(add, onWall, boxOnWall) {
+  const D = DECOR;
+  // 床の通り道（少し明るい帯）と、白い矢印（1つの形にまとめる）
+  const pts = D.path;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], len = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(x1 - x0, z1 - z0);
+    add('box', new Xf().t((x0 + x1) / 2, 0.006, (z0 + z1) / 2).ry(a).s(2.0, 0.012, len), HM.path);
+    add('box', new Xf().t(x0, 0.006, z0).ry(a).s(2.0, 0.012, 2.0), HM.path);
+  }
+  const ag = newGeo(), up = [0, 1, 0];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], len = Math.hypot(x1 - x0, z1 - z0);
+    const ux = (x1 - x0) / len, uz = (z1 - z0) / len, px = -uz, pz = ux, s = 0.42;
+    for (let t = 1.6; t < len - 0.8; t += 3.4) {
+      const cx = x0 + ux * t, cz = z0 + uz * t;
+      // 矢印の先（テクスチャの上）が進む向き
+      const P = (a, b) => [cx + ux * a * s + px * b * s, 0.016, cz + uz * a * s + pz * b * s];
+      quadPush(ag, P(-1, -1), P(-1, 1), P(1, 1), P(1, -1), up, up, up, up, [0, 1], [1, 1], [1, 0], [0, 0]);
+    }
+  }
+  if (R) R.addMesh('home:arrows', ag);
+  add('home:arrows', new Xf(), HM.arrow);
+  // ソファの部屋のラグ
+  for (const r of D.rugs) add('box', new Xf().t(r.x, 0.008, r.z).s(r.w, 0.016, r.d), HM.rug[r.tint % HM.rug.length]);
+  // 部屋ごとの壁の色（ソファ・ベッド・キッチンの後ろ）
+  for (const p of D.panels) {
+    const m = HM.paint[p.tint % HM.paint.length];
+    if (p.side === 'W') add('box', new Xf().t(-HALF_W + 0.012, 1.5, p.pos).s(0.02, 3.0, p.w), m);
+    else if (p.side === 'E') add('box', new Xf().t(p.x - 0.012, 1.5, p.pos).s(0.02, 3.0, p.w), m);
+    else if (p.side === 'N') add('box', new Xf().t(p.pos, 1.3, -HALF_D + 0.012).s(p.w, 2.6, 0.02), m);
+    else add('box', new Xf().t(p.x - 0.012, 1.5, p.z).s(0.02, 3.0, p.w), m);
+  }
+  // 売り場の番号の看板（天井からつるす。両面）
+  for (const g of D.signs) {
+    const m = hsign('h_sec' + g.n);
+    add('quad', new Xf().t(g.x, 3.25, g.z + 0.01).s(1.6, 0.8, 1), m);
+    add('quad', new Xf().t(g.x, 3.25, g.z - 0.01).ry(Math.PI).s(1.6, 0.8, 1), m);
+    for (const o of [-0.7, 0.7]) add('box', new Xf().t(g.x + o, 3.95, g.z).s(0.01, 0.6, 0.01), HM.black);
+  }
+  // 倉庫の通路の番号（棚のはしの上）と、床の黄色い線
+  for (const a of D.aisles) {
+    const m = hsign('h_aisle' + a.n);
+    add('quad', new Xf().t(a.x, 4.05, a.z1 + 0.02).s(0.5, 0.5, 1), m);
+    add('quad', new Xf().t(a.x, 4.05, a.z0 - 0.02).ry(Math.PI).s(0.5, 0.5, 1), m);
+    for (const sx of [-1, 1]) add('box', new Xf().t(a.x + sx * 0.85, 0.008, (a.z0 + a.z1) / 2).s(0.1, 0.016, a.z1 - a.z0 + 0.6), HM.line);
+  }
+  // 近道の看板（すき間の上）
+  for (const c of D.shortcuts) {
+    const m = hsign('h_shortcut');
+    if (c.axis === 'z') {
+      add('quad', new Xf().t(c.x + 0.48, 2.5, c.z).ry(Math.PI / 2).s(1.1, 0.41, 1), m);
+      add('quad', new Xf().t(c.x - 0.48, 2.5, c.z).ry(-Math.PI / 2).s(1.1, 0.41, 1), m);
+    } else {
+      add('quad', new Xf().t(c.x, 2.5, c.z + 0.17).s(1.1, 0.41, 1), m);
+      add('quad', new Xf().t(c.x, 2.5, c.z - 0.17).ry(Math.PI).s(1.1, 0.41, 1), m);
+    }
+  }
+  // エリアの看板（入口の上）
+  const zs = (k) => useTex({ c: [1, 1, 1], s: 0.3, h: 40, ns: 1 }, 'zs_' + k);
+  add('quad', new Xf().t(-26.9, 3.35, 0.17).s(2.0, 0.5, 1), zs('living'));
+  add('quad', new Xf().t(-11.17, 3.35, -18.5).ry(-Math.PI / 2).s(2.0, 0.5, 1), zs('bed'));
+  add('quad', new Xf().t(10.83, 3.35, -4).ry(-Math.PI / 2).s(2.0, 0.5, 1), zs('food'));
+  add('quad', new Xf().t(28.5, 3.35, -0.17).ry(Math.PI).s(2.0, 0.5, 1), zs('market'));
+  add('quad', new Xf().t(11.17, 3.35, 18).ry(Math.PI / 2).s(2.0, 0.5, 1), zs('ware'));
+  add('quad', new Xf().t(-10.83, 3.35, 12).ry(Math.PI / 2).s(2.0, 0.5, 1), zs('exit'));
+  // 店の看板・案内（入口の通路）
+  add('quad', new Xf().t(-21.5, 3.15, 0.17).s(5.2, 1.3, 1), HM.logo);
+  add('quad', new Xf().t(-23.5, 2.2, 4.39).ry(Math.PI).s(3.2, 0.8, 1), HM.logo);
+  add('quad', new Xf().t(-30.2, 2.35, 4.39).ry(Math.PI).s(1.9, 0.71, 1), hsign('h_follow'));
+  // 外の出入口（ガラスの扉と看板）
+  for (const d of D.doors) {
+    boxOnWall(d.side, d.pos, 1.3, 3.0, 2.6, 0.06, HM.steel);
+    boxOnWall(d.side, d.pos, 1.25, 2.8, 2.4, 0.09, HM.glass);
+    boxOnWall(d.side, d.pos, 1.25, 0.05, 2.4, 0.1, HM.steel);
+    onWall(d.side, d.pos, 2.95, 1.8, 0.68, hsign('h_' + d.sign, [0.3, 0.3, 0.3]));
+  }
+  // レストラン：メニュー・トレー返却・ビストロ
+  onWall('S', 16.2, 3.0, 3.6, 1.35, HM.menu); onWall('S', 23.8, 3.0, 3.6, 1.35, HM.menu);
+  onWall('E', -2.6, 2.45, 1.4, 0.52, hsign('h_trays'));
+  onWall('W', 10, 2.6, 2.6, 0.97, hsign('h_bistro'));
+  // レジの番号の灯り（レジのはしの柱の上）
+  for (const b of BOXES) if (b.kind === 'checkout') {
+    const m = hsign('h_lane' + b.lane, [0.5, 0.5, 0.5]);
+    add('box', new Xf().t(b.x + 1.52, 2.55, b.z - 0.32).s(0.42, 0.42, 0.42), HM.black);
+    add('quad', new Xf().t(b.x + 1.52, 2.55, b.z - 0.1).s(0.36, 0.36, 1), m);
+    add('quad', new Xf().t(b.x + 1.52, 2.55, b.z - 0.54).ry(Math.PI).s(0.36, 0.36, 1), m);
+  }
+  // 天井の太いダクト（銀色）と、倉庫の天井の梁
+  for (const z of [-17, -6.5, 6.5, 17]) add('cyl', new Xf().t(-HALF_W, WALL_H - 0.55, z).rz(-Math.PI / 2).s(0.55, MAP_W, 0.55), HM.duct);
+  for (const x of [-9, 0, 9]) add('box', new Xf().t(x, WALL_H - 0.2, 11).s(0.25, 0.4, 22), HM.black);
+}
+
+// ---- マップの見た目（マップごとに1回だけ作る）----
+const SCENES = {};
+let staticDraws = [];   // 今のマップの見た目
+function buildScene(id) {
+  useMap(id);
+  const draws = [];
+  const add = (mesh, xf, mat) => draws.push([mesh, xf.m, mat]);
+  const ZMm = id === 'home' ? HZM : ZM;   // エリアごとの床・壁・天井
   const T = 0.3;
   // 床と天井（エリアごと）
   for (const [k, z] of Object.entries(ZONES)) {
     const cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2, w = z.x1 - z.x0, d = z.z1 - z.z0;
-    add('box', new Xf().t(cx, -0.05, cz).s(w, 0.1, d), ZM[k].floor);
-    add('box', new Xf().t(cx, WALL_H + 0.05, cz).s(w, 0.1, d), ZM[k].ceil);
+    add('box', new Xf().t(cx, -0.05, cz).s(w, 0.1, d), ZMm[k].floor);
+    add('box', new Xf().t(cx, WALL_H + 0.05, cz).s(w, 0.1, d), ZMm[k].ceil);
   }
+  if (id === 'lab') {
   // 水を抜いたプールの底（青いタイルとコースの線）
   add('box', new Xf().t((POOL.x0 + POOL.x1) / 2, -0.04, (POOL.z0 + POOL.z1) / 2).s(POOL.x1 - POOL.x0, 0.1, POOL.z1 - POOL.z0), XM.poolFloor);
   for (let x = POOL.x0 + 2.1; x < POOL.x1 - 1; x += 2.1) add('box', new Xf().t(x, 0.015, (POOL.z0 + POOL.z1) / 2).s(0.22, 0.02, POOL.z1 - POOL.z0 - 2), XM.lane);
@@ -592,19 +1071,20 @@ const staticDraws = [];
     const alongX = lz === POOL.z0 || lz === POOL.z1;
     for (const o of [-1.02, 1.02]) add('box', new Xf().t(lx + (alongX ? o : 0), 0.55, lz + (alongX ? 0 : o)).s(0.05, 1.1, 0.05), XM.ladder);
   }
+  }
   // 壁：エリアの境目は両側で壁紙を変える
-  const wallPiece = (x, z, w, d, h, zone) => add('box', new Xf().t(x, h / 2, z).s(w, h, d), ZM[zone].wall);
+  const wallPiece = (x, z, w, d, h, zone) => add('box', new Xf().t(x, h / 2, z).s(w, h, d), ZMm[zone].wall);
   const splitAt = (a0, a1, cuts) => {
     const pts = [a0, ...cuts.filter((c) => c > a0 + 0.05 && c < a1 - 0.05), a1];
     return pts.slice(1).map((p, i) => [pts[i], p]);
   };
-  const custom = (name, g, mat) => { if (R) R.addMesh(name, g); add(name, new Xf(), mat); };
+  const custom = (name, g, mat) => { name = id + ':' + name; if (R) R.addMesh(name, g); add(name, new Xf(), mat); };
   for (const b of BOXES) {
     if (b.kind !== 'zwall' && b.kind !== 'iwall') continue;
     if (b.arc !== undefined) continue;   // 曲がった壁は下でなめらかな形にして描く
     if (b.rot) {
       // 斜めの壁
-      add('box', new Xf().t(b.x, b.h / 2, b.z).ry(b.rot).s(b.w, b.h, b.d), ZM[zoneOf(b.x, b.z)].wall);
+      add('box', new Xf().t(b.x, b.h / 2, b.z).ry(b.rot).s(b.w, b.h, b.d), ZMm[zoneOf(b.x, b.z)].wall);
       continue;
     }
     const alongX = b.w > b.d;
@@ -630,8 +1110,8 @@ const staticDraws = [];
     const byZone = {};
     for (const a of ARCS) arcBandGeo(byZone[a.zone] || (byZone[a.zone] = newGeo()), a.cx, a.cz, a.r, a.a0, a.a1, 0, a.h, T);
     for (const [k, g] of Object.entries(byZone)) {
-      const m = ZM[k].wall;
-      custom('arcwall_' + k, g, texVariant(m, { tm: 4, ts: m.ts }));
+      const m = ZMm[k].wall;
+      custom('arcwall_' + k, g, m.ts ? texVariant(m, { tm: 4, ts: m.ts }) : m);
     }
   }
   // 出入り口の上の壁：エリアの境目はアーチ、部屋の中の壁は平ら
@@ -649,10 +1129,10 @@ const staticDraws = [];
         headerGeo(G(k), hd.axis, hd.c, hd.w, hd.at - T / 2, hd.at + T / 2, [[hd.at - T / 2, -1], [hd.at + T / 2, 1]], hd.arch);
       }
     }
-    for (const [k, g] of Object.entries(byZone)) custom('header_' + k, g, ZM[k].wall);
+    for (const [k, g] of Object.entries(byZone)) custom('header_' + k, g, ZMm[k].wall);
   }
   // 天井の梁・輪（天井が平らな箱に見えないように）
-  {
+  if (id === 'lab') {
     // 駐車場：柱の列の上を通るコンクリートの梁
     add('box', new Xf().t(-21.5, WALL_H - 0.3, 11).s(21, 0.6, 0.55), XM.concrete);
     for (const x of [-27.3, -20.5, -13.7]) add('box', new Xf().t(x, WALL_H - 0.25, 11).s(0.5, 0.5, 22), XM.concrete);
@@ -696,6 +1176,16 @@ const staticDraws = [];
       // 駐車場：オレンジ色の灯り
       add('box', new Xf().t(l.x, WALL_H - 0.1, l.z).s(2.4, 0.08, 0.2), MAT.dark);
       add('box', new Xf().t(l.x, WALL_H - 0.15, l.z).s(2.2, 0.05, 0.1), XM.sodium);
+    } else if (l.kind === 'pendant') {
+      // レストラン：コードでつるした丸いランプ
+      add('cyl', new Xf().t(l.x, WALL_H - 1.6, l.z).s(0.015, 1.6, 0.015), HM.black);
+      add('cone', new Xf().t(l.x, WALL_H - 1.75, l.z).s(0.55, 0.22, 0.55), HM.white);
+      add('sphere', new Xf().t(l.x, WALL_H - 1.78, l.z).s(0.16), HM.lampOn);
+    } else if (l.kind === 'ftube') {
+      // 倉庫：長い蛍光灯
+      add('box', new Xf().t(l.x, WALL_H - 0.5, l.z).s(0.22, 0.08, 3.0), HM.steel);
+      add('box', new Xf().t(l.x, WALL_H - 0.55, l.z).s(0.12, 0.04, 2.9), HM.tubeOn);
+      for (const o of [-1.2, 1.2]) add('box', new Xf().t(l.x, WALL_H - 0.25, l.z + o).s(0.01, 0.5, 0.01), HM.black);
     } else if (l.kind === 'spot') {
       // ロビー：作品を照らすスポットライト
       add('cyl', new Xf().t(l.x, WALL_H - 0.3, l.z).s(0.24, 0.3, 0.24), MAT.dark);
@@ -705,6 +1195,7 @@ const staticDraws = [];
       add('box', new Xf().t(l.x, WALL_H - 0.065, l.z).s(1.2, 0.02, 0.56), l.warm ? MAT.ceilWarm : MAT.ceilLight);
     }
   }
+  if (id === 'lab') {
   // パーティールーム：丸いステージ・ミラーボール・壁のネオン
   add('cyl', new Xf().t(STAGE.x, 0, STAGE.z).s(STAGE.r * 2 + 0.3, 0.025, STAGE.r * 2 + 0.3), MAT.stageRim);
   add('cyl', new Xf().t(STAGE.x, 0, STAGE.z).s(STAGE.r * 2, 0.03, STAGE.r * 2), MAT.stage);
@@ -722,8 +1213,11 @@ const staticDraws = [];
     add('box', new Xf().t(b.x + sx * c, 0.012, b.z - sx * sn).ry(b.rot).s(0.1, 0.02, 4.8), MAT.white);
   }
   add('box', new Xf().t(-21.5, 0.012, 11).s(20, 0.02, 0.14), MAT.hazard);
-  // 障害物・小物
-  for (const b of BOXES) propBox(add, b);
+  }
+  // 障害物・小物（LIAR HOME の小さな箱は、素材ごとに1つの形にまとめて描く回数を減らす）
+  const bat = makeBatcher();
+  const addH = id === 'home' ? (mesh, xf, mat) => (mesh === 'box' && bat.ok(mat) ? bat.box(xf, mat) : add(mesh, xf, mat)) : add;
+  for (const b of BOXES) propBox(addH, b);
   for (const v of VENDING) {
     add('quad', new Xf().t(v.x, 1.0, v.z).ry(v.face).t(0, 0, 0.405).s(0.72, 1.6, 1), MAT.vendFront);
     add('box', new Xf().t(v.x, 1.86, v.z).ry(v.face).t(0, 0, 0.3).s(0.7, 0.05, 0.25), MAT.vendTop);
@@ -743,6 +1237,9 @@ const staticDraws = [];
     if (side === 'W') add('box', new Xf().t(-HALF_W + dep / 2, y, pos).s(dep, h, w), mat);
     if (side === 'E') add('box', new Xf().t(HALF_W - dep / 2, y, pos).s(dep, h, w), mat);
   };
+  if (id === 'home') buildHomeExtras(addH, onWall, boxOnWall);
+  bat.flush(custom);
+  if (id === 'lab') {
   // 閉ざされた扉と非常口の表示
   const door = (side, pos) => {
     boxOnWall(side, pos, 1.17, 1.72, 2.34, 0.05, MAT.frame);
@@ -774,11 +1271,15 @@ const staticDraws = [];
     add('cyl', new Xf().t(x, 0.0, z).s(0.2, 0.52, 0.2), MAT.ext);
     add('cyl', new Xf().t(x, 0.52, z).s(0.08, 0.1, 0.08), MAT.dark);
   }
-})();
+  }
+  return draws;
+}
 
 // ---- 床の光の地図：エリアごとの明るさと、光のたまり（薄暗い所・明るい所・色のついた光）----
 //  値は「明るさ÷2」（0.5でふつう）。ぼかしてから床・壁・人に掛ける
-(function makeLightMap() {
+const LIGHTMAPS = {};
+function makeLightMap(id) {
+  useMap(id);
   const PX = 6, W = MAP_W * PX, H = MAP_D * PX;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
@@ -787,6 +1288,9 @@ const staticDraws = [];
   const base = {
     back: [0.4, 0.36, 0.2], hosp: [0.62, 0.63, 0.65], pool: [0.6, 0.67, 0.7],
     park: [0.19, 0.18, 0.16], hall: [0.27, 0.26, 0.26], party: [0.15, 0.12, 0.21],
+    // LIAR HOME：明るい売り場、少し暗い倉庫、あたたかいレストラン
+    living: [0.36, 0.34, 0.31], bed: [0.35, 0.33, 0.3], food: [0.34, 0.31, 0.27],
+    exit: [0.38, 0.38, 0.37], ware: [0.27, 0.28, 0.3], market: [0.39, 0.39, 0.38],
   };
   for (const [k, z] of Object.entries(ZONES)) {
     const [px0, py1] = toPx(z.x0, z.z0), [px1, py0] = toPx(z.x1, z.z1);
@@ -798,6 +1302,21 @@ const staticDraws = [];
     g.addColorStop(0, col(...rgb, a)); g.addColorStop(1, col(...rgb, 0));
     x.fillStyle = g; x.beginPath(); x.arc(px, py, r * PX, 0, 7); x.fill();
   };
+  if (id === 'home') {
+    // スポットライトの下・ランプの下・蛍光灯の下が少し明るい
+    for (const l of CEIL_LIGHTS) {
+      if (l.kind === 'spot') pool(l.x, l.z, 2.4, [0.08, 0.07, 0.05]);
+      else if (l.kind === 'pendant') pool(l.x, l.z, 2.2, [0.16, 0.12, 0.06]);
+      else if (l.kind === 'ftube') pool(l.x, l.z, 2.6, [0.09, 0.1, 0.11]);
+    }
+    for (const b of BOXES) if (b.kind === 'lampstand' || b.kind === 'flamp' || b.kind === 'nstand') pool(b.x, b.z, 1.6, [0.14, 0.1, 0.05]);
+    // 倉庫の棚のあいだは暗い
+    x.globalCompositeOperation = 'multiply';
+    for (const b of BOXES) if (b.kind === 'rack') {
+      const [px0, py1] = toPx(b.x - 1.4, b.z - b.d / 2), [px1, py0] = toPx(b.x + 1.4, b.z + b.d / 2);
+      x.fillStyle = 'rgba(190,190,190,1)'; x.fillRect(px0, py0, px1 - px0, py1 - py0);
+    }
+  } else {
   // プールの天窓の真下はいちばん明るい
   pool(17, -11.25, 6, [0.2, 0.24, 0.26]); pool(26.5, -11.25, 6, [0.2, 0.24, 0.26]);
   // 駐車場：オレンジの灯りの下だけ明るい
@@ -810,14 +1329,26 @@ const staticDraws = [];
   // バックルーム：ところどころ蛍光灯が弱い（暗いむら）
   x.globalCompositeOperation = 'multiply';
   for (const [wx, wz] of [[-27, -18], [-17, -6], [-30, -4], [-14, -15]]) pool(wx, wz, 3.5, [0.55, 0.55, 0.55]);
+  }
   x.globalCompositeOperation = 'source-over';
   // ぼかす（小さくしてから戻す）
   const s1 = document.createElement('canvas'); s1.width = W / 6; s1.height = H / 6;
   s1.getContext('2d').drawImage(c, 0, 0, s1.width, s1.height);
   const out = document.createElement('canvas'); out.width = 256; out.height = 256;
   const o = out.getContext('2d'); o.imageSmoothingEnabled = true; o.drawImage(s1, 0, 0, 256, 256);
-  R.setLightMap(out, -HALF_W, -HALF_D, MAP_W, MAP_D);
-})();
+  return R.setLightMap(out, -HALF_W, -HALF_D, MAP_W, MAP_D);
+}
+// 遊ぶマップを切りかえる（見た目・光の地図・当たり判定）。はじめは「施設」
+function setClientMap(id) {
+  if (!MAPS[id]) id = 'lab';
+  if (!SCENES[id]) SCENES[id] = buildScene(id);
+  if (!LIGHTMAPS[id]) LIGHTMAPS[id] = makeLightMap(id);
+  useMap(id);
+  staticDraws = SCENES[id];
+  R.useLightMap(LIGHTMAPS[id]);
+  S.mapId = id;
+}
+setClientMap('lab');
 
 // ---- ロビーの部屋（バックルーム風の待機室）----
 TEX.monitor = R.texture(monitorTex());
@@ -922,11 +1453,12 @@ function updateMonitor() {
   const s = lb.settings;
   const pl = { easy: 'イージー', normal: 'ノーマル', hard: 'ハード', custom: 'カスタム' }[s.preset];
   R.updateTexture(TEX.readyCount, readyTex(act.filter((p) => p.ready).length, act.length));
-  const key = JSON.stringify([ROOM, act.map((p) => [p.name, p.ready, p.ww])]);
+  const key = JSON.stringify([ROOM, s.map, act.map((p) => [p.name, p.ready, p.ww])]);
   if (key === ledKey) return;
   ledKey = key;
   R.updateTexture(TEX.led, ledBoardTex({
     room: ROOMS ? ROOM : '',
+    map: (MAP_LIST.find((m) => m.id === s.map) || MAP_LIST[0]).en,
     players: act.map((p) => ({ name: p.name, ready: p.ready, ww: p.ww })),
     ready: act.filter((p) => p.ready).length, total: act.length, solo: !OFFLINE && act.length === 1,
   }));
@@ -1196,6 +1728,7 @@ function onMessage(m) {
 
 function onPhase(m) {
   const prev = S.phase;
+  if (m.map && m.map !== S.mapId) setClientMap(m.map);
   if (m.phase !== 'lobby' && recordOpen()) closeRecord();   // 記録はロビーでだけ
   S.phase = m.phase; S.inGame = !!m.inGame; S.role = m.role || null; S.sym = m.sym || null;
   S.alive = m.alive !== false; S.practice = !!m.practice; S.quit = !!m.quit;
@@ -2365,7 +2898,7 @@ function frame() {
         const silent = a.endsWith(':moonwalk') && !a.startsWith('burst');
         const steppy = a === 'walk' || a === 'run' || a.startsWith('rel') || a === 'stumble';
         if (steppy && !silent && d2xz(c, cam) < 196 && stepBudget(t)) {
-          const tile = S.phase !== 'lobby' && ['hosp', 'pool', 'hall', 'park'].includes(zoneOf(c.x, c.z));
+          const tile = S.phase !== 'lobby' && (S.mapId === 'home' || ['hosp', 'pool', 'hall', 'park'].includes(zoneOf(c.x, c.z)));
           play(tile ? 'stepTile' : 'stepCarpet', c.x, c.z, { near: 1, far: a === 'run' ? 16 : 10, vol: a === 'run' ? 0.8 : 0.5 });
         }
       }
@@ -2394,6 +2927,7 @@ function frame() {
   });
   const inLobby = S.phase === 'lobby';
   const statics = inLobby ? lobbyDraws : staticDraws;
+  R.useLightMap(LIGHTMAPS[S.mapId] || null);
   const d2 = (c) => (c.x - cam.pos[0]) ** 2 + (c.z - cam.pos[2]) ** 2;
   if ((!isTouch || frameNo % 2 === 0) && R.beginShadow()) {
     for (const [mesh, m, mat] of statics) R.draw(mesh, m, mat);
@@ -2505,15 +3039,17 @@ function drawTitle(t, dt) {
     c.pose = blendPose(st, poseFor('walk', sec, c), 'walk', dt);
     list.push(c);
   });
+  const tDraws = SCENES.lab;   // タイトルはいつも「施設」の駐車場
+  R.useLightMap(LIGHTMAPS.lab);
   if ((!isTouch || frameNo % 2 === 0) && R.beginShadow()) {
-    for (const [mesh, m, mat] of staticDraws) R.draw(mesh, m, mat);
+    for (const [mesh, m, mat] of tDraws) R.draw(mesh, m, mat);
     for (const c of list) drawChar(R, c, sec, 1);
     R.endShadow();
   }
   frameNo++;
   R.lightMapOn = true;
   R.begin(vp, eye, [], cfg.fog, cfg.fogR);
-  for (const [mesh, m, mat] of staticDraws) R.draw(mesh, m, mat);
+  for (const [mesh, m, mat] of tDraws) R.draw(mesh, m, mat);
   if (!R.shadowOk) { R.blend(true); for (const c of list) drawBlob(R, c); R.blend(false); }
   for (const c of list) drawChar(R, c, sec, c === hero ? 0 : 1);
   R.finish(0.9);
@@ -2814,11 +3350,12 @@ function updateHud(specTarget) {
     if (playing && S.lastBullets != null && b > S.lastBullets) play('reload', undefined, undefined, { vol: 0.8 });
     S.lastBullets = b;
     let dots = '';
-    for (let i = 0; i < RULES.bulletsMax; i++) dots += `<i class="${i < b ? '' : 'e'}"></i>`;
+    const bm = me.bm || RULES.bulletsMax;
+    for (let i = 0; i < bm; i++) dots += `<i class="${i < b ? '' : 'e'}"></i>`;
     st.classList.add('w');
-    st.innerHTML = `<div class="symRow"><span class="sym">監視員</span><span class="pct" style="color:#fff">${b}<small style="font-size:12px;color:#aaa"> / ${RULES.bulletsMax}</small></span></div>` +
+    st.innerHTML = `<div class="symRow"><span class="sym">監視員</span><span class="pct" style="color:#fff">${b}<small style="font-size:12px;color:#aaa"> / ${bm}</small></span></div>` +
       `<div class="ammo">${dots}</div>` +
-      (b < RULES.bulletsMax ? `<div class="segs" style="padding:2px"><i class="on" style="flex:none;width:${(me.rg || 0) * 100}%;height:4px;background:#ddd"></i></div>` : '') +
+      (b < bm ? `<div class="segs" style="padding:2px"><i class="on" style="flex:none;width:${(me.rg || 0) * 100}%;height:4px;background:#ddd"></i></div>` : '') +
       `<div class="stRow"><span class="st${me.rcd > 0 ? '' : ' ok'}">${me.rcd > 0 ? `点呼 ${Math.ceil(me.rcd / 1000)}秒` : '点呼OK'}</span></div>`;
     const rb = $('tbRoll'); if (rb) { rb.classList.toggle('cd', me.rcd > 0); setNum(rb, me.rcd > 0 ? Math.ceil(me.rcd / 1000) : ''); }
     const sb = $('tbShoot'); if (sb) sb.classList.toggle('cd', b <= 0);
@@ -2902,17 +3439,20 @@ $('barWatcher').addEventListener('click', toggleWatcher);
 // ---- ロビーのPC：マッチ設定 ----
 // 変えた内容は下書き（setDraft）に入れておき、「OK」（または準備完了・練習開始）で決定。「閉じる」なら取り消し
 let setDraft = null;
-const SET_LIMIT = { time: [60, 600, 30], npc: [NPC_MIN, NPC_MAX, 5], watchers: [1, 4, 1], bots: [1, MAX_PLAYERS - 1, 1] };
+const SET_LIMIT = { time: [60, 600, 30], npc: [NPC_MIN, NPC_MAX, 5], watchers: [1, 4, 1], bots: [1, MAX_PLAYERS - 1, 1], bullets: [1, 6, 1], regen: [10, 60, 1] };
+// 弾が1発回復するまでの秒数は、この中から選ぶ（はじめは23秒）
+const REGEN_STEPS = [10, 15, 20, 23, 30, 40, 50, 60];
 const fmtMin = (sec) => `${Math.floor(sec / 60)}分${sec % 60 ? '30秒' : ''}`;
+const mapName = (id) => (MAP_LIST.find((m) => m.id === id) || MAP_LIST[0]).name;
 function settingsOpen() { return !$('settingsModal').classList.contains('hidden'); }
 function closeSettings() { $('settingsModal').classList.add('hidden'); setDraft = null; }
 function draftChanged() {
   const s = S.lobby && S.lobby.settings;
-  return !!(s && setDraft && ['preset', 'time', 'npc', 'watchers', 'bots'].some((k) => (setDraft[k] ?? 0) !== (s[k] ?? 0)));
+  return !!(s && setDraft && ['preset', 'time', 'npc', 'watchers', 'bots', 'map', 'bullets', 'regen'].some((k) => (setDraft[k] ?? 0) !== (s[k] ?? 0)));
 }
 function applyDraft() {
   if (!S.host || !setDraft || !draftChanged()) return;
-  send({ t: 'settings', preset: setDraft.preset, time: setDraft.time, npc: setDraft.npc, watchers: setDraft.watchers, bots: setDraft.bots });
+  send({ t: 'settings', preset: setDraft.preset, time: setDraft.time, npc: setDraft.npc, watchers: setDraft.watchers, bots: setDraft.bots, map: setDraft.map, bullets: setDraft.bullets, regen: setDraft.regen });
 }
 function renderSettings() {
   const lb = S.lobby;
@@ -2924,19 +3464,21 @@ function renderSettings() {
   $('setNpcV').textContent = `${d.npc}体`;
   $('setWatchersV').textContent = `${d.watchers}人`;
   $('setBotsV').textContent = `${d.bots || 2}体`;
+  $('setMapV').textContent = mapName(d.map);
+  $('setBulletsV').textContent = `${d.bullets ?? RULES.bulletsMax}発`;
+  $('setRegenV').textContent = `${d.regen ?? RULES.bulletRegen}秒で1発`;
   for (const el of document.querySelectorAll('#setPanel .stp')) {
-    const k = el.dataset.k, [lo, hi] = SET_LIMIT[k], v = d[k] ?? lo;
+    const k = el.dataset.k;
+    if (k === 'map') { el.children[0].disabled = el.children[2].disabled = !host; continue; }
+    const [lo, hi] = SET_LIMIT[k], v = d[k] ?? (k === 'bullets' ? RULES.bulletsMax : k === 'regen' ? RULES.bulletRegen : lo);
     el.children[0].disabled = !host || v <= lo;
     el.children[2].disabled = !host || v >= hi;
   }
   const act = lb.players.filter((p) => p.conn);
   const me = lb.players.find((p) => p.pid === S.pid) || null;
-  const hostP = lb.players.find((p) => p.host && !p.bot);
   const solo = !OFFLINE && act.length === 1;
   $('setMode').textContent = OFFLINE ? 'ボット対戦' : solo ? 'ソロ練習' : 'スタンダード';
-  $('setMaxV').textContent = `${MAX_PLAYERS}人`;
-  $('setPlayersV').textContent = `${act.length}人（準備OK ${act.filter((p) => p.ready).length}人）`;
-  $('setHostV').textContent = OFFLINE ? 'あなた' : hostP ? hostP.name : '－';
+  $('setPlayersV').textContent = `${act.length} / ${MAX_PLAYERS}人（準備OK ${act.filter((p) => p.ready).length}人）`;
   $('setCodeBox').classList.toggle('hidden', !ROOMS || ROOM.length !== 4);
   $('setCodeV').textContent = ROOM;
   $('setNote').textContent = host ? (OFFLINE ? '' : '変えたら「OK」で決定。「閉じる」で取り消し') : '設定を変えられるのはホストだけです';
@@ -2957,8 +3499,25 @@ $('setPresetTabs').addEventListener('click', (e) => {
 for (const el of document.querySelectorAll('#setPanel .stp')) el.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || !S.host || !setDraft) return;
-  const k = el.dataset.k, [lo, hi, st] = SET_LIMIT[k];
-  setDraft[k] = Math.max(lo, Math.min(hi, (setDraft[k] ?? lo) + st * +b.dataset.d));
+  const k = el.dataset.k;
+  if (k === 'map') {
+    // マップは順番にまわる（施設 → LIAR HOME → 施設…）
+    const i = Math.max(0, MAP_LIST.findIndex((m) => m.id === setDraft.map));
+    setDraft.map = MAP_LIST[(i + +b.dataset.d + MAP_LIST.length) % MAP_LIST.length].id;
+    renderSettings();
+    return;
+  }
+  if (k === 'regen') {
+    // 回復の秒数は決まった段階で動く（10・15・20・23・30・40・50・60秒）
+    const cur = setDraft.regen ?? RULES.bulletRegen;
+    let i = REGEN_STEPS.findIndex((v) => v >= cur); if (i < 0) i = REGEN_STEPS.length - 1;
+    if (REGEN_STEPS[i] !== cur && +b.dataset.d < 0) i++;
+    setDraft.regen = REGEN_STEPS[Math.max(0, Math.min(REGEN_STEPS.length - 1, i + +b.dataset.d))];
+    renderSettings();
+    return;
+  }
+  const [lo, hi, st] = SET_LIMIT[k];
+  setDraft[k] = Math.max(lo, Math.min(hi, (setDraft[k] ?? (k === 'bullets' ? RULES.bulletsMax : lo)) + st * +b.dataset.d));
   if (k === 'time' || k === 'npc') setDraft.preset = 'custom';   // 時間やNPCの数を変えたら、自動で「カスタム」
   renderSettings();
 });
@@ -3020,7 +3579,7 @@ function renderLobby() {
       : `全員が準備完了になると始まります（${readyN} / ${act.length}人・${MAX_PLAYERS}人まで）`) + (S.host ? '。ゲーム設定は部屋の奥のPCの前で「行動」' : '') + '。はじめての人は奥の本の前で「行動」→ 遊び方';
   const s = lb.settings;
   const pl = { easy: 'イージー', normal: 'ノーマル', hard: 'ハード', custom: 'カスタム' }[s.preset];
-  $('setSummary').textContent = `設定：${pl} ・ ${fmtMin(s.time)} ・ NPC ${s.npc}体 ・ 監視員 ${s.watchers}人`;
+  $('setSummary').textContent = `設定：${mapName(s.map)} ・ ${pl} ・ ${fmtMin(s.time)} ・ NPC ${s.npc}体 ・ 監視員 ${s.watchers}人（弾 ${s.bullets ?? RULES.bulletsMax}発・${s.regen ?? RULES.bulletRegen}秒で1発）`;
   renderSettings();
   updateScreens();
 }
@@ -3116,6 +3675,7 @@ function renderMiniMap() {
     const tf = b.rot ? ` transform="rotate(${(-b.rot * 180) / Math.PI} ${b.x} ${b.z})"` : '';
     h += `<rect x="${b.x - b.w / 2}" y="${b.z - b.d / 2}" width="${b.w}" height="${b.d}" fill="${fill}"${tf} pointer-events="none"/>`;
   }
+  if (DECOR && DECOR.path && DECOR.path.length) h += `<polyline points="${DECOR.path.map(([x, z]) => x + ',' + z).join(' ')}" fill="none" stroke="rgba(255,210,31,0.35)" stroke-width="1.2" stroke-linejoin="round" pointer-events="none"/>`;
   h += `<rect x="${-HALF_W}" y="${-HALF_D}" width="${MAP_W}" height="${MAP_D}" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="0.3" pointer-events="none"/>`;
   for (const b of BLOCKS) {
     const sel = p && p.block === b.id;
@@ -3285,4 +3845,4 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, game: () => localGame, kick: () => doKick(), cam: () => lastCam };   // 確認用（オフライン版ではゲーム処理も見られる）
+window.__hl = { S, L, game: () => localGame, kick: () => doKick(), cam: () => lastCam, draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])) };   // 確認用（オフライン版ではゲーム処理も見られる）

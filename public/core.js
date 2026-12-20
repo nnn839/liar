@@ -2,13 +2,14 @@
 import {
   TICK_HZ, WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, SYMPTOM_KEYS, PRESETS, BOXES, SEATS, VENDING, BLOCKS, DOORS,
   segmentBlocked, segBox, rayWallDist, angleDiff, inBox, collide, LOBBY, HALF_W, HALF_D, NPC_MIN, NPC_MAX, drunkAmount, sweepCollide, BODY_GAP, MAX_PLAYERS,
+  MAPS, useMap, zoneOf, DECOR,
 } from './shared.js';
 
-export function createGame(opts = {}) {
-const log = opts.log || (() => {});
 // ------------------------------------------------------------
-// ナビゲーション（NPCの移動用グラフ）
+// ナビゲーション（NPCの移動用グラフ）。マップごとに1回だけ作って、部屋どうしで使い回す
 // ------------------------------------------------------------
+const NAV_CACHE = new Map();
+function buildNav() {
 const NODES = [];
 for (let x = -HALF_W + 1; x < HALF_W; x += 2) for (let z = -HALF_D + 1; z < HALF_D; z += 2) {
   if (BOXES.some((b) => inBox(x, z, b, 0.55))) continue;
@@ -45,7 +46,35 @@ for (let i = 0; i < NODES.length; i++) for (let j = i + 1; j < NODES.length; j++
 }
 const LIVE = [];
 for (let i = 0; i < GRID_COUNT; i++) if (!NODES[i].dead) LIVE.push(i);
+// エリアごとの点（NPC が行きたがるエリアを選ぶとき用）
+const BYZONE = {};
+for (const i of LIVE) (BYZONE[zoneOf(NODES[i].x, NODES[i].z)] ||= []).push(i);
+return { NODES, GRID_COUNT, LIVE, BYZONE };
+}
+// そのマップに切りかえて、道のグラフを返す
+function navFor(id) {
+  useMap(id);
+  let n = NAV_CACHE.get(id);
+  if (!n) { n = buildNav(); NAV_CACHE.set(id, n); }
+  return n;
+}
+
+export function createGame(opts = {}) {
+const log = opts.log || (() => {});
+// 今のマップの道のグラフ（enterMap で入れかわる）
+let NODES, GRID_COUNT, LIVE, BYZONE;
 const liveNode = () => LIVE[Math.floor(Math.random() * LIVE.length)];
+// NPC がぶらぶら歩く行き先。マップによっては人が集まるエリアがある（LIAR HOME のマーケットホールなど：DECOR.busy）
+function wanderNode() {
+  const busy = DECOR && DECOR.busy;
+  if (busy && Math.random() < 0.4) {
+    const ids = Object.keys(busy).filter((k) => BYZONE[k] && BYZONE[k].length);
+    const sum = ids.reduce((a, k) => a + busy[k], 0);
+    let r = Math.random() * sum;
+    for (const k of ids) { r -= busy[k]; if (r <= 0) return BYZONE[k][Math.floor(Math.random() * BYZONE[k].length)]; }
+  }
+  return liveNode();
+}
 function nearestNode(x, z) {
   let best = LIVE[0], bd = Infinity;
   for (let i = 0; i < GRID_COUNT; i++) {
@@ -92,7 +121,16 @@ const G = {
   settings: { preset: 'normal', time: PRESETS.normal.time, npc: PRESETS.normal.npc, watchers: 1, bots: opts.offline ? 2 : 0 },
   phaseEnd: 0, endsAt: 0, rollCdUntil: 0,
   npcs: [], seatTaken: new Map(), result: null, round: 0,
+  map: 'lab',   // 今の試合のマップ（試合が始まるときに settings.map から決まる）
 };
+G.settings.map = 'lab';
+// 監視員の弾の数と、1発回復するまでの秒数（ロビーのPCのマッチ設定で変えられる）
+G.settings.bullets = RULES.bulletsMax; G.settings.regen = RULES.bulletRegen;
+const bulletsMax = () => G.settings.bullets || RULES.bulletsMax;
+const bulletRegen = () => G.settings.regen || RULES.bulletRegen;
+// この部屋のマップに切りかえる（サーバーでは部屋がいくつもあるので、処理の入口で毎回呼ぶ）
+function enterMap() { ({ NODES, GRID_COUNT, LIVE, BYZONE } = navFor(G.map)); }
+enterMap();
 
 function newChar(x, z) {
   return { id: newId(), x, y: 0, z, yaw: rand(-Math.PI, Math.PI), cy: 0, anim: 'idle', dash: false, moving: false, seat: -1 };
@@ -113,7 +151,7 @@ function resetRoundState(p) {
   p.inGame = false; p.role = null; p.sym = null; p.choices = null; p.spawnBlock = null; p.picked = false;
   p.gauge = 0; p.alive = true; p.endureUntil = 0; p.endureCdUntil = 0;
   p.drinkStart = 0; p.drinkCdUntil = 0; p.relCdUntil = 0; p.releasing = false; p.relAnimUntil = 0;
-  p.burstUntil = 0; p.bullets = RULES.bulletsMax; p.regenAcc = 0; p.shotCdUntil = 0;
+  p.burstUntil = 0; p.bullets = bulletsMax(); p.regenAcc = 0; p.shotCdUntil = 0;
   p.presneezeAt = 0; p.knockAt = 0; p.drainLeft = 0; p.ragdollUntil = 0; p.ragdoll = null; p.beatAt = 0; p.beatN = 0; p.relStrong = false; p.relStart = 0; p.relAnimStrong = false;
   p.relLv = 0; p.enduring = false; p.bdir = 0; p.bnext = 0; p.shotFly = null;
   p.hiccupAt = 0; p.mutterAt = 0; p.soberAt = 0; p.kickCdUntil = 0; p.kickUntil = 0; p.mul = 1;
@@ -136,7 +174,7 @@ function broadcastLobby() { broadcast(lobbyInfo()); }
 function sendPhase(p) {
   if (!p.conn) return;
   const now = Date.now();
-  const msg = { t: 'phase', phase: G.phase, inGame: p.inGame, role: p.role, practice: !!G.practice, quit: !!p.quit };
+  const msg = { t: 'phase', phase: G.phase, inGame: p.inGame, role: p.role, practice: !!G.practice, quit: !!p.quit, map: G.map };
   if (G.phase === 'prep' && p.inGame) {
     msg.choices = p.choices; msg.sym = p.sym; msg.block = p.spawnBlock; msg.picked = p.picked;
     msg.endsIn = G.phaseEnd - now;
@@ -216,7 +254,7 @@ function connect(conn) {
       checkStart();
     }
   };
-  return { onMessage, onClose };
+  return { onMessage: (raw) => { enterMap(); onMessage(raw); }, onClose: () => { enterMap(); onClose(); } };
 }
 function cleanName(n) {
   return String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12);
@@ -271,6 +309,9 @@ function applySettings(m) {
     if (Number.isFinite(m.npc)) s.npc = Math.max(NPC_MIN, Math.min(NPC_MAX, Math.round(m.npc / 5) * 5));
   }
   if (Number.isFinite(m.watchers)) s.watchers = Math.max(1, Math.min(4, Math.round(m.watchers)));
+  if (typeof m.map === 'string' && MAPS[m.map]) s.map = m.map;
+  if (Number.isFinite(m.bullets)) s.bullets = Math.max(1, Math.min(6, Math.round(m.bullets)));
+  if (Number.isFinite(m.regen)) s.regen = Math.max(5, Math.min(60, Math.round(m.regen)));
   if (opts.offline && Number.isFinite(m.bots)) { s.bots = Math.max(1, Math.min(MAX_PLAYERS - 1, Math.round(m.bots))); syncBots(); }
 }
 
@@ -489,10 +530,10 @@ function onRollCall(p, now) {
     if (!q.bot || q.role !== 'hazmat') continue;
     q.rollHandled = false; q.rollReactAt = now + rand(400, 1000); q.rollForget = Math.random() < 0.1;
   }
-  // NPCは「Hey!」を聞いてから0.4秒ほどで敬礼する（人と同じくらいの反応）
+  // NPCは「Hey!」を聞いてから0.5秒ほどで敬礼する（人が少し遅れても目立ちにくいように、0.4秒から変えた）
   for (const n of G.npcs) {
     if (n.state === 'sit' || now < n.knockUntil) continue;
-    n.saluteAt = now + 400 + rand(0, 80);
+    n.saluteAt = now + RULES.npcSaluteDelay * 1000 + rand(0, 80);
   }
   broadcast({ t: 'ev', k: 'hey', x: p.char.x, z: p.char.z });
 }
@@ -584,6 +625,7 @@ function startPractice(p) {
 
 function startPrep(list, wFixed) {
   G.round++;
+  G.map = MAPS[G.settings.map] ? G.settings.map : 'lab'; enterMap();
   for (const p of players.values()) resetRoundState(p);
   for (const p of players.values()) p.quit = false;
   const n = list.length;
@@ -974,7 +1016,7 @@ function onDebug(p, m, now) {
     if (m.k === 'gauge') p.gauge = Math.min(100, p.gauge + (Number(m.v) || 30));
     if (m.k === 'sym' && SYMPTOMS[m.sym]) { setReleasing(p, false, now); p.relCdUntil = 0; p.sym = m.sym; p.burstUntil = 0; p.releasing = false; p.gauge = 0; p.soberAt = 0; broadcast({ t: 'ev', k: 'burstEnd', id: p.char.id }); sendPhase(p); }
   }
-  if (m.k === 'reload' && p.role === 'watcher') p.bullets = RULES.bulletsMax;
+  if (m.k === 'reload' && p.role === 'watcher') p.bullets = bulletsMax();
   if (m.k === 'god' && opts.offline) p.god = !!m.v;
 }
 
@@ -1005,7 +1047,7 @@ function npcNewGoal(n) {
   } else if (!n.noSit && r < 0.24) {
     const v = pick(VENDING); target = v.node; goal = { type: 'vend', v };
   }
-  if (target === null) { target = liveNode(); goal = { type: 'node' }; }
+  if (target === null) { target = wanderNode(); goal = { type: 'node' }; }
   const from = nearestNode(n.x, n.z);
   const path = bfs(from, target);
   if (!path) {
@@ -1233,9 +1275,9 @@ function tick() {
     for (const p of players.values()) {
       if (!p.inGame) continue;
       if (p.role === 'hazmat') updateHazmat(p, dt, now, watchers, frenzy);
-      else if (p.bullets < RULES.bulletsMax) {
+      else if (p.bullets < bulletsMax()) {
         p.regenAcc += dt;
-        if (p.regenAcc >= RULES.bulletRegen) { p.bullets++; p.regenAcc = 0; }
+        if (p.regenAcc >= bulletRegen()) { p.bullets++; p.regenAcc = 0; }
       } else p.regenAcc = 0;
     }
     if (timeLeft <= 0) endGame('hazmat');
@@ -1331,7 +1373,7 @@ function sendSnapshots(now) {
         });
       } else if (p.role === 'watcher') {
         Object.assign(me, {
-          b: p.bullets, rg: p.regenAcc / RULES.bulletRegen,
+          b: p.bullets, bm: bulletsMax(), rg: p.regenAcc / bulletRegen(),
           rcd: Math.max(0, G.rollCdUntil - now), scd: Math.max(0, p.shotCdUntil - now),
         });
       }
@@ -1346,6 +1388,7 @@ function sendSnapshots(now) {
 
 let lobbyTimer = 0;
 function step() {
+  enterMap();
   tick();
   lobbyTimer += 1 / TICK_HZ;
   if (lobbyTimer >= 3) { lobbyTimer = 0; if (G.phase === 'lobby') broadcastLobby(); }

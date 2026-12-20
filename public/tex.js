@@ -423,6 +423,7 @@ export function ledBoardTex(info) {
   const list = info ? info.players.slice(0, 6) : [];
   T(info && info.room ? `ROOM ${info.room}` : 'LOBBY', 4, 8, AMBER, 14, 'left', 900);
   T(info ? `READY ${info.ready}/${info.total}` : '', GW - 4, 8, info && info.total && info.ready === info.total ? GREEN : AMBER, 13, 'right', 900);
+  if (info && info.map) T(info.map, GW / 2 + 6, 8, CYAN, 11, 'center', 900);
   lx.fillStyle = AMBER; lx.fillRect(4, 16, GW - 8, 1);
   // 表の見出し
   T('PLAYER', 14, 22, AMBER, 8, 'left', 700);
@@ -670,17 +671,18 @@ export function noticeTex(kind = 0) {
   return c;
 }
 // 部屋の名前の看板
-export function zoneSignTex(name, en, col = '#1d1f22') {
+export function zoneSignTex(name, en, col = '#1d1f22', sub = null, accent = '#e0a21a', fg = '#f2efe6') {
   const W = 512, H = 128;
   const [c, x] = cv(W, H);
   x.fillStyle = col; x.fillRect(0, 0, W, H);
   // 英語だけ（マップの中の文字は英語にする）
-  x.fillStyle = '#f2efe6'; x.font = `800 50px ${FONT}`; x.textAlign = 'left';
+  x.fillStyle = fg; x.font = `800 ${en.length > 12 ? 40 : 50}px ${FONT}`; x.textAlign = 'left';
   x.fillText(en, 28, 70);
-  x.fillStyle = 'rgba(242,239,230,0.6)'; x.font = `700 20px ${FONT}`;
+  x.fillStyle = fg; x.globalAlpha = 0.6; x.font = `700 20px ${FONT}`;
   const code = { BACKROOMS: 'B-01', HOSPITAL: 'H-02', POOL: 'P-03', PARKING: 'C-04', LOBBY: 'L-05', 'PARTY ROOM': 'R-06' }[en] || '';
-  x.fillText('SECTOR ' + code, 30, 106);
-  x.fillStyle = '#e0a21a'; x.fillRect(W - 60, 30, 26, 68);
+  x.fillText(sub || 'SECTOR ' + code, 30, 106);
+  x.globalAlpha = 1;
+  x.fillStyle = accent; x.fillRect(W - 60, 30, 26, 68);
   return c;
 }
 // ロビーの「準備できた人数」表示
@@ -762,5 +764,169 @@ export function atriumFloorTex() {
   noise(x, W, H, 6);
   x.fillStyle = 'rgba(15,14,13,0.9)';
   for (let i = 0; i <= n; i++) { x.fillRect(i * t - 2, 0, 4, H); x.fillRect(0, i * t - 2, W, 4); }
+  return c;
+}
+
+
+// ============================================================
+// LIAR HOME（家具店のマップ）の絵。文字は英語だけ
+// ============================================================
+const HB = '#0b4ea2', HY = '#ffd21f';   // 店の青と黄色
+// 床：明るいグレーの、みがいたコンクリート（4m角で繰り返し）
+export function homeFloorTex() {
+  const S = 512;
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#c9c7c1'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 70; i++) {
+    const px = rnd() * S, py = rnd() * S, r = 30 + rnd() * 110, v = rnd() < 0.5 ? 255 : 90;
+    const g = x.createRadialGradient(px, py, 0, px, py, r);
+    g.addColorStop(0, `rgba(${v},${v},${v - 6},0.05)`); g.addColorStop(1, `rgba(${v},${v},${v},0)`);
+    x.fillStyle = g; x.fillRect(0, 0, S, S);
+  }
+  noise(x, S, S, 10);
+  x.fillStyle = 'rgba(80,78,74,0.25)'; x.fillRect(0, 0, S, 2); x.fillRect(0, 0, 2, S);   // 目地
+  return c;
+}
+// 倉庫の床：少し暗いコンクリートと、こすれ跡
+export function wareFloorTex() {
+  const S = 512;
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#a3a19b'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 60; i++) {
+    const px = rnd() * S, py = rnd() * S, r = 40 + rnd() * 120;
+    const g = x.createRadialGradient(px, py, 0, px, py, r);
+    g.addColorStop(0, 'rgba(60,58,52,0.07)'); g.addColorStop(1, 'rgba(60,58,52,0)');
+    x.fillStyle = g; x.fillRect(0, 0, S, S);
+  }
+  noise(x, S, S, 14);
+  x.strokeStyle = 'rgba(30,28,24,0.12)'; x.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    const a = rnd() * Math.PI, l = 20 + rnd() * 90, px = rnd() * S, py = rnd() * S;
+    x.lineWidth = 2 + rnd() * 4; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+  }
+  x.fillStyle = 'rgba(40,38,34,0.35)'; x.fillRect(0, 0, S, 3); x.fillRect(0, 0, 3, S);
+  return c;
+}
+// 店の看板（自前のデザイン：青い帯に黄色い文字と家の形）
+export function homeLogoTex() {
+  const W = 1024, H = 256;
+  const [c, x] = cv(W, H);
+  x.fillStyle = HB; x.fillRect(0, 0, W, H);
+  // 家の形
+  x.fillStyle = HY;
+  x.beginPath(); x.moveTo(70, 132); x.lineTo(150, 58); x.lineTo(230, 132); x.lineTo(206, 132); x.lineTo(206, 204); x.lineTo(94, 204); x.lineTo(94, 132); x.closePath(); x.fill();
+  x.fillStyle = HB; x.fillRect(132, 150, 36, 54);
+  x.fillStyle = HY; x.textBaseline = 'middle'; x.textAlign = 'left';
+  x.font = `900 136px "Arial Black","Helvetica Neue",Arial,${FONT}`;
+  x.fillText('LIAR', 262, 128);
+  x.font = `800 136px "Helvetica Neue",Arial,${FONT}`;
+  x.fillStyle = '#ffffff'; x.fillText('HOME', 610, 128);
+  return c;
+}
+// 売り場の番号の看板（黄色い四角に番号、青い帯に名前）
+export function sectionSignTex(n, label) {
+  const W = 512, H = 256;
+  const [c, x] = cv(W, H);
+  x.fillStyle = HB; x.fillRect(0, 0, W, H);
+  x.fillStyle = HY; x.fillRect(16, 16, 224, 224);
+  x.fillStyle = '#111'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `900 150px "Arial Black",Arial,${FONT}`; x.fillText(String(n), 128, 136);
+  x.fillStyle = HY; x.textAlign = 'left';
+  let fs = 60; x.font = `900 ${fs}px ${FONT}`;
+  while (x.measureText(label).width > 250 && fs > 24) { fs -= 4; x.font = `900 ${fs}px ${FONT}`; }
+  x.fillText(label, 256, 128);
+  return c;
+}
+// 倉庫の通路の番号（棚のはしの上）
+export function aisleSignTex(n) {
+  const W = 256, H = 256;
+  const [c, x] = cv(W, H);
+  x.fillStyle = HY; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#111'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `800 34px ${FONT}`; x.fillText('AISLE', W / 2, 46);
+  x.font = `900 150px "Arial Black",Arial,${FONT}`; x.fillText(String(n), W / 2, 150);
+  x.fillStyle = HB; x.fillRect(0, H - 34, W, 34);
+  x.fillStyle = '#fff'; x.font = `800 22px ${FONT}`; x.fillText('BIN 01-24', W / 2, H - 17);
+  return c;
+}
+// レジの番号の灯り
+export function laneTex(n) {
+  const W = 128, H = 128;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#121416'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `900 92px "Arial Black",Arial,${FONT}`; x.fillText(String(n), W / 2, 70);
+  return c;
+}
+// 近道の看板・入口と出口の看板
+export function homeSignTex(kind) {
+  const W = 512, H = 192;
+  const [c, x] = cv(W, H);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  const arrow = (cx, cy, s, dir = 1) => {
+    x.beginPath(); x.moveTo(cx + dir * s, cy); x.lineTo(cx, cy - s * 0.8); x.lineTo(cx, cy - s * 0.32); x.lineTo(cx - dir * s, cy - s * 0.32);
+    x.lineTo(cx - dir * s, cy + s * 0.32); x.lineTo(cx, cy + s * 0.32); x.lineTo(cx, cy + s * 0.8); x.closePath(); x.fill();
+  };
+  if (kind === 'shortcut') {
+    x.fillStyle = HB; x.fillRect(0, 0, W, H);
+    x.fillStyle = HY; arrow(80, H / 2, 46);
+    x.fillStyle = '#fff'; x.font = `900 64px ${FONT}`; x.fillText('SHORTCUT', 300, H / 2 + 4);
+  } else if (kind === 'entrance' || kind === 'exit') {
+    x.fillStyle = kind === 'exit' ? '#17924a' : HB; x.fillRect(0, 0, W, H);
+    x.fillStyle = kind === 'exit' ? '#fff' : HY; arrow(80, H / 2, 46, kind === 'exit' ? -1 : 1);
+    x.fillStyle = '#fff'; x.font = `900 76px ${FONT}`; x.fillText(kind === 'exit' ? 'EXIT' : 'ENTRANCE', 300, H / 2 + 4);
+  } else if (kind === 'bistro') {
+    x.fillStyle = HY; x.fillRect(0, 0, W, H);
+    x.fillStyle = HB; x.font = `900 78px ${FONT}`; x.fillText('BISTRO', W / 2, 74);
+    x.font = `800 40px ${FONT}`; x.fillText('HOT DOG  ¥80', W / 2, 146);
+  } else if (kind === 'follow') {
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+    x.fillStyle = HB; x.font = `900 52px ${FONT}`; x.fillText('FOLLOW THE ARROWS', W / 2, H / 2 + 2);
+  } else if (kind === 'trays') {
+    x.fillStyle = '#2b2d30'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#fff'; x.font = `900 60px ${FONT}`; x.fillText('TRAY RETURN', W / 2, H / 2 + 2);
+  }
+  return c;
+}
+// レストランのメニュー
+export function menuBoardTex() {
+  const W = 1024, H = 384;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#1b1d20'; x.fillRect(0, 0, W, H);
+  x.fillStyle = HY; x.fillRect(0, 0, W, 70);
+  x.fillStyle = HB; x.font = `900 48px ${FONT}`; x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText('RESTAURANT', 34, 37);
+  x.textAlign = 'right'; x.font = `800 30px ${FONT}`; x.fillText('OPEN 10:00 - 20:00', W - 34, 37);
+  const items = [['MEATBALLS 15 PCS', '¥790'], ['MEATBALLS 8 PCS', '¥490'], ['SALMON PLATE', '¥990'], ['VEGGIE BALLS', '¥590'], ['CINNAMON BUN', '¥150'], ['COFFEE  (REFILL)', '¥100']];
+  items.forEach(([n, pr], i) => {
+    const col = i % 2, row = Math.floor(i / 2), px = 40 + col * 500, py = 128 + row * 86;
+    x.textAlign = 'left'; x.fillStyle = '#f2f0ea'; x.font = `800 36px ${FONT}`; x.fillText(n, px, py);
+    x.textAlign = 'right'; x.fillStyle = HY; x.font = `900 40px ${FONT}`; x.fillText(pr, px + 440, py);
+  });
+  return c;
+}
+// 額に入った絵（3種類。抽象的な形だけ）
+export function artTex(k) {
+  const W = 256, H = 320;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, W, H);
+  if (k === 0) {
+    for (const [cx, cy, r, col] of [[90, 120, 70, '#e2734a'], [170, 190, 56, '#3d6fb0'], [110, 230, 34, '#e8c24a']]) { x.fillStyle = col; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); }
+  } else if (k === 1) {
+    x.strokeStyle = '#2c4a3a'; x.lineWidth = 7;
+    for (let i = 0; i < 9; i++) { x.beginPath(); x.moveTo(40, 50 + i * 26); x.bezierCurveTo(100, 20 + i * 26, 160, 90 + i * 26, 216, 50 + i * 26); x.stroke(); }
+  } else {
+    x.fillStyle = '#7a9a6a'; x.beginPath(); x.ellipse(128, 170, 40, 120, 0.3, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#5a7a4a'; x.beginPath(); x.ellipse(110, 170, 26, 100, -0.4, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#3a4a30'; x.lineWidth = 4; x.beginPath(); x.moveTo(128, 300); x.lineTo(118, 80); x.stroke();
+  }
+  return c;
+}
+// 床の矢印（白）
+export function floorArrowTex() {
+  const W = 256, H = 256;
+  const [c, x] = cv(W, H);
+  x.fillStyle = 'rgb(135,135,130)'; x.fillRect(0, 0, W, H);   // 通り道の色（main.js の HM.path と同じ）
+  x.fillStyle = '#fbfbf8';
+  x.beginPath(); x.moveTo(128, 18); x.lineTo(226, 128); x.lineTo(170, 128); x.lineTo(170, 236); x.lineTo(86, 236); x.lineTo(86, 128); x.lineTo(30, 128); x.closePath(); x.fill();
   return c;
 }

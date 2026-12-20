@@ -1,4 +1,8 @@
 import * as S from '../../public/shared.js';
+// マップごとに調べる（施設・LIAR HOME）
+for (const { id, name } of S.MAP_LIST) {
+console.log(`==== ${name} (${id})`);
+S.useMap(id);
 const { BOXES, collide, HALF_W, HALF_D, SEATS, VENDING } = S;
 const step = 0.5;
 const nx = Math.floor((2 * HALF_W) / step), nz = Math.floor((2 * HALF_D) / step);
@@ -22,11 +26,10 @@ const badSeat = SEATS.filter(s => !reachAt(s.ax, s.az)).map(s => `${s.ax.toFixed
 const badV = VENDING.filter(v => !reachAt(v.ax, v.az)).map(v => `${v.ax.toFixed(1)},${v.az.toFixed(1)}`);
 console.log('seat approach unreachable', badSeat.join(' '), '| vending unreachable', badV.join(' '));
 // overlaps among non-wall props
-const props = BOXES.filter(b => !['zwall', 'iwall', 'ledge'].includes(b.kind));
 const ov = [];
 for (let a = 0; a < BOXES.length; a++) for (let b = a + 1; b < BOXES.length; b++) {
   const A = BOXES[a], B = BOXES[b];
-  if (['zwall', 'iwall', 'ledge'].includes(A.kind) && ['zwall', 'iwall', 'ledge'].includes(B.kind)) continue;
+  if (['zwall', 'iwall', 'ledge', 'pwall', 'mshelf'].includes(A.kind) && ['zwall', 'iwall', 'ledge', 'pwall', 'mshelf'].includes(B.kind)) continue;
   if (Math.abs(A.x - B.x) < (A.w + B.w) / 2 - 0.02 && Math.abs(A.z - B.z) < (A.d + B.d) / 2 - 0.02) ov.push(`${A.kind}@${A.x},${A.z} x ${B.kind}@${B.x},${B.z}`);
 }
 console.log('overlaps', ov.length, ov.slice(0, 12).join(' ; '));
@@ -44,4 +47,5 @@ console.log('overlaps', ov.length, ov.slice(0, 12).join(' ; '));
   while (q.length) { const n = q.pop(); for (const m of NODES[n].adj) if (!seen.has(m)) { seen.add(m); q.push(m); } }
   const lost = NODES.map((n, i) => [n, i]).filter(([n, i]) => !seen.has(i)).map(([n]) => `${n.kind}@${n.x.toFixed(1)},${n.z.toFixed(1)}`);
   console.log('nav nodes', NODES.length, 'unreachable', lost.length, lost.slice(0, 15).join(' '));
+}
 }

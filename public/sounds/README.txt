@@ -42,6 +42,7 @@ ui_loading.mp3        ロード画面の短い音楽
 music_dance.mp3       ダンスの曲
 music_moonwalk.mp3    ムーンウォークの曲
 music_breakdance.mp3  ブレイクダンスの曲
+music_title.mp3       タイトル画面の曲（ElevenLabs Music。約52秒をくり返す。前後0.2秒はつなぎ用。audio.js の TITLE_LOOP）
 
 入っている音（ElevenLabs で作成）：表の音はすべて入っています（ぶつかった音は鳴らさない設定）。
 同じ名前に _1 _2 … が付いているものは、毎回ランダムに鳴ります。

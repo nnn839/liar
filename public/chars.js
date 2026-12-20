@@ -36,7 +36,8 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // ---- 監視員の構え（いつも銃を両手で胸の前に構えて歩く。参考：OUTLIER の監視員）----
 //  銃は胴（torso）にくっつけて描く（GUN_POS・GUN_TILT）。右手は銃のにぎり、左手は銃身の下をささえる。
 //  腕の角度は、手がその場所に来るように起動時に1回だけ計算する（RIFLE_R・RIFLE_L）
-const GUN_POS = [-0.07, 0.34, 0.26], GUN_TILT = 0.1;   // 胴から見た銃の後ろの端の位置（右へ・上へ・前へ）、銃口を少し下げる
+const GUN_POS = [-0.085, 0.52, 0.24], GUN_TILT = 0.03;   // 胴から見た銃の後ろの端の位置（右へ・上へ・前へ）。肩の高さ（照準をのぞきこむ構え）
+const AIM_HEAD = [-0.12, 0.3];                          // 頭を少し右へ向けて、うつむき気味に照準をのぞきこむ
 const GUN_HOLD = 0.9 / 1.1;                              // 銃の大きさ（BODY_K でかける前。一人称の銃と同じ大きさになる）
 const GRIP_PT = [0, -0.11, 0.06], FORE_PT = [0, -0.075, 0.32];   // 銃から見た右手（にぎり）と左手（銃身の下）の場所
 function gunPt(p) {
@@ -70,7 +71,7 @@ function solveArm(side, tgt, starts) {
   }
   return best;
 }
-const RIFLE_R = solveArm(-1, gunPt(GRIP_PT), [[0.3, 0.35, 1.7, 0.8], [0.3, 0.35, 1.7, -0.8], [0.6, 0.2, 1.4, 0]]);
+const RIFLE_R = solveArm(-1, gunPt(GRIP_PT), [[0.6, 0.6, 1.7, 0.8], [0.6, 0.6, 1.7, -0.8], [0.9, 0.5, 1.4, 0]]);
 const RIFLE_L = solveArm(1, gunPt(FORE_PT), [[1.0, 0.1, 0.6, -0.4], [1.0, 0.1, 0.6, 0.4], [0.8, 0.2, 0.9, 0]]);
 
 // ---- 歩き・走り：移動した距離で足を運び、接地中の足は地面に止める ----
@@ -387,7 +388,7 @@ export function poseFor(anim, t, ch) {
     default: break;
   }
   // 監視員はいつも両手で銃を構える（倒れた時・蹴られて吹っ飛ぶ時は別）。少し前かがみ
-  if (ch && ch.type === 'r' && kind !== 'down' && kind !== 'ragdoll') { P.ra = RIFLE_R.slice(); P.la = RIFLE_L.slice(); P.lean += 0.07; }
+  if (ch && ch.type === 'r' && kind !== 'down' && kind !== 'ragdoll') { P.ra = RIFLE_R.slice(); P.la = RIFLE_L.slice(); P.lean += 0.1; P.head = [P.head[0] * 0.3 + AIM_HEAD[0], P.head[1] * 0.3 + AIM_HEAD[1]]; }
   if (ch && ch.sway > 0 && kind !== 'burst' && kind !== 'down' && kind !== 'sit' && kind !== 'ragdoll') {
     // 酔っぱらいの兆候：上半身がぐらぐら揺れ、ときどき横へよろめく（腕でバランスをとる）
     const T = ch.clock !== undefined ? ch.clock : t, w = ch.sway, lu = drunkLurch(T);

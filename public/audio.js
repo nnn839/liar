@@ -445,6 +445,9 @@ export function audioState() { return ctx ? ctx.state : 'none'; }
 // タイトル画面の曲（music_title.mp3 をくり返し流す）。on=true の間だけ鳴らし、off でゆっくり消す
 //  毎フレーム呼んでよい。音が鳴らせる状態になり、曲の読みこみが終わったところで始まる
 let titleSrc = null, titleGain = null;
+// くり返す場所（秒）：ファイルの前後0.2秒はつなぎ用（mp3 のはじめ・おわりのすき間でプツッとならないように、そこは飛ばしてくり返す）
+//  len は小節（1拍0.59秒×4×22小節）にそろえてある。曲を入れかえたら直す
+const TITLE_LOOP = { start: 0.2, len: 51.92 };
 export function titleMusic(on) {
   if (!ctx) return;
   if (on) {
@@ -453,6 +456,7 @@ export function titleMusic(on) {
     titleGain = ctx.createGain(); titleGain.gain.value = 0; titleGain.connect(master);
     titleGain.gain.setTargetAtTime(0.5, ctx.currentTime, 0.8);   // 1〜2秒かけて大きく
     titleSrc = ctx.createBufferSource(); titleSrc.buffer = buf; titleSrc.loop = true;
+    if (buf.duration > TITLE_LOOP.start + TITLE_LOOP.len) { titleSrc.loopStart = TITLE_LOOP.start; titleSrc.loopEnd = TITLE_LOOP.start + TITLE_LOOP.len; }
     titleSrc.connect(titleGain); titleSrc.start();
   } else if (titleSrc) {
     const s = titleSrc, g = titleGain;

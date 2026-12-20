@@ -45,6 +45,7 @@ export const RULES = {
 //  relAnim：1回ずつ出す症状の動きの秒数（段階ごと）　drainDur：1回でゲージが減りきるまでの秒数（段階ごと。なければすぐ減る）
 //  rate：ゲージ上昇の倍率　burst：暴発の秒数　music：暴発で音楽と照明
 //  moves：技ごとの発散量の倍率（2秒ごとに技が変わる）　walk：歩きながら発散できる　still：発散中はその場から動けない
+//  relAmt：1回で減る%（なければ RULES.singleTap など）　rapid：連打する症状（待ち時間が短いので数字を出さない。走っていても歩きになる）
 export const SYMPTOMS = {
   dance:      { name: 'ダンス',         type: 'hold',   ctrl: 'hold', act: '踊る', rate: 1.0,  burst: 8, music: true, walk: true, moves: [0.8, 1.0, 1.3] },
   fart:       { name: 'おなら',         type: 'hold',   ctrl: 'hold', act: 'おなら', sub: '押す長さ', rate: 1.0,  burst: 6, cd: 3, maxHold: 3, relRate: 15, relStart: 16, walk: true },   // 短く「プゥ」でも16%減る
@@ -56,7 +57,7 @@ export const SYMPTOMS = {
   curse:      { name: '口悪',           type: 'single', ctrl: 'level', lv: ['片手', '両手'], rate: 1.0,  burst: 8, cd: 1.5, relAnim: [1.3, 1.5], drainDur: [0.7, 0.7], walk: true },   // 押すたびに1回（片手「Shut up!」・両手「Fuck you!」）
   sneeze:     { name: 'くしゃみ',       type: 'single', ctrl: 'tap', act: 'くしゃみ', rate: 0.8,  burst: 4, cd: 3, walk: true },
   bulb:       { name: '人間電球',       type: 'hold',   ctrl: 'hold', act: 'ブルブル', rate: 0.8,  burst: 5, walk: true },
-  clap:       { name: '拍手',           type: 'hold',   ctrl: 'hold', act: '拍手', rate: 1.0,  burst: 5.5, relRate: 21, still: true },   // その場で拍手（歩けない）
+  clap:       { name: '拍手',           type: 'single', ctrl: 'tap',  act: '拍手', rate: 1.0,  burst: 5.5, cd: 0.25, relAmt: 5, relAnim: [0.45], walk: true, rapid: true },   // 連打で1回ずつ（1秒に4回まで）。歩きながらできる
 };
 export const SYMPTOM_KEYS = Object.keys(SYMPTOMS);
 

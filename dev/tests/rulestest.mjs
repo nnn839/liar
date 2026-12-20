@@ -116,4 +116,12 @@ for (let i = 0; i < 70; i++) {
   if (!burstT) { n0.x = me.char.x + 1.2; n0.z = me.char.z; prev = [n0.x, n0.z]; }
 }
 console.log('sneeze knock after burst (s)', burstT && jumpT ? ((jumpT - burstT) / 1000).toFixed(2) : 'none', 'burst seen', !!burstT);
+
+// 拍手：1回押すごとに1回（5%）。速く連打しても、サーバーは1秒に5回まで（ブラウザは4回まで）
+await sleep(6500);   // くしゃみの暴発が終わるのを待つ
+setSym('clap', 90); evs.length = 0; await sleep(100);
+const gC0 = me.gauge, tC0 = Date.now();
+for (let i = 0; i < 40; i++) { send({ t: 'rel', s: 0 }); await sleep(50); }
+const nClap = evs.filter((e) => e.k === 'snd' && e.s === 'clap').length, secC = (Date.now() - tC0) / 1000;
+console.log('clap mash 20/s for', secC.toFixed(1), 's -> claps', nClap, '(at most', Math.ceil(secC * 5), ') gauge drop', (gC0 - me.gauge).toFixed(1), '(5% each)');
 clearInterval(iv); process.exit(0);

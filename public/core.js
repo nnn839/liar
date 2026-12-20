@@ -406,17 +406,17 @@ function onRelease(p, kind, now, lvIn = 0) {
   if (S.type === 'hold') setReleasing(p, kind === 'relOn', now, lv);
   else if (kind === 'rel') {
     if (now < p.relCdUntil) return;
-    let amt = S.ctrl === 'tap' ? RULES.singleTap : lv ? RULES.singleStrong : RULES.singleWeak;
+    let amt = S.relAmt || (S.ctrl === 'tap' ? RULES.singleTap : lv ? RULES.singleStrong : RULES.singleWeak);
     if (p.sym === 'curse' && facingWatcher(p)) amt *= 1.5;   // 口悪：監視員に向けるとすっきり
     // ビートボックスはフレーズに合わせて少しずつ減る（drainDur 秒で減りきる）。ほかはすぐ減る
     if (S.drainDur) { p.drainLeft = amt; p.drainRate = amt / S.drainDur[lv]; }
     else p.gauge = Math.max(0, p.gauge - amt);
-    p.relCdUntil = now + S.cd * 1000;
+    p.relCdUntil = now + S.cd * 1000 * (S.rapid ? 0.8 : 1);   // 連打：通信のゆれで弾かれないよう少しゆるく
     p.relAnimUntil = now + (S.relAnim ? S.relAnim[lv] : 1.3) * 1000; p.relAnimStrong = lv > 0;
     if (p.char.seat >= 0) freeSeat(p);
     // 口悪は1回につき1回だけ言う（片手は小さめに「Shut up!」、両手は「Fuck you!」）
-    const snd = p.sym === 'curse' ? (lv ? 'curse' : 'curseSoft') : { drunk: 'burp', sneeze: 'sneezeS', beatbox: 'beat' }[p.sym];
-    if (snd) emitSound(snd, p.char.x, p.char.z, { small: !lv });
+    const snd = p.sym === 'curse' ? (lv ? 'curse' : 'curseSoft') : { drunk: 'burp', sneeze: 'sneezeS', beatbox: 'beat', clap: 'clap' }[p.sym];
+    if (snd) emitSound(snd, p.char.x, p.char.z, { small: !lv, id: p.char.id });
   }
 }
 // 長押し発散の開始・終了（プレイヤーもボットもここを通る）
@@ -872,7 +872,12 @@ function botHazmat(p, dt, now) {
       // レベルを選べる症状は、たいてい弱め（たまに強く）
       const lv = S.ctrl === 'level' ? (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * (S.lv.length - 1))) : 0;
       if (S.type === 'hold') { setReleasing(p, true, now, lv); p.relTarget = rand(5, 25); }
+      else if (S.rapid) { p.clapStreak = true; p.relTarget = rand(5, 25); }   // 拍手：何回か続けてたたく
       else if (now >= p.relCdUntil) onRelease(p, 'rel', now, lv);
+    }
+    if (p.clapStreak) {
+      if (p.gauge <= p.relTarget || p.x2) { p.clapStreak = false; p.relThreshold = rand(45, 75); }
+      else if (now >= p.relCdUntil + rand(0, 120)) onRelease(p, 'rel', now, 0);
     }
   } else if (p.gauge <= p.relTarget || (p.x2 && Math.random() < 0.04)) {
     setReleasing(p, false, now); p.relThreshold = rand(45, 75);
@@ -881,7 +886,7 @@ function botHazmat(p, dt, now) {
   if (p.gauge > 93 && now >= p.endureCdUntil) { p.endureUntil = now + RULES.endureTime * 1000; p.endureCdUntil = now + RULES.endureCd * 1000; }
   // あせってダッシュ（不自然な動き）
   if (p.gauge > 80 && p.x2 && now > p.panicUntil + 5000 && Math.random() < 0.01) p.panicUntil = now + rand(800, 1800);
-  const panic = now < p.panicUntil;
+  const panic = now < p.panicUntil && !p.clapStreak;   // 拍手中は走らない
   if (p.releasing && S.type === 'hold' && (p.sym === 'moonwalk' || p.sym === 'breakdance' || S.still)) {
     // ムーンウォークは後ろへ滑り、ブレイクダンス・拍手はその場で発散
     if (p.sym === 'moonwalk') {

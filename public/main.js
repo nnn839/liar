@@ -96,7 +96,7 @@ function saveOpt() { try { localStorage.setItem('hl_opts', JSON.stringify(OPT));
 const L = {
   x: 0, y: 0, z: 0, vy: 0, yaw: 0, camYaw: 0, camPitch: 0.22, lobbyPitch: 0.92, sx: 0, sz: 0, ps: null, moving: false, dash: false,
   anim: 'idle', animStart: 0, saluteUntil: 0, seat: -1, drinkUntil: 0,
-  burstUntil: 0, burstSym: null, burstStart: 0, knock: null, relHold: false, relAnimUntil: 0, lastSend: 0,
+  burstUntil: 0, burstSym: null, burstStart: 0, knock: null, relHold: false, relAnimUntil: 0, lastSend: 0, lastClap: 0, clapNext: 0,
   relLv: 0, selLv: 0, relAnimLv: 0, qPending: false, endureHeld: false, relHoldStart: 0, bdir: 0, bnext: 0, kickUntil: 0, kickCdUntil: 0, stumbleUntil: 0, ragdollUntil: 0, ragdoll: null, gameStartAt: 0,
   stam: 1, tired: false, stamRestAt: 0,   // ダッシュのスタミナ（1＝満タン）
 };
@@ -1972,6 +1972,7 @@ function relFartFx(c, dt) {
 }
 // 暴発中のキャラから出すエフェクト
 const emitAcc = new Map();
+const clapAt = new Map();   // キャラごとの、最後に拍手した時刻（ブラウザの時計）
 function burstEffects(c, dt) {
   const sym = c.anim.slice(6), t = c.animT;
   let acc = (emitAcc.get(c.id) || 0) + dt;
@@ -2158,6 +2159,13 @@ function onEvent(m) {
       // おならは押している間ずっと鳴る（短いと「プゥ」、長いと「ぷぅぅぅっぶりぶりぶり」）
       if (m.s === 'fartOn') { fartStart(m.id, () => charPos(m.id)); break; }
       if (m.s === 'fartOff') { fartStop(m.id); break; }
+      // 拍手：その人の手を合わせる（自分の拍手は押したときにもう鳴らしている）
+      if (m.s === 'clap') {
+        if (m.id === S.myId) break;
+        clapAt.set(m.id, now());
+        play('clap', m.x, m.z, { near: 3, far: 26, vol: 1.35, delay: CLAP.hit });
+        break;
+      }
       // 小さいくしゃみは、頭が前に振れる瞬間（0.25秒後）に「くしゅん」としぶき
       play(m.s, m.x, m.z, { small: m.small, n: m.n || 0, big: m.s === 'fart' && !m.small, delay: m.s === 'sneezeS' ? 0.25 : 0 });
       if (m.s === 'fart') emit('gas', m.x, 0.7, m.z, 5, { speed: 0.4, life: 1.6, size: 0.18, grow: 1.6, vy: 0.1 });
@@ -2388,8 +2396,12 @@ function joyMove(e) {
 function updateDashBtn() { const b = $('tbDash'); if (b) { b.classList.toggle('on', held.dash && !L.tired); b.classList.toggle('cd', L.tired); } }
 // スタミナを使うのは、試合中の保菌者だけ（監視員は試合中いつもダッシュ・スタミナ無限）
 const stamUsed = () => S.role === 'hazmat' && S.inGame && S.phase === 'game';
+// 拍手している間（最後に押してから CLAP_WALK ミリ秒）は、走っていても歩きになる
+const CLAP_WALK = 450;
+const clappingNow = () => S.sym && SYMPTOMS[S.sym] && SYMPTOMS[S.sym].rapid && now() - (L.lastClap || 0) < CLAP_WALK;
 function dashNow() {
   if (S.role === 'watcher' && S.inGame && S.phase === 'game') return true;
+  if (clappingNow()) return false;
   const want = held.dash || keys.has('ShiftLeft') || keys.has('ShiftRight');
   return want && !(stamUsed() && (L.tired || L.stam <= 0));
 }
@@ -2817,8 +2829,14 @@ function releaseDown(lv = 0, fromKey = false) {
 }
 function fireSingle(lv) {
   if (!canRelease()) return;
-  if ((S.me.relCd || 0) > 0) return;
   const S2 = SYMPTOMS[S.sym];
+  if (S2.rapid) {
+    // 連打（拍手）：1秒に 1/cd 回まで。押した瞬間に手を合わせて「パフッ」
+    const t = now();
+    if (t < L.clapNext) return;
+    L.clapNext = t + S2.cd * 1000; L.lastClap = t;
+    play('clap', L.x, L.z, { near: 3, far: 26, vol: 1.35, delay: CLAP.hit });
+  } else if ((S.me.relCd || 0) > 0) return;
   L.relAnimUntil = now() + (S2.relAnim ? S2.relAnim[lv] : 1.3) * 1000; L.relAnimLv = lv;
   L.saluteUntil = 0;
   if (L.seat >= 0) L.seat = -1;
@@ -2973,8 +2991,8 @@ function updateLocal(dt) {
       if (Math.hypot(tx - L.x, tz - L.z) < 0.2) L.yaw += dt * 2.6;   // 背中が壁なら、その場で向きを変える
       mx = bx * 1.0; mz = bz * 1.0; moving = true;
     }
-  } else if (!drinkingNow && L.relHold && (S.sym === 'breakdance' || S.sym === 'clap')) {
-    // ブレイクダンス・拍手の発散中はその場で
+  } else if (!drinkingNow && L.relHold && S.sym === 'breakdance') {
+    // ブレイクダンスの発散中はその場で
   } else if (!drinkingNow && S.sym === 'beatbox' && L.relAnimLv > 0 && t < L.relAnimUntil) {
     // ビートボックスの「大きく」は、その場で前かがみになって刻む
   } else if (!drinkingNow && t < L.saluteUntil) {
@@ -3294,7 +3312,11 @@ function frame() {
         c = Object.assign({}, ch, { x: L.x, y: L.y, z: L.z, yaw: L.yaw });
         c.anim = myDisplayAnim(ch);
         c.animT = (t - myAnimStart) / 1000;
-      } else c.animT = (t - ch.animStart) / 1000;
+        c.clapAge = L.lastClap ? (t - L.lastClap) / 1000 : undefined;
+      } else {
+        c.animT = (t - ch.animStart) / 1000;
+        if (clapAt.has(ch.id)) c = Object.assign({}, ch, { animT: c.animT, clapAge: (t - clapAt.get(ch.id)) / 1000 });
+      }
       // ふらつきなどに使う時計（自分は移動のよろけと合わせる）
       c.clock = t / 1000 + (ch.id === S.myId ? 0 : (ch.id % 13) * 0.37);
       // 前の動きから次の動きへなめらかにつなぐ
@@ -3321,13 +3343,12 @@ function frame() {
         }
       }
       st.stepN = stepN;
-      // 拍手の音（手が合わさった瞬間に鳴らす。暴発中はもっと大きく速い）
+      // 拍手の暴発：手と足が合わさった瞬間に鳴らす（ゴム手袋のこもった音なので、ほかの音より少し大きめ）
+      // （ふつうの拍手の音は、ボタンを押したとき・サーバーの知らせで鳴らす）
       const clapN = clapCount(c.anim, c.animT || 0);
       if (clapN >= 0 && clapN !== st.clapN && d2xz(c, cam) < 1300) {
-        const big = (c.anim || '').startsWith('burst');
-        // ゴム手袋のこもった音なので、ほかの音より少し大きめに鳴らす
-        play('clap', c.x, c.z, { near: big ? 5 : 3, far: big ? 36 : 26, vol: big ? 1.6 : 1.35 });
-        if (big) play('clap', c.x, c.z, { near: 4, far: 30, vol: 1.3, rate: 0.78 });   // 暴発は足の裏（くつ）も打ち合わせる（同じ拍手の音を低く）
+        play('clap', c.x, c.z, { near: 5, far: 36, vol: 1.6 });
+        play('clap', c.x, c.z, { near: 4, far: 30, vol: 1.3, rate: 0.78 });   // 足（くつの裏）は同じ音を低く
       }
       st.clapN = clapN;
       c.pose = blendPose(st, poseFor(c.anim || 'idle', c.animT || 0, c), c.anim || 'idle', dt);
@@ -3771,7 +3792,7 @@ function updateHud(specTarget) {
       `<div class="stam${L.tired ? ' tired' : ''}"><i style="width:${(L.stam * 100).toFixed(1)}%"></i></div>`;
     updateDashBtn();
     // 発散ボタン：押している間は白く光らせ、待ち時間（おなら・げっぷ・くしゃみ）は秒数を重ねる
-    const relCd = me.relCd > 0 && !!S2.cd, off = relCd || me.burst > 0;
+    const relCd = me.relCd > 0 && !!S2.cd && !S2.rapid, off = relCd || me.burst > 0;
     const rel = $('tbRel');
     if (rel) {
       rel.classList.toggle('cd', off);
@@ -3812,13 +3833,14 @@ function updateHud(specTarget) {
   if (playing && S.role === 'hazmat' && !intro) {
     const S2 = SYMPTOMS[S.sym];
     if (S2) {
-      const relCd = !!S2.cd && me.relCd > 0, off = me.burst > 0 || relCd;
+      const relCd = !!S2.cd && !S2.rapid && me.relCd > 0, off = me.burst > 0 || relCd;
       const busy = L.relHold || t < L.relAnimUntil, curLv = L.relHold ? L.relLv : L.relAnimLv;
       const cdKey = relCd ? String(Math.ceil(me.relCd / 1000)) : 'Q';   // 待ち時間はキーの所に秒数を出す
       if (S2.ctrl === 'level') {
         const keysL = ['Q', 'Q＋左', 'Q＋右'];
         S2.lv.forEach((name, i) => { pr += P(keysL[i], name, busy && curLv === i, off); });
-      } else if (S2.ctrl === 'tap') pr += P(cdKey, S2.act, busy, off);
+      } else if (S2.rapid) pr += P('Q', `連打で${S2.act}`, busy, off);
+      else if (S2.ctrl === 'tap') pr += P(cdKey, S2.act, busy, off);
       else if (S.sym === 'fart') pr += P(cdKey, '長押しで長く出す', busy, off);
       else pr += P('Q', S.sym === 'moonwalk' ? '長押し＋移動で後ろ歩き' : `長押しで${S2.act}`, busy, off);
     }

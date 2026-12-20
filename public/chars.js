@@ -122,12 +122,13 @@ function basePose() {
 }
 
 // 拍手：発散は約0.26秒に1回（1秒に約4回。最初は0.2秒）、暴発はあおむけで約0.27秒に1回（手と足で同時）。音（main.js）もこの時刻に合わせる
-export const CLAP = { rel: 0.26, relAt: 0.2, burst: 0.27, fall: 0.55, upAt: 4.85, end: 5.5 };
-// 今までに手を合わせた回数（拍手の音を鳴らすため）。拍手でなければ -1
+// hit：ボタンを押してから手が合わさるまでの秒数、reopen：そのあと開き直すまでの秒数（連打のとき）
+export const CLAP = { rel: 0.26, relAt: 0.2, hit: 0.08, reopen: 0.15, burst: 0.27, fall: 0.55, upAt: 4.85, end: 5.5 };
+// 暴発中に今までに手（と足）を合わせた回数（音を鳴らすため）。暴発でなければ -1
+// （ふつうの拍手は1回ずつボタンで出すので、音もボタン・サーバーの知らせで鳴らす）
 export function clapCount(anim, t) {
-  if (!anim || !anim.endsWith(':clap')) return -1;
-  if (anim.startsWith('burst')) return t < CLAP.fall || t > CLAP.upAt ? -1 : Math.floor((t - CLAP.fall) / CLAP.burst);
-  return t < CLAP.relAt ? -1 : Math.floor((t - CLAP.relAt) / CLAP.rel);
+  if (!anim || anim !== 'burst:clap') return -1;
+  return t < CLAP.fall || t > CLAP.upAt ? -1 : Math.floor((t - CLAP.fall) / CLAP.burst);
 }
 // 拍手の手の開き（0＝手が合わさる、1＝いちばん開く）
 const clapOpen = (t, at, per) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (t - at) / per);
@@ -135,7 +136,11 @@ const clapOpen = (t, at, per) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (t - at) / p
 // いちばん開いた形＝ひじを横に張って前腕を立て、手を頭の高さで肩より外へ大きく広げる
 const CLAP_SHUT = [1.15, 0.3, 1.65, -0.35], CLAP_OPEN = [0.5, 0.95, 1.6, 0.6];
 function clapArms(P, t, A = 1) {
-  const k = ease(clamp(t / CLAP.relAt, 0, 1)), o = t < CLAP.relAt ? 1 : clapOpen(t, CLAP.relAt, CLAP.rel);
+  // ch.clapAge：最後にボタンを押してからの秒数（ゲームの中）。ないとき（本の絵など）は一定のリズムでたたく
+  const age = P.ch && Number.isFinite(P.ch.clapAge) ? P.ch.clapAge : null;
+  const k = ease(clamp(t / (age !== null ? 0.1 : CLAP.relAt), 0, 1));
+  const o = age !== null ? (age < CLAP.hit ? 1 - ease(age / CLAP.hit) : ease(clamp((age - CLAP.hit) / CLAP.reopen, 0, 1)))
+    : t < CLAP.relAt ? 1 : clapOpen(t, CLAP.relAt, CLAP.rel);
   const rest = [0.05, 0.12, 0.15, 0];
   const arm = CLAP_SHUT.map((v, i) => lerp(rest[i], lerp(v, CLAP_OPEN[i], o), k));
   P.la = arm; P.ra = arm.slice();
@@ -198,8 +203,10 @@ export function poseFor(anim, t, ch) {
       break;
     case 'rel':
       // 歩ける発散は、脚は歩きのまま上半身で発散する
+      P.ch = ch;
       if (ch && (ch.gs || 0) > 0.35 && sym !== 'breakdance' && sym !== 'moonwalk') { gaitPose(P, ch, t, false); relUpper(P, sym, t, amp); }
       else relPose(P, sym, t, amp);
+      delete P.ch;
       break;
     case 'kick': {
       // 右足の前蹴り（0.65秒）：腰を落として構える → ひざを胸まで引き上げる → 上体を大きく反らせて足裏で押し出す → 下ろす

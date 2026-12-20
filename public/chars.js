@@ -19,6 +19,7 @@ const PACK = {
 };
 // 体の大きさ（骨組みはそのままで、全体を少し大きくして人の背丈にする）
 const BODY_K = 1.1;
+const GUN_HELD = 0.9 / BODY_K;   // 手に持つ銃の大きさ（一人称の銃は 0.85 倍。遠くからも見えるように少し大きめ）
 const BLACK = { c: [0.025, 0.025, 0.03], s: 1.1, h: 110, r: 0.7, ao: 1 };
 const RUBBER = { c: [0.05, 0.05, 0.055], s: 0.25, h: 30, r: 0.2, ao: 1 };
 const SOLE = { c: [0.16, 0.16, 0.17], s: 0.1, h: 10, ao: 1 };
@@ -149,14 +150,20 @@ function clapArms(P, t, A = 1) {
 // 飛び蹴り（ジャンプ中にキック。参考動画どおり、足から飛ぶ横向きの飛び蹴り。秒数は shared.js の FLYK）
 //  〜0.1秒：空中で体を横に向け、蹴る足のひざを胸へ引きつける → 〜0.2秒：足から前へ蹴り出す（体は横向きで水平。
 //  下になった左手は床の方へ、右手は胸の前）→ 〜0.5秒：そのまま足から飛び、落ちる前に手を床へ出す →
-//  0.5秒：床に落ちる → 〜0.8秒：転がるようにひざをついて丸まる（頭を床へ）→ 2.05秒まで丸まったまま
-//  （ときどき小さく震える）→ 2.6秒：手で床を押して起き上がりながら、前へ向き直る
+//  0.5秒：床に落ちる → 〜0.8秒：転がるようにひざをついて丸まる（頭を床へ）→ 1.55秒まで丸まったまま（ときどき小さく震える）
+//  → 「よいしょ」と立ち上がる（全体の 2.6秒は前と同じ）：両手で床を押して四つんばい → 右足を前に出して片ひざ立ち、両手を右ひざに
+//  → ひざを押して、前かがみのまま立ち上がる → まっすぐ立つ。立ち上がりながら前へ向き直る
 //  spin：体を進む向きから90度横へ回す、roll：横向きのまま倒して水平に（頭が後ろ、足が前）
 const FK_SIDE = Math.PI / 2;
 const FK_CHAMBER = { spin: FK_SIDE, roll: -0.9, pitch: 0, y: -0.15, lean: 0.2, head: [0, 0.4], la: [0.6, 0.9, 1.0, 0], ra: [0.9, 0.5, 1.6, 0], ll: [1.2, 0.15, 1.9], rl: [1.55, -0.05, 2.15] };
 const FK_KICK = { spin: FK_SIDE, roll: -1.35, pitch: 0, y: -0.3, lean: 0.15, head: [0, 0.55], la: [0.2, 1.45, 0.3, 0], ra: [0.75, 0.3, 1.45, 0], ll: [1.25, 0.2, 1.95], rl: [0.05, -0.08, 0.02] };
 const FK_CATCH = { spin: FK_SIDE, roll: -1.45, pitch: 0, y: -0.42, lean: 0.3, head: [0, 0.3], la: [0.4, 1.6, 0.1, 0], ra: [1.2, 0.6, 0.6, 0], ll: [0.9, 0.2, 1.5], rl: [0.3, 0, 0.4] };
 const FK_BALL = { spin: FK_SIDE, roll: 0, pitch: 0, y: -0.41, lean: 1.75, head: [0.15, 0.35], la: [1.55, 0.42, 1.35, 0], ra: [1.5, 0.4, 1.4, 0], ll: [0.6, 0.12, 2.17], rl: [0.6, 0.12, 2.17] };
+// よいしょと立ち上がる：四つんばい → 片ひざ立ちで両手を右ひざに → ひざを押して前かがみで立つ
+const FK_HANDS = { spin: FK_SIDE, roll: 0, pitch: 0, y: -0.36, lean: 1.15, head: [0, -0.25], la: [1.2, 0.3, 0.2, 0], ra: [1.2, 0.3, 0.2, 0], ll: [0.1, 0.12, 1.6], rl: [0.1, 0.12, 1.6] };
+const FK_HALF = { spin: 0.9, roll: 0, pitch: 0, y: -0.4, lean: 0.55, head: [0, -0.15], la: [0.96, -0.15, 0.6, 0], ra: [0.96, 0.05, 0.6, 0], ll: [0, 0.1, 1.57], rl: [1.5, 0.05, 1.55] };
+const FK_PUSH = { spin: 0.3, roll: 0, pitch: 0, y: -0.17, lean: 0.7, head: [0, -0.1], la: [0.85, 0, 0.3, 0], ra: [0.85, 0.05, 0.3, 0], ll: [0.45, 0.06, 0.8], rl: [0.75, 0.06, 0.9] };
+const FK_UP = { hands: 1.55, half: 1.78, hold: 2.05, push: 2.17, stand: 2.42 };   // 各段階の始まりの秒
 function fkSet(P, A, B, k) {
   for (const n of ['spin', 'roll', 'pitch', 'y', 'lean']) P[n] = lerp(A[n] || 0, B[n] || 0, k);
   for (const n of ['head', 'la', 'ra', 'll', 'rl']) P[n] = A[n].map((v, i) => lerp(v, B[n][i] || 0, k));
@@ -174,19 +181,27 @@ function flyKickPose(P, t) {
     const k = ease(clamp((t - F.air) / (F.land - F.air), 0, 1));
     fkSet(P, FK_CATCH, FK_BALL, k);
     P.y += 0.05 * Math.sin(clamp((t - F.air) / 0.18, 0, 1) * Math.PI);
-  } else if (t < F.upAt) {
+  } else if (t < FK_UP.hands) {
     // 丸まったまま（息をして、ときどき小さく震える）
     fkSet(P, FK_BALL, FK_BALL, 0);
     const b = t - F.land;
     P.lean += 0.03 * Math.sin(b * 4.2); P.head[0] += 0.08 * Math.sin(b * 1.7);
     P.roll = 0.03 * Math.sin(b * 23) * Math.max(0, Math.sin(b * 2.4));
-  } else {
-    // 手で床を押して上体を起こし、立ち上がりながら前へ向き直る
-    const k = ease(clamp((t - F.upAt) / (F.end - F.upAt), 0, 1)), m = Math.sin(k * Math.PI);
-    fkSet(P, FK_BALL, basePose(), k);
-    P.la = [P.la[0] + 0.3 * m, P.la[1], Math.max(0, P.la[2] - 0.8 * m), 0]; P.ra = [P.ra[0] + 0.3 * m, P.ra[1], Math.max(0, P.ra[2] - 0.8 * m), 0];
-    P.y -= 0.08 * m;
-  }
+  } else if (t < FK_UP.half) fkSet(P, FK_BALL, FK_HANDS, ease((t - FK_UP.hands) / (FK_UP.half - FK_UP.hands)));      // 両手で床を押して四つんばい
+  else if (t < FK_UP.hold) fkSet(P, FK_HANDS, FK_HALF, ease((t - FK_UP.half) / (FK_UP.hold - FK_UP.half)));          // 右足を前へ出して片ひざ立ち
+  else if (t < FK_UP.push) {
+    fkSet(P, FK_HALF, FK_HALF, 0);                                                                                      // 「よい…」：ひざに手をついて、ひと呼吸
+    P.y -= 0.025 * Math.sin(((t - FK_UP.hold) / (FK_UP.push - FK_UP.hold)) * Math.PI); P.lean += 0.06 * Math.sin(((t - FK_UP.hold) / (FK_UP.push - FK_UP.hold)) * Math.PI);
+  } else if (t < FK_UP.stand) fkSet(P, FK_HALF, FK_PUSH, ease((t - FK_UP.push) / (FK_UP.stand - FK_UP.push)));       // 「…しょ」：ひざを押して立ち上がる
+  else fkSet(P, FK_PUSH, basePose(), ease(clamp((t - FK_UP.stand) / (F.end - FK_UP.stand), 0, 1)));                  // まっすぐ立つ
+}
+// キャラの id（'c1a2b3c4' のような文字）を、揺れのずらしなどに使う数に（0〜999）
+export function idNum(id) {
+  if (typeof id === 'number') return id;
+  const s = String(id || '');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h % 1000;
 }
 // anim名と経過秒tからポーズを作る
 export function poseFor(anim, t, ch) {
@@ -716,7 +731,7 @@ export function drawChar(R, ch, time, lod = 0) {
   if (P.jitter) { jx = (Math.random() - 0.5) * P.jitter * 2; jz = (Math.random() - 0.5) * P.jitter * 2; jy = (Math.random() - 0.5) * P.jitter; }
   // 我慢中：よく見るとわかるくらいの、小さく細かい震え（前は1フレームごとにランダムに±1.2cm で目立ちすぎた）
   if (ch.flags & 1) {
-    const ph = (ch.id || 0) * 1.7;
+    const ph = idNum(ch.id) * 1.7;   // id は 'c1a2b3c4' のような文字（そのまま掛け算すると NaN になり、体が消えていた）
     jx += 0.0035 * Math.sin(time * 52 + ph) + 0.0015 * Math.sin(time * 83 + ph * 2);
     jz += 0.0035 * Math.sin(time * 47 + ph * 1.3) + 0.0015 * Math.sin(time * 91 + ph);
   }
@@ -755,12 +770,60 @@ export function drawChar(R, ch, time, lod = 0) {
     if ((side < 0 && P.fingR) || (side > 0 && P.fingL)) R.draw('cyl', el.clone().t(0, -0.47, 0.02).s(0.035, 0.15, 0.035).m, BLACK);
     if (P.can && side < 0) R.draw('cyl', el.clone().t(0, -0.38, 0.06).s(0.08, 0.14, 0.08).m, CAN);
     if (armed && side < 0) {
-      // 監視員の銃
-      R.draw('box', el.clone().t(0, -0.42, 0.05).s(0.08, 0.42, 0.12).m, BLACK);
-      R.draw('box', el.clone().t(0, -0.3, -0.08).s(0.06, 0.1, 0.17).m, BLACK);
-      if (detail) R.draw('cyl', el.clone().t(0, -0.64, 0.07).s(0.04, 0.06, 0.04).m, TAPE);
+      // 監視員の銃：一人称の画面の銃と同じ麻酔銃。右手（前腕の先）でにぎり、銃口は腕の先の向き、上の筒が上
+      //  （体は BODY_K 倍で描くので、その分小さくして、一人称の銃と同じ大きさに）
+      drawTranqGun(R, el.clone().t(0, -0.3, 0.078).rx(Math.PI / 2).s(GUN_HELD), detail);
     }
   }
+}
+// 監視員の麻酔銃（一人称の画面の銃と、ほかの人から見た手の銃で同じ形）
+//  黒い胴・オレンジの輪・銀色の銃口・上の細い筒（後ろは丸いふた、前にオレンジの留め具）・左の横に青緑の通気口と灰色のパッド
+//  g：銃の向き（+z が銃口の向き、+y が上、z=0 が後ろの端あたり）。full=false（遠く・影）は細かい部品を省く
+export const GUN_MAT = {
+  body: { c: [0.028, 0.028, 0.032], s: 0.9, h: 90, r: 0.18 },
+  dark: { c: [0.05, 0.05, 0.055], s: 0.2, h: 16 },
+  pad: { c: [0.27, 0.28, 0.3], s: 0.25, h: 20 },
+  orange: { c: [0.95, 0.38, 0.1], s: 0.5, h: 40 },
+  metal: { c: [0.48, 0.5, 0.53], s: 1.0, h: 120, r: 0.45 },
+  teal: { c: [0.1, 0.55, 0.57], e: [0.02, 0.22, 0.24], s: 0.3, h: 20 },
+  red: { c: [0.85, 0.16, 0.1], s: 0.3, h: 20 },
+  bore: { c: [0.01, 0.01, 0.012], s: 0, h: 8 },
+};
+export const GUN_MUZZLE = 0.68;   // 銃口（後ろの端から）
+export function drawTranqGun(R, g, full = true) {
+  const M = GUN_MAT;
+  const cyl = (x, y, z0, z1, r, mat) => R.draw('cyl', g.clone().t(x, y, z0).rx(Math.PI / 2).s(2 * r, z1 - z0, 2 * r).m, mat);
+  const box = (x, y, z, sx, sy, sz, mat) => R.draw('box', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
+  const ball = (x, y, z, sx, sy, sz, mat) => R.draw(full ? 'sphere' : 'sphereLo', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
+  // 胴の太さ（後ろ z=-0.12 で 0.066、前 z=0.52 で 0.054）と、その面の上の x（左の横に貼る物の位置）
+  const rad = (z) => 0.066 - (0.066 - 0.054) * clamp((z + 0.12) / 0.64, 0, 1);
+  const sideX = (z, y) => Math.sqrt(Math.max(0, rad(z) ** 2 - y * y));
+  // 胴（後ろが太く、前へ少し細くなる）・銃身・オレンジの輪・銀色の銃口
+  R.draw('limb', g.clone().t(0, 0, 0.52).rx(-Math.PI / 2).s(0.132, 0.64, 0.132).m, M.body);
+  ball(0, 0, 0.52, 0.108, 0.108, 0.07, M.body);
+  cyl(0, 0, 0.5, 0.63, 0.042, M.body);
+  cyl(0, 0, 0.585, 0.603, 0.0465, M.orange);
+  cyl(0, 0, 0.63, 0.662, 0.035, M.metal);
+  // 上の細い筒・オレンジの留め具
+  cyl(0, 0.098, 0.34, 0.6, 0.0155, M.body);
+  cyl(0, 0.098, 0.566, 0.584, 0.0195, M.orange);
+  // 下：にぎり
+  box(0, -0.085, 0.06, 0.04, 0.1, 0.052, M.body);
+  if (!full) return;
+  cyl(0, 0, -0.17, -0.11, 0.072, M.dark);   // 後ろの輪
+  ball(0, 0, 0.662, 0.066, 0.066, 0.024, M.metal);
+  cyl(0, 0, 0.662, 0.676, 0.011, M.bore);
+  box(0, 0.057, 0.22, 0.026, 0.02, 0.44, M.dark);   // 背の出っぱり
+  ball(0, 0.098, 0.34, 0.036, 0.036, 0.05, M.body);   // 筒の後ろの丸いふた
+  cyl(0, 0.098, 0.6, 0.608, 0.013, M.metal);
+  box(0, 0.077, 0.4, 0.012, 0.03, 0.026, M.body);
+  box(0, 0.077, 0.535, 0.012, 0.03, 0.022, M.body);
+  // 左の横：うすい黒い枠に青緑の通気口・灰色のパッド・赤い印
+  const vz = 0.33;
+  box(sideX(vz, 0) - 0.003, -0.004, vz, 0.01, 0.058, 0.085, M.dark);
+  for (let i = 0; i < 5; i++) { const y = -0.022 + i * 0.0105; box(sideX(vz, y) + 0.0015, y, vz, 0.004, 0.0048, 0.052, M.teal); }
+  ball(sideX(0.13, -0.01) - 0.004, -0.01, 0.13, 0.016, 0.072, 0.12, M.pad);
+  box(sideX(0.235, -0.03) + 0.001, -0.03, 0.235, 0.004, 0.008, 0.013, M.red);
 }
 const XFS = new Array(NB), BONE_BUF = new Float32Array(NB * 16), TMP = new Float32Array(16);
 // 圧縮した体のデータを解いて、レンダラーごとに1回だけ作る

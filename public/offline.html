@@ -829,12 +829,42 @@
   #cross::before, #cross::after { box-shadow: none; }
   #cross::before { left: 9.25px; top: 0; width: 1.5px; height: 20px; background: linear-gradient(#fff 0 36%, transparent 36% 64%, #fff 64%); }
   #cross::after { top: 9.25px; left: 0; height: 1.5px; width: 20px; background: linear-gradient(90deg, #fff 0 36%, transparent 36% 64%, #fff 64%); }
+  /* ==== 頭の上の名前・チャットの吹き出し ==== */
+  #nameTags { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+  body.titleOn #nameTags, body.titleOn #chatBtn, body.titleOn #chatLog, body.titleOn #chatBar { visibility: hidden !important; }
+  .nTag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; will-change: transform; }
+  .nTag .nm { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: #f2efe8; background: rgba(12,14,15,0.72); padding: 2px 8px 2px 7px;
+    border-left: 3px solid var(--pRed); white-space: nowrap; text-shadow: 0 1px 2px #000; }
+  .nTag.me .nm { border-left-color: var(--pGold); }
+  .nTag.mate .nm { border-left-color: #e9e6de; }
+  .nTag .bub { max-width: 220px; font-size: 13px; font-weight: 700; color: #141414; background: #f3f1ea; padding: 5px 9px; border-radius: 3px; position: relative;
+    word-break: break-word; line-height: 1.35; text-align: center; box-shadow: 0 3px 10px rgba(0,0,0,0.35); transition: opacity 0.5s; }
+  .nTag .bub::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #f3f1ea; }
+  .nTag .bub.old { opacity: 0; }
+  /* チャット：左上にボタンとログ（スマホは左下にスティックがあるので上に）。入力欄は上の真ん中（キーボードにかくれないように） */
+  #chatBtn { position: fixed; z-index: 18; top: calc(10px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px));
+    display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 0; background: rgba(12,14,15,0.82); border: 1px solid rgba(255,255,255,0.18);
+    border-top: 2px solid var(--pRed); color: #f2efe8; font-size: 13px; font-weight: 800; }
+  #chatBtn .kk { font-size: 10px; padding: 1px 5px; border: 1px solid rgba(255,255,255,0.35); color: rgba(255,255,255,0.75); }
+  body.touch #chatBtn .kk { display: none; }
+  #chatLog { position: fixed; z-index: 17; top: calc(52px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px));
+    width: min(340px, 42vw); display: flex; flex-direction: column; gap: 3px; pointer-events: none; }
+  #chatLog .ln { font-size: 12px; line-height: 1.35; background: rgba(12,14,15,0.66); color: #ece9e2; padding: 3px 8px; border-left: 2px solid rgba(255,255,255,0.25);
+    word-break: break-word; transition: opacity 0.8s; }
+  #chatLog .ln b { color: var(--pGold); font-weight: 800; margin-right: 6px; }
+  #chatLog .ln.old { opacity: 0; }
+  #chatBar { position: fixed; z-index: 40; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: min(560px, 92vw);
+    display: flex; gap: 6px; padding: 8px; background: rgba(10,12,13,0.95); border-top: 2px solid var(--pRed); box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+  #chatBar input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; }
+  #chatBar .pBtn { min-width: 0; min-height: 0; padding: 8px 14px; font-size: 14px; }
   /* 時計「03:56」：まんなかの「:」は少し暗く */
   #clock i { font-style: normal; color: rgba(255,255,255,0.55); margin: 0 1px; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
+<!-- 頭の上の名前・チャットの吹き出し（ロビーは全員、試合中は同じ陣営の仲間だけ） -->
+<div id="nameTags"></div>
 
 <div id="hud" class="hidden">
   <div id="vignette"></div><div id="vig2"></div><div id="dangerEdge"></div>
@@ -889,6 +919,10 @@
   </div>
 </div>
 <div id="readyBar" class="hidden"><button id="barWatcher">監視員希望：しない</button><button id="barReady" class="primary">準備完了</button></div>
+<!-- ロビーのチャット -->
+<button id="chatBtn" class="hidden"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>チャット</span><span class="kk">T</span></button>
+<div id="chatLog" class="hidden"></div>
+<div id="chatBar" class="hidden"><input id="chatInput" maxlength="40" placeholder="メッセージ（40文字まで）" enterkeyhint="send" autocomplete="off"><button id="chatSend" class="pBtn red">送信</button><button id="chatClose" class="pBtn" aria-label="閉じる">✕</button></div>
 <!-- ロビーのPC：マッチ設定（ホストだけが変えられる。OK で決定、閉じるで取り消し） -->
 <div id="settingsModal" class="pOverlay hidden">
   <div class="pnl wide" id="setPanel">

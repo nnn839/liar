@@ -1,6 +1,6 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE } from './chars.js';
 import { createGame } from './core.js';
 import {
   wallTex, vendTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
@@ -19,7 +19,7 @@ import {
   WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, PRESETS, BOXES, VENDING, BLOCKS, HALF_W, HALF_D, WALL_H, NPC_MIN, NPC_MAX,
   collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, ZONES, zoneOf,
   drunkAmount, drunkLurch, sweepCollide, rayWallDist, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
-  MAP_LIST, MAPS, useMap, DECOR, FLYK,
+  MAP_LIST, MAPS, useMap, DECOR, FLYK, segmentBlocked,
 } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
@@ -2110,7 +2110,7 @@ function onPhase(m) {
     held.dash = false;
     L.burstUntil = 0; L.drinkUntil = 0; L.relHold = false; L.saluteUntil = 0; L.knock = null; L.stam = 1; L.tired = false; held.dash = false;
     L.relLv = 0; L.selLv = 0; L.qPending = false; L.endureHeld = false; L.kickUntil = 0; L.stumbleUntil = 0; L.ragdollUntil = 0; L.ragdoll = null; L.flyUntil = 0;
-    if (m.phase === 'countdown') { L.introStart = now(); startCountdown(m.endsIn ?? RULES.countdown * 1000, !!m.inGame); }
+    if (m.phase === 'countdown') { L.introStart = now(); startCountdown(m.endsIn ?? (RULES.countdownLead + RULES.countdown) * 1000, !!m.inGame); }
     if (m.phase !== 'countdown' && m.phase !== 'game') stopCountdown();
     if (m.phase === 'game') { L.gameStartAt = now(); L.camPitch = m.role === 'watcher' ? 0.1 : 0.34; }   // 保菌者は少し上から見下ろす
     if (prev === 'game') L.camPitch = clamp(L.camPitch, -0.35, 0.75);
@@ -2123,6 +2123,8 @@ function onPhase(m) {
     if (prev !== 'result' && !finaleActive()) play('whoosh');   // 場面が変わるときの短いBGM（結果画面）。締めのカメラのあとは、その終わりに鳴らす
   }
   if (m.phase === 'lobby') { S.ready = false; S.wantWatcher = S.wantWatcher; }
+  S.team = (m.phase === 'countdown' || m.phase === 'game') && m.team ? m.team : [];   // 同じ陣営の仲間（頭の上に名前を出す）
+  if (m.phase !== 'lobby') { closeChat(); BUBBLES.clear(); }
   if (prev === 'game' && m.phase === 'game' && !S.alive && S.inGame) {
     // （確保されたときも真ん中に文は出さない）
   }
@@ -2228,6 +2230,7 @@ function onEvent(m) {
       break;
     case 'burstEnd': if (m.id === S.myId) L.burstUntil = 0; break;
     case 'kick': break;
+    case 'chat': addChat(m); break;
     case 'seat': L.seat = m.seat; L.x = m.x; L.z = m.z; L.yaw = m.yaw; L.y = 0; L.vy = 0; break;
     case 'drink': L.drinkUntil = t + m.dur; L.yaw = m.yaw; L.saluteUntil = 0; break;
     case 'toast': toast(m.msg); break;
@@ -2272,6 +2275,7 @@ window.addEventListener('keydown', (e) => {
     // ロビー：Enter＝準備完了、V＝監視員希望
     case 'Enter': case 'NumpadEnter': if (S.phase === 'lobby' && S.welcomed && !$('readyBar').classList.contains('hidden')) toggleReady(); break;
     case 'KeyV': if (S.phase === 'lobby' && S.welcomed && !$('readyBar').classList.contains('hidden')) toggleWatcher(); break;
+    case 'KeyT': if (S.phase === 'lobby' && S.welcomed) { e.preventDefault(); openChat(); } break;   // ロビーのチャット
     case 'Escape':
       if (howtoOpen()) closeHowto(); else if (recordOpen()) closeRecord(); else if (optOpen()) closeOpt(); else if (menuOpen()) closeMenu();
       else if (!$('settingsModal').classList.contains('hidden')) closeSettings();
@@ -3243,20 +3247,9 @@ function fpCamera() {
   const pos = [L.x, L.y + 1.62, L.z];
   return { pos, f, tgt: [pos[0] + f[0], pos[1] + f[1], pos[2] + f[2]], d: 0, fov: fpFov() };
 }
-// 一人称の銃（麻酔銃のような黒い銃。先にオレンジの輪、上に細い筒、横に青緑の通気口、灰色のパッド）
-const GM = {
-  body: { c: [0.028, 0.028, 0.032], s: 0.9, h: 90, r: 0.18 },
-  dark: { c: [0.05, 0.05, 0.055], s: 0.2, h: 16 },
-  pad: { c: [0.27, 0.28, 0.3], s: 0.25, h: 20 },
-  orange: { c: [0.95, 0.38, 0.1], s: 0.5, h: 40 },
-  metal: { c: [0.48, 0.5, 0.53], s: 1.0, h: 120, r: 0.45 },
-  teal: { c: [0.1, 0.55, 0.57], e: [0.02, 0.22, 0.24], s: 0.3, h: 20 },
-  red: { c: [0.85, 0.16, 0.1], s: 0.3, h: 20 },
-  bore: { c: [0.01, 0.01, 0.012], s: 0, h: 8 },
-};
+// 一人称の銃（chars.js の drawTranqGun。ほかの人から見た手の銃と同じ形）
 // 置き方（右へ・下へ・前へ・内向き・上向き・大きさ）。テストで __hl.gunCfg から変えられる
 const GUNCFG = { x: 0.25, y: 0.165, z: 0.17, yaw: 0.09, pitch: -0.055, sc: 0.85 };
-const GUN_MUZZLE = 0.68;   // 銃口（後ろの端から）
 let gunKick = 0;
 function drawViewGun(cam, t, dt) {
   gunKick = Math.max(0, gunKick - dt * 6);
@@ -3265,39 +3258,8 @@ function drawViewGun(cam, t, dt) {
   const sway = L.moving ? Math.sin(t / 280) * 0.006 : 0;
   const g = new Xf().t(cam.pos[0], cam.pos[1], cam.pos[2]).ry(L.camYaw).rx(L.camPitch)
     .t(-G.x + sway, -G.y + bob, G.z - k * 0.05).ry(G.yaw).rx(G.pitch - k * 0.1).s(G.sc);
-  const cyl = (x, y, z0, z1, r, mat) => R.draw('cyl', g.clone().t(x, y, z0).rx(Math.PI / 2).s(2 * r, z1 - z0, 2 * r).m, mat);
-  const box = (x, y, z, sx, sy, sz, mat) => R.draw('box', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
-  const ball = (x, y, z, sx, sy, sz, mat) => R.draw('sphere', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
-  // 胴の太さ（後ろ z=-0.12 で 0.066、前 z=0.52 で 0.054）と、その面の上の x（左の横に貼る物の位置）
-  const rad = (z) => 0.066 - (0.066 - 0.054) * clamp((z + 0.12) / 0.64, 0, 1);
-  const sideX = (z, y) => Math.sqrt(Math.max(0, rad(z) ** 2 - y * y));
   R.clearDepth();
-  // 胴（後ろが太く、前へ少し細くなる）
-  R.draw('limb', g.clone().t(0, 0, 0.52).rx(-Math.PI / 2).s(0.132, 0.64, 0.132).m, GM.body);
-  ball(0, 0, 0.52, 0.108, 0.108, 0.07, GM.body);
-  cyl(0, 0, -0.17, -0.11, 0.072, GM.dark);   // 後ろの輪
-  // 銃身・オレンジの輪・銀色の銃口
-  cyl(0, 0, 0.5, 0.63, 0.042, GM.body);
-  cyl(0, 0, 0.585, 0.603, 0.0465, GM.orange);
-  cyl(0, 0, 0.63, 0.662, 0.035, GM.metal);
-  ball(0, 0, 0.662, 0.066, 0.066, 0.024, GM.metal);
-  cyl(0, 0, 0.662, 0.676, 0.011, GM.bore);
-  // 上：背の出っぱり・細い筒（後ろは丸いふた、前にオレンジの留め具）・支え
-  box(0, 0.057, 0.22, 0.026, 0.02, 0.44, GM.dark);
-  cyl(0, 0.098, 0.34, 0.6, 0.0155, GM.body);
-  ball(0, 0.098, 0.34, 0.036, 0.036, 0.05, GM.body);
-  cyl(0, 0.098, 0.566, 0.584, 0.0195, GM.orange);
-  cyl(0, 0.098, 0.6, 0.608, 0.013, GM.metal);
-  box(0, 0.077, 0.4, 0.012, 0.03, 0.026, GM.body);
-  box(0, 0.077, 0.535, 0.012, 0.03, 0.022, GM.body);
-  // 左の横（画面の真ん中側）：うすい黒い枠に青緑の通気口・灰色のパッド・赤い印
-  const vz = 0.33;
-  box(sideX(vz, 0) - 0.003, -0.004, vz, 0.01, 0.058, 0.085, GM.dark);
-  for (let i = 0; i < 5; i++) { const y = -0.022 + i * 0.0105; box(sideX(vz, y) + 0.0015, y, vz, 0.004, 0.0048, 0.052, GM.teal); }
-  ball(sideX(0.13, -0.01) - 0.004, -0.01, 0.13, 0.016, 0.072, 0.12, GM.pad);
-  box(sideX(0.235, -0.03) + 0.001, -0.03, 0.235, 0.004, 0.008, 0.013, GM.red);
-  // 下：にぎり（ほとんど画面の外）
-  box(0, -0.085, 0.06, 0.04, 0.1, 0.052, GM.body);
+  drawTranqGun(R, g, true);
   // 銃口の位置（弾の線はここから出す）
   const mz = g.clone().t(0, 0, GUN_MUZZLE).m;
   L.muzzle = [mz[12], mz[13], mz[14]];
@@ -3355,7 +3317,7 @@ function frame() {
   if (!cam && fp) cam = fpCamera();
   if (!cam) {
     // カウントダウンの間に、自分の正面から背中側へカメラが回り込む（スタートの時には後ろにいる）
-    const intro = S.phase === 'countdown' && S.inGame ? clamp((t - (L.introStart || t)) / (RULES.countdown * 1000 - 300), 0, 1) : 1;
+    const intro = S.phase === 'countdown' && S.inGame ? clamp((t - (L.introStart || t)) / ((RULES.countdownLead + RULES.countdown) * 1000 - 300), 0, 1) : 1;
     const off = intro < 1 ? Math.PI * (1 - ease(intro)) : 0;
     cam = cameraFor(L.sx, L.y, L.sz, L.camYaw + off, L.camPitch - 0.25 * (1 - intro), S.phase === 'lobby', L);
   }
@@ -3387,6 +3349,7 @@ function frame() {
   const proj = M4.persp(cam.fov || 1.05, w / h, 0.08, 90);
   const view = M4.lookAt(cam.pos, [cam.pos[0] + cam.f[0], cam.pos[1] + cam.f[1], cam.pos[2] + cam.f[2]], [0, 1, 0]);
   const vp = M4.mul(proj, view);
+  updateNameTags(vp, cam, t);
 
   // 光（暴発のライトアップ・人間電球）
   const lights = [];
@@ -3407,7 +3370,7 @@ function frame() {
         if (clapAt.has(ch.id)) c = Object.assign({}, ch, { animT: c.animT, clapAge: (t - clapAt.get(ch.id)) / 1000 });
       }
       // ふらつきなどに使う時計（自分は移動のよろけと合わせる）
-      c.clock = t / 1000 + (ch.id === S.myId ? 0 : (ch.id % 13) * 0.37);
+      c.clock = t / 1000 + (ch.id === S.myId ? 0 : (idNum(ch.id) % 13) * 0.37);   // id は文字なので数にしてから（NaN だと酔っぱらいの人が消えていた）
       // 前の動きから次の動きへなめらかにつなぐ
       const st = c === ch ? (ch.ps || (ch.ps = {})) : (L.ps || (L.ps = {}));
       // 歩いた距離で足を運ぶ（足が地面の上で滑らないように）
@@ -3604,18 +3567,138 @@ function toast(msg) {
   setTimeout(() => el.remove(), 2200);
 }
 let bigTextTimer = null;
+// ------------------------------------------------------------
+// 頭の上の名前・ロビーのチャット
+//  ロビー：全員の名前（自分は金色の線）。だれかがチャットすると、その人の頭の上に吹き出し（5秒）と左上のログ（12秒で消える）
+//  試合中：同じ陣営の仲間の名前だけ（保菌者は保菌者、監視員は監視員。サーバーの phase の team）。壁の向こう・30mより遠くの仲間は出さない
+//  名前と文は textContent で入れる（HTML として読まない）
+// ------------------------------------------------------------
+const TAGS = new Map();      // キャラの id → { el, nm, bub, name, text, cls }
+const BUBBLES = new Map();   // キャラの id → { text, until }
+const CHAT_LOG = [];         // { name, text, t }
+const BUB_MS = 5000, LOG_MS = 12000, CHAT_MAX = 40;
+function tagFor(id) {
+  let g = TAGS.get(id);
+  if (!g) {
+    const el = document.createElement('div'); el.className = 'nTag';
+    const bub = document.createElement('div'); bub.className = 'bub'; bub.style.display = 'none';
+    const nm = document.createElement('div'); nm.className = 'nm';
+    el.append(bub, nm); $('nameTags').appendChild(el);
+    g = { el, nm, bub, name: null, text: '', cls: 'nTag' };
+    TAGS.set(id, g);
+  }
+  return g;
+}
+function tagList() {
+  const out = [];
+  if (S.phase === 'lobby' && S.welcomed && S.lobby) {
+    for (const p of S.lobby.players) if (p.cid && p.conn) out.push({ id: p.cid, name: p.name, cls: p.cid === S.myId ? 'me' : '' });
+  } else if ((S.phase === 'game' || S.phase === 'countdown') && S.inGame && S.team) {
+    for (const p of S.team) out.push({ id: p.id, name: p.name, cls: 'mate' });
+  }
+  return out;
+}
+function updateNameTags(vp, cam, t) {
+  const seen = new Set();
+  const cw = canvas.clientWidth, chh = canvas.clientHeight, game = S.phase !== 'lobby';
+  for (const w of tagList()) {
+    const ch = S.chars.get(w.id);
+    if (!ch) continue;
+    const me = w.id === S.myId;
+    if (me && fpMode()) continue;
+    const x = me ? L.x : ch.x, y = me ? L.y : (ch.y || 0), z = me ? L.z : ch.z;
+    if (game) {
+      if (ch.anim === 'down') continue;
+      const dx = x - cam.pos[0], dz = z - cam.pos[2];
+      if (dx * dx + dz * dz > 30 * 30 || segmentBlocked(cam.pos[0], cam.pos[2], x, z, 1.7)) continue;
+    }
+    // 頭の少し上（立っていれば約2.15m。座っている・飛び蹴り・吹っ飛んでいるときは低く）
+    const a = me ? myAnimKey : ch.anim;
+    const hy = y + (a === 'sit' ? 1.75 : a === 'flykick' || a === 'ragdoll' ? 1.3 : 2.15);
+    const px = vp[0] * x + vp[4] * hy + vp[8] * z + vp[12], py = vp[1] * x + vp[5] * hy + vp[9] * z + vp[13], pw = vp[3] * x + vp[7] * hy + vp[11] * z + vp[15];
+    if (pw < 0.2) continue;   // カメラの後ろ
+    const sx = (px / pw * 0.5 + 0.5) * cw, sy = (0.5 - py / pw * 0.5) * chh;
+    if (sx < -120 || sx > cw + 120 || sy < -80 || sy > chh + 80) continue;
+    const g = tagFor(w.id);
+    seen.add(w.id);
+    if (g.name !== w.name) { g.name = w.name; g.nm.textContent = w.name; }
+    const cls = 'nTag' + (w.cls ? ' ' + w.cls : '');
+    if (g.cls !== cls) { g.cls = cls; g.el.className = cls; }
+    const b = game ? null : BUBBLES.get(w.id);
+    const bt = b && t < b.until + 600 ? b.text : '';
+    if (g.text !== bt) { g.text = bt; g.bub.textContent = bt; g.bub.style.display = bt ? '' : 'none'; }
+    if (bt) g.bub.classList.toggle('old', t > b.until);
+    g.el.style.display = '';
+    g.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`;
+  }
+  for (const [id, g] of TAGS) {
+    if (seen.has(id)) continue;
+    if (!S.chars.has(id)) { g.el.remove(); TAGS.delete(id); } else if (g.el.style.display !== 'none') g.el.style.display = 'none';
+  }
+}
+function addChat(m) {
+  const t = now();
+  BUBBLES.set(m.id, { text: m.text, until: t + BUB_MS });
+  CHAT_LOG.push({ name: m.name, text: m.text, t });
+  while (CHAT_LOG.length > 6) CHAT_LOG.shift();
+  renderChatLog();
+}
+let chatLogAt = 0;
+function renderChatLog() {
+  const box = $('chatLog'), t = now();
+  chatLogAt = t;
+  box.textContent = '';
+  for (const c of CHAT_LOG) {
+    if (t - c.t > LOG_MS + 1000) continue;
+    const ln = document.createElement('div'); ln.className = 'ln' + (t - c.t > LOG_MS ? ' old' : '');
+    const b = document.createElement('b'); b.textContent = c.name;
+    ln.append(b, document.createTextNode(c.text));
+    box.appendChild(ln);
+  }
+}
+function chatOpen() { return !$('chatBar').classList.contains('hidden'); }
+function openChat() {
+  if (S.phase !== 'lobby' || !S.welcomed || titleOn()) return;
+  if (document.pointerLockElement) { suppressMenu = true; try { document.exitPointerLock(); } catch { /* */ } }
+  keys.clear(); held.dash = false;   // 歩いていたら止める
+  $('chatBar').classList.remove('hidden');
+  const inp = $('chatInput'); inp.value = ''; inp.focus();
+}
+function closeChat() {
+  if (!chatOpen()) return;
+  $('chatBar').classList.add('hidden');
+  const inp = $('chatInput'); if (document.activeElement === inp) inp.blur();
+}
+function sendChat() {
+  const text = $('chatInput').value.replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+  if (text) send({ t: 'chat', text });
+  closeChat();
+}
+$('chatBtn').addEventListener('click', () => (chatOpen() ? closeChat() : openChat()));
+$('chatSend').addEventListener('click', sendChat);
+$('chatClose').addEventListener('click', closeChat);
+// 日本語の変換中の Enter（決定）では送らない
+$('chatInput').addEventListener('keydown', (e) => {
+  // 送った Enter が、そのまま「準備完了」のキーにならないように stopPropagation
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); sendChat(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChat(); }
+});
 // ---- カウントダウン「3・2・1・スタート」 ----
-//  届いた時刻から、きっちり1秒ずつ。音は音の時計で前もって予約しておく（画面が重い時や、通信・画面の更新のゆれでずれないように）
+//  スタートの時刻（届いた時刻＋残り時間）から逆に数えて、きっちり1秒ずつ。はじめの RULES.countdownLead 秒は何も出さない
+//  （試合の絵を初めて描くときにスマホが一瞬止まっても、「3」が欠けないように）
+//  音は音の時計で前もって予約しておく（画面が重い時や、通信・画面の更新のゆれでずれないように）
 //  数字も同じ時計で毎フレーム出す。試合が始まらずに中断したら、予約した音は止める
 const CD = { on: false, start: 0, n0: 3, goAt: 0, shown: '', srcs: [] };
 function startCountdown(endsIn, inGame) {
   stopCountdown();
   clearTimeout(bigTextTimer);
-  // 3秒より少しだけ短いのは通信の遅れ。そのぶんは気にせず、届いた時から3つ数える（途中から入ったときは残りの数から）
-  const n0 = clamp(Math.round(endsIn / 1000), 1, RULES.countdown);
-  Object.assign(CD, { on: true, start: now(), n0, goAt: inGame ? now() + n0 * 1000 : 0, shown: '' });
-  for (let i = 0; i < n0; i++) play('beep', undefined, undefined, { n: 0, delay: i, keep: CD.srcs });
-  if (inGame) play('go', undefined, undefined, { delay: n0, keep: CD.srcs });
+  const t0 = now(), end = t0 + Math.max(0, endsIn);
+  const n0 = RULES.countdown, start = end - n0 * 1000;   // 「3」を出す時刻
+  Object.assign(CD, { on: true, start, n0, goAt: inGame ? end : 0, shown: '' });
+  for (let i = 0; i < n0; i++) {
+    const at = start + i * 1000;
+    if (at >= t0 - 150) play('beep', undefined, undefined, { n: 0, delay: Math.max(0, at - t0) / 1000, keep: CD.srcs });   // 途中から入ったときは、過ぎた数は鳴らさない
+  }
+  if (inGame) play('go', undefined, undefined, { delay: (end - t0) / 1000, keep: CD.srcs });
 }
 function stopCountdown() {
   for (const src of CD.srcs) { try { src.stop(); } catch { /* もう鳴り終わった */ } }
@@ -3795,6 +3878,9 @@ function updateScreens() {
   const ph = S.phase;
   $('lobby').classList.add('hidden');   // ロビーの状況は部屋の電光掲示板に出す
   $('readyBar').classList.toggle('hidden', ph !== 'lobby' || !S.welcomed);
+  $('chatBtn').classList.toggle('hidden', ph !== 'lobby' || !S.welcomed);
+  $('chatLog').classList.toggle('hidden', ph !== 'lobby' || !S.welcomed);
+  if (ph !== 'lobby') closeChat();
   if (ph !== 'lobby' && settingsOpen()) closeSettings();
   const qrOk = !OFFLINE && (S.host || ROOMS) && S.welcomed && ph === 'lobby';
   $('qrBox').classList.toggle('hidden', !qrOk || qrClosed);
@@ -3833,6 +3919,7 @@ function renderHelp() {
 
 function updateHud(specTarget) {
   const t = now();
+  if (CHAT_LOG.length && t - chatLogAt > 1000) renderChatLog();
   buildTouchButtons();
   const act = actionInfo();
   const ab = $('tbAct');
@@ -4356,8 +4443,8 @@ $('mHowto').addEventListener('click', () => { closeMenu(false); openHowto(); });
 $('mOpt').addEventListener('click', () => { closeMenu(false); openOpt(); });
 $('mHelp').addEventListener('click', () => {
   $('mHelpText').textContent = isTouch
-    ? '左下のスティックで移動、画面をなぞって視点\n敬礼：右上の金色のボタン（「Hey!」で光る）\n発散：症状ごとに違う（長押し／段階を選んで押す／1回ずつ）\n我慢：押している間だけ暴発しない（最長5秒）\nキック：前の保菌者を蹴り飛ばす（試合中は保菌者にだけ当たる）\n行動：座る・自販機で飲む・ロビーの本やPC\n監視員：射撃・点呼（右上の金色のボタン）'
-    : 'WASD 移動 ／ マウス 視点 ／ Shift ダッシュ ／ Space ジャンプ\nF 敬礼 ／ Q 発散（段階を選べる症状は Q＋左／右クリック）／ R 我慢（長押し）／ E 行動\n左クリック キック（試合中は保菌者にだけ当たる）／ Esc メニュー\n症状記録はロビーのタブレットの前で E\n監視員：左クリック 射撃 ／ F 点呼';
+    ? '左下のスティックで移動、画面をなぞって視点\n敬礼：右上の金色のボタン（「Hey!」で光る）\n発散：症状ごとに違う（長押し／段階を選んで押す／1回ずつ）\n我慢：押している間だけ暴発しない（最長5秒）\nキック：前の保菌者を蹴り飛ばす（試合中は保菌者にだけ当たる）\n行動：座る・自販機で飲む・ロビーの本やPC\nチャット：ロビーの左上のボタン\n監視員：射撃・点呼（右上の金色のボタン）'
+    : 'WASD 移動 ／ マウス 視点 ／ Shift ダッシュ ／ Space ジャンプ\nF 敬礼 ／ Q 発散（段階を選べる症状は Q＋左／右クリック）／ R 我慢（長押し）／ E 行動\n左クリック キック（試合中は保菌者にだけ当たる）／ Esc メニュー\n症状記録はロビーのタブレットの前で E ／ ロビーで T チャット\n監視員：左クリック 射撃 ／ F 点呼';
   $('mHelpText').classList.toggle('hidden');
   if (!$('mHelpText').classList.contains('hidden')) $('mHelpText').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 });

@@ -109,6 +109,7 @@ function bfs(from, to) {
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const CHAT_MAX = 40;   // チャット1回の文字数の上限（main.js の入力欄も同じ）
 const newId = () => 'c' + Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
 
 // ------------------------------------------------------------
@@ -162,6 +163,8 @@ function lobbyInfo() {
     t: 'lobby', phase: G.phase, settings: G.settings,
     players: [...players.values()].map((p) => ({
       pid: p.pid, name: p.name, ready: p.ready, ww: p.wantWatcher, conn: !!p.conn || !!p.bot, host: p.host, inGame: p.inGame, bot: !!p.bot,
+      // ロビーの間だけ、キャラの id（頭の上に名前を出すため）。試合中は出さない（だれがどのキャラか分かってしまうので）
+      cid: G.phase === 'lobby' ? p.char.id : undefined,
     })),
   };
 }
@@ -190,6 +193,8 @@ function sendPhase(p) {
     if (!p.inGame || !p.alive || G.phase === 'result') msg.roster = roster();
     // 保菌者には、ほかの保菌者が誰か教える（白い光で縁どって見せる）
     if (p.inGame && p.role === 'hazmat') msg.mates = [...players.values()].filter((q) => q !== p && q.inGame && q.role === 'hazmat').map((q) => q.char.id);
+    // 同じ陣営の仲間の名前（頭の上に出す）。保菌者には保菌者だけ、監視員には監視員だけ
+    if (p.inGame && p.role) msg.team = [...players.values()].filter((q) => q !== p && q.inGame && q.role === p.role).map((q) => ({ id: q.char.id, name: q.name }));
   }
   if (G.phase === 'result') msg.result = G.result;
   if (G.phase === 'lobby') { msg.charId = p.char.id; msg.x = p.char.x; msg.z = p.char.z; msg.yaw = p.char.yaw; }
@@ -293,6 +298,7 @@ function handle(p, m) {
     case 'endureOff': endEndure(p, now); break;
     case 'relOn': case 'relOff': case 'rel': onRelease(p, m.t, now, m.s); break;
     case 'kick': onKick(p, now, m); break;
+    case 'chat': onChat(p, m, now); break;
     case 'rollcall': onRollCall(p, now); break;
     case 'shoot': onShoot(p, m, now); break;
     case 'dbg': if (opts.offline) onDebug(p, m, now); break;
@@ -459,6 +465,16 @@ function facingWatcher(p) {
   return false;
 }
 
+// ロビーのチャット：40文字まで。1秒に1回・10秒に5回まで。名前と一緒に全員へ（頭の上の吹き出しとログに出る）
+function onChat(p, m, now) {
+  if (G.phase !== 'lobby' || p.bot || typeof m.text !== 'string') return;
+  const text = m.text.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+  if (!text) return;
+  p.chatTimes = (p.chatTimes || []).filter((t) => now - t < 10000);
+  if (p.chatTimes.length >= 5 || now - (p.chatTimes[p.chatTimes.length - 1] || 0) < 1000) return;
+  p.chatTimes.push(now);
+  broadcast({ t: 'ev', k: 'chat', id: p.char.id, name: p.name, text });
+}
 // キックで蹴れる相手：試合中は保菌者だけ（NPC・監視員には当たらない）。ロビーではだれでも
 function kickTargets(p, now) {
   const lob = G.phase === 'lobby', cand = [];
@@ -710,7 +726,7 @@ function startCountdown() {
   }
   spawnNpcs(G.settings.npc);
   G.rollCdUntil = 0;
-  G.phaseEnd = now + RULES.countdown * 1000;
+  G.phaseEnd = now + (RULES.countdownLead + RULES.countdown) * 1000;   // 前の間のあとに 3・2・1
   setPhase('countdown');
 }
 

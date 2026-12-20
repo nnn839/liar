@@ -245,7 +245,7 @@ const MAP = {
   sneezeS: () => 'sneeze_small', presneeze: () => 'sneeze_pre', sneezeBig: () => 'sneeze_big',
   curse: () => 'curse', curseSoft: () => 'curse_soft', rage: () => 'curse_rage', wiggle: () => 'butt_wiggle', bulbShake: () => 'bulb_shake', bulbFlash: () => 'bulb_flash',
   clap: () => 'clap',   // 拍手の「パチッ」1回分（clap_1, clap_2 …。ElevenLabs で作る）
-  kickSwing: () => 'kick_swing', kickHit: () => 'kick_hit', vend: () => 'vend_buy', gun: () => 'gun_shot', hey: () => 'hey',
+  kickSwing: () => 'kick_swing', kickHit: () => 'kick_hit', flyKick: () => 'kick_voice', flyLand: () => 'kick_hit', vend: () => 'vend_buy', gun: () => 'gun_shot', hey: () => 'hey',
   catch: () => 'caught', beep: (o) => (o.n ? 'ui_go' : 'ui_tick'), go: () => 'ui_go', whoosh: () => 'ui_loading', select: () => 'ui_select',
   stepCarpet: () => 'step_carpet', stepTile: () => 'step_tile', reload: () => 'reload',
 };
@@ -275,7 +275,8 @@ export function play(name, x, z, opts = {}) {
   // 録った声（ファイル）はそのままの音で鳴らす。マスク越しのこもりは合成音のときだけ
   const dst = out(sp, opts.vol || 1, !!VOICE[name] && !buf);
   if (buf) {
-    playBuf(dst, t, buf, opts.rate || (name.startsWith('step') ? 0.92 + Math.random() * 0.16 : 1));
+    const src = playBuf(dst, t, buf, opts.rate || (name === 'flyLand' ? 0.74 : name.startsWith('step') ? 0.92 + Math.random() * 0.16 : 1));   // 飛び蹴りで床に落ちた音は、キックの音を低く
+    if (opts.keep) opts.keep.push(src);   // あとで止められるように（カウントダウンの予約など）
     // 自販機：ガコン（約2秒）→ 缶を開ける → ごくごく
     if (name === 'vend' && hasSample('can_open')) { playBuf(dst, t + 2.0, pickBuf('can_open')); if (hasSample('drink')) playBuf(dst, t + 2.8, pickBuf('drink')); }
     return;

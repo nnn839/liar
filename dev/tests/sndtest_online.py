@@ -14,7 +14,7 @@ async def main():
               const m = await import('./audio.js');
               m.initAudio();
               await new Promise(r => setTimeout(r, 15000));
-              const keys = ['hey','curse','curse_soft','curse_rage','fart_small','fart_long','fart_big','burp','beatbox_short','beatbox_phrase','music_beatbox','hiccup','sneeze_pre','sneeze_small','sneeze_big','butt_wiggle','bulb_shake','clap','bulb_flash','kick_swing','kick_hit','vend_buy','can_open','drink','gun_shot','reload','caught','step_carpet','step_tile','amb_hum','ui_tick','ui_go','ui_select','ui_loading','music_dance','music_moonwalk','music_breakdance'];
+              const keys = ['hey','curse','curse_soft','curse_rage','fart_small','fart_long','fart_big','burp','beatbox_short','beatbox_phrase','music_beatbox','hiccup','sneeze_pre','sneeze_small','sneeze_big','butt_wiggle','bulb_shake','clap','bulb_flash','kick_swing','kick_hit','kick_voice','vend_buy','can_open','drink','gun_shot','reload','caught','step_carpet','step_tile','amb_hum','ui_tick','ui_go','ui_select','ui_loading','music_dance','music_moonwalk','music_breakdance'];
               const has = Object.fromEntries(keys.map(k => [k, m.hasSample(k)]));
               m.play('hey'); m.play('beat', 0, 0, {small: true}); m.play('beat', 0.5, 0, {small: false}); m.play('beat', 10, 0, {small: false});
               return has;

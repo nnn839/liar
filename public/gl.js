@@ -634,6 +634,8 @@ export function createRenderer(canvas, opts = {}) {
       else { gl.disable(gl.BLEND); gl.depthMask(true); blending = 0; }
     },
     cull(on) { if (on) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE); },
+    // 奥行きだけ消す（一人称の銃を、壁にめりこまずにいつも手前に描くため）
+    clearDepth() { if (R.shadowPass) return; gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); },
     // mat: {c, s:spec, h:shininess, e:emissive, a:alpha, u:unlit, r:reflect, b:bump, ao:1, tex, tm:texMode, ts:[sx,sy], ns:1(影を落とさない)}
     // カメラに近い人をすかす（1＝ふつう、0に近いほど透ける）。影には影響しない
     fade(v) {

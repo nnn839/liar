@@ -1,6 +1,6 @@
 // 防護服キャラクターの組み立てとポーズ
 import { Xf, M4 } from './gl.js';
-import { drunkLurch } from './shared.js';
+import { drunkLurch, FLYK } from './shared.js';
 import { BODY, QP } from './bodymesh.js';
 import { boneXfs, restInverse, NB, HIP } from './skel.js';
 // 保菌者・NPC はベージュ、監視員は赤
@@ -146,6 +146,44 @@ function clapArms(P, t, A = 1) {
   P.la = arm; P.ra = arm.slice();
   return o;
 }
+// 飛び蹴り（ジャンプ中にキック。参考動画どおり。秒数は shared.js の FLYK）
+//  〜0.15秒：空中で体を前へ倒す → 〜0.5秒：体を水平にして前へ飛ぶ（腕は前へ伸ばし、片足は後ろへ伸ばし、もう片足は曲げる。
+//  落ちる前に手を下へ出す）→ 0.5秒：床に手から落ちる → 〜0.8秒：ひざをついて丸まる（頭を床へ）→ 2.05秒まで丸まったまま
+//  （ときどき小さく震える）→ 2.6秒：手で床を押して起き上がる
+const FK_DIVE = { pitch: 1.25, y: -0.3, lean: 0.05, head: [0, -0.45], la: [2.35, 0.3, 0.25, 0], ra: [2.25, 0.26, 0.35, 0], ll: [-0.18, 0.06, 0.2], rl: [0.85, 0.14, 1.55] };
+const FK_CATCH = { pitch: 1.5, y: -0.36, lean: 0.1, head: [0, -0.2], la: [1.75, 0.36, 0.2, 0], ra: [1.7, 0.32, 0.25, 0], ll: [-0.1, 0.08, 0.35], rl: [0.3, 0.1, 0.9] };
+const FK_BALL = { pitch: 0, y: -0.41, lean: 1.75, head: [0.15, 0.35], la: [1.55, 0.42, 1.35, 0], ra: [1.5, 0.4, 1.4, 0], ll: [0.6, 0.12, 2.17], rl: [0.6, 0.12, 2.17] };
+function fkSet(P, A, B, k) {
+  P.pitch = lerp(A.pitch, B.pitch, k); P.y = lerp(A.y, B.y, k); P.lean = lerp(A.lean, B.lean, k);
+  for (const n of ['head', 'la', 'ra', 'll', 'rl']) P[n] = A[n].map((v, i) => lerp(v, B[n][i], k));
+}
+function flyKickPose(P, t) {
+  const F = FLYK;
+  if (t < F.air) {
+    // 前へ倒れこみながら飛ぶ（はじめの0.15秒で水平に。最後の0.15秒で手を床へ出す）
+    const a = ease(clamp(t / 0.15, 0, 1)), c2 = ease(clamp((t - (F.air - 0.16)) / 0.16, 0, 1));
+    fkSet(P, basePose(), FK_DIVE, a);
+    if (c2 > 0) { const D = { ...P, head: P.head.slice(), la: P.la.slice(), ra: P.ra.slice(), ll: P.ll.slice(), rl: P.rl.slice() }; fkSet(P, D, FK_CATCH, c2); }
+    P.ll[0] += 0.12 * Math.sin(t * 22) * a * (1 - c2);   // 後ろの足で空を蹴る
+  } else if (t < F.land) {
+    // 床に落ちて、つぶれながら丸まる（小さく弾む）
+    const k = ease(clamp((t - F.air) / (F.land - F.air), 0, 1));
+    fkSet(P, FK_CATCH, FK_BALL, k);
+    P.y += 0.05 * Math.sin(clamp((t - F.air) / 0.18, 0, 1) * Math.PI);
+  } else if (t < F.upAt) {
+    // 丸まったまま（息をして、ときどき小さく震える）
+    fkSet(P, FK_BALL, FK_BALL, 0);
+    const b = t - F.land;
+    P.lean += 0.03 * Math.sin(b * 4.2); P.head[0] += 0.08 * Math.sin(b * 1.7);
+    P.roll = 0.03 * Math.sin(b * 23) * Math.max(0, Math.sin(b * 2.4));
+  } else {
+    // 手で床を押して、上体を起こしながら立ち上がる
+    const k = ease(clamp((t - F.upAt) / (F.end - F.upAt), 0, 1)), m = Math.sin(k * Math.PI);
+    fkSet(P, FK_BALL, basePose(), k);
+    P.la = [P.la[0] + 0.3 * m, P.la[1], Math.max(0, P.la[2] - 0.8 * m), 0]; P.ra = [P.ra[0] + 0.3 * m, P.ra[1], Math.max(0, P.ra[2] - 0.8 * m), 0];
+    P.y -= 0.08 * m;
+  }
+}
 // anim名と経過秒tからポーズを作る
 export function poseFor(anim, t, ch) {
   const P = basePose();
@@ -225,6 +263,7 @@ export function poseFor(anim, t, ch) {
       P.ra = [lerp(1.05 * a, -0.6, ex) * on + 0.05 * (1 - on), lerp(0.25, 0.85, ex) * on + 0.12 * (1 - on), lerp(1.8 * a, 0.3, ex) * on + 0.15 * (1 - on), 0];
       break;
     }
+    case 'flykick': flyKickPose(P, t); break;
     case 'ragdoll': {
       // キックで吹っ飛ぶ：脱力した人形のように背中から飛び（0〜0.7秒）、あおむけに倒れて手足を投げ出し（〜1.9秒）、起き上がる（〜2.6秒）
       const FLY = 0.7, UP = 1.9, END = 2.6;

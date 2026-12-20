@@ -23,7 +23,8 @@ bulb_shake.mp3        人間電球のジーという音
 bulb_flash.mp3        人間電球の暴発（パッと光る音）
 clap.mp3              拍手（ゴム手袋で手をたたいた「パフッ」1回分。手を合わせるたびに鳴る。暴発の足は同じ音を低く鳴らす）
 kick_swing.mp3        キックの空振り
-kick_hit.mp3          キックが当たった音
+kick_hit.mp3          キックが当たった音（飛び蹴りで床に落ちた音にも、低くして使う）
+kick_voice.mp3        飛び蹴りの叫び声「ハイヤーッ！」（ElevenLabs の防護服の声）
 gun_shot.mp3          監視員の射撃
 reload.mp3            弾が1発もどった音
 vend_buy.mp3          自販機で買う音

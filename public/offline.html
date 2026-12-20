@@ -801,6 +801,36 @@
   body.touch.tsz0 #status .segs { margin: 2px 0 0; padding: 1px; }
   /* PC：下の真ん中の「今できること」は、ゲージの上へ */
   #prompts { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+
+  /* ==== 監視員：弾薬カウンター（OUTLIER の画面のように、白い弾に赤い先。PCは左下、スマホはスティックにかからない左上の下） ==== */
+  #hud #status.w { top: auto !important; right: auto !important; bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important; left: calc(26px + env(safe-area-inset-left, 0px)) !important;
+    transform: scale(var(--hudS, 1)) !important; transform-origin: bottom left !important;
+    min-width: 0 !important; padding: 8px 11px 9px !important; border-radius: 2px !important;
+    background: linear-gradient(180deg, rgba(22,29,31,0.9), rgba(12,16,18,0.82)) !important;
+    border: 1px solid rgba(130,170,170,0.22) !important; border-top: 1px solid rgba(130,170,170,0.22) !important;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); }
+  #hud #status.w::before { content: ''; position: absolute; left: -1px; top: -1px; width: 46px; height: 3px; background: #d33b2c; }
+  #hud #status.w .amHd { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; color: #e9e6de; margin: 1px 0 6px; }
+  #hud #status.w .amRow { display: flex; gap: 4px; }
+  #hud #status.w .amRow i { position: relative; width: 24px; height: 58px; background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.07); border-radius: 3px; }
+  #hud #status.w .amRow i::after { content: ''; position: absolute; left: 6px; right: 6px; top: 7px; bottom: 6px; border-radius: 50% 50% 2px 2px / 30% 30% 2px 2px;
+    background: linear-gradient(180deg, #e2452f 0 31%, #b9301f 31% 34%, #f3f1ea 34% 88%, #cfcac0 88%); box-shadow: 0 0 5px rgba(255,255,255,0.16); }
+  #hud #status.w .amRow i.e::after { background: none; box-shadow: none; border: 1px dashed rgba(255,255,255,0.2); }
+  #hud #status.w .stam { height: 3px; margin-top: 7px; }
+  body.touch #hud #status.w { bottom: auto !important; top: calc(52px + env(safe-area-inset-top, 0px)) !important; left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+    transform-origin: top left !important; padding: 5px 8px 7px !important; }
+  body.touch #hud #status.w .amHd { font-size: 9px; margin-bottom: 4px; }
+  body.touch #hud #status.w .amRow i { width: 18px; height: 42px; }
+  body.touch #hud #status.w .amRow i::after { left: 4px; right: 4px; top: 5px; bottom: 4px; }
+  body.touch.tsz0 #hud #status.w { top: calc(42px + env(safe-area-inset-top, 0px)) !important; }
+  body.touch.tsz0 #hud #status.w .amRow i { width: 15px; height: 34px; }
+  /* 照準：細い十字（真ん中は少しあける） */
+  #cross { width: 20px; height: 20px; margin: -10px 0 0 -10px; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)); }
+  #cross::before, #cross::after { box-shadow: none; }
+  #cross::before { left: 9.25px; top: 0; width: 1.5px; height: 20px; background: linear-gradient(#fff 0 36%, transparent 36% 64%, #fff 64%); }
+  #cross::after { top: 9.25px; left: 0; height: 1.5px; width: 20px; background: linear-gradient(90deg, #fff 0 36%, transparent 36% 64%, #fff 64%); }
+  /* 時計「03:56」：まんなかの「:」は少し暗く */
+  #clock i { font-style: normal; color: rgba(255,255,255,0.55); margin: 0 1px; }
 </style>
 </head>
 <body>

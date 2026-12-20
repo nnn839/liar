@@ -2,7 +2,7 @@
 import {
   TICK_HZ, WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, SYMPTOM_KEYS, PRESETS, BOXES, SEATS, VENDING, BLOCKS, DOORS,
   segmentBlocked, segBox, rayWallDist, angleDiff, inBox, collide, LOBBY, HALF_W, HALF_D, NPC_MIN, NPC_MAX, drunkAmount, sweepCollide, BODY_GAP, MAX_PLAYERS,
-  MAPS, useMap, zoneOf, DECOR,
+  MAPS, useMap, zoneOf, DECOR, FLYK,
 } from './shared.js';
 
 // ------------------------------------------------------------
@@ -154,7 +154,7 @@ function resetRoundState(p) {
   p.burstUntil = 0; p.bullets = bulletsMax(); p.regenAcc = 0; p.shotCdUntil = 0;
   p.presneezeAt = 0; p.knockAt = 0; p.drainLeft = 0; p.ragdollUntil = 0; p.ragdoll = null; p.beatAt = 0; p.beatN = 0; p.relStrong = false; p.relStart = 0; p.relAnimStrong = false;
   p.relLv = 0; p.enduring = false; p.bdir = 0; p.bnext = 0; p.shotFly = null;
-  p.hiccupAt = 0; p.mutterAt = 0; p.soberAt = 0; p.kickCdUntil = 0; p.kickUntil = 0; p.mul = 1;
+  p.hiccupAt = 0; p.mutterAt = 0; p.soberAt = 0; p.kickCdUntil = 0; p.kickUntil = 0; p.flyUntil = 0; p.flyKick = null; p.mul = 1;
 }
 
 function lobbyInfo() {
@@ -292,7 +292,7 @@ function handle(p, m) {
       break;
     case 'endureOff': endEndure(p, now); break;
     case 'relOn': case 'relOff': case 'rel': onRelease(p, m.t, now, m.s); break;
-    case 'kick': onKick(p, now); break;
+    case 'kick': onKick(p, now, m); break;
     case 'rollcall': onRollCall(p, now); break;
     case 'shoot': onShoot(p, m, now); break;
     case 'dbg': if (opts.offline) onDebug(p, m, now); break;
@@ -459,20 +459,25 @@ function facingWatcher(p) {
   return false;
 }
 
-// キック（保菌者。ロビーでは誰でも）
-function onKick(p, now) {
-  if (!canMove(p)) return;
-  if (G.phase === 'game' && (p.role !== 'hazmat' || now < p.burstUntil)) return;
-  if (now < (p.kickCdUntil || 0)) return;
-  p.kickCdUntil = now + RULES.kickCd * 1000; p.kickUntil = now + 650;
-  const c = p.char, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
-  const lob = G.phase === 'lobby';
-  // 試合中に蹴れるのは保菌者だけ（NPC・監視員には当たらない）。ロビーではだれでも
-  const cand = [];
+// キックで蹴れる相手：試合中は保菌者だけ（NPC・監視員には当たらない）。ロビーではだれでも
+function kickTargets(p, now) {
+  const lob = G.phase === 'lobby', cand = [];
   for (const q of players.values()) {
     if (q === p || now < (q.ragdollUntil || 0)) continue;
     if (lob ? (q.conn || q.bot) : (q.inGame && q.alive && q.role === 'hazmat' && now >= q.burstUntil)) cand.push({ q, x: q.char.x, z: q.char.z });
   }
+  return cand;
+}
+// キック（保菌者。ロビーでは誰でも）。ジャンプ中なら飛び蹴り（m.fly）
+function onKick(p, now, m = {}) {
+  if (!canMove(p)) return;
+  if (G.phase === 'game' && (p.role !== 'hazmat' || now < p.burstUntil)) return;
+  if (now < (p.kickCdUntil || 0)) return;
+  if (m.fly) { startFlyKick(p, now, m); return; }
+  p.kickCdUntil = now + RULES.kickCd * 1000; p.kickUntil = now + 650;
+  const c = p.char, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+  const lob = G.phase === 'lobby';
+  const cand = kickTargets(p, now);
   let best = null, bd = RULES.kickRange;
   for (const o of cand) {
     const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz);
@@ -483,15 +488,48 @@ function onKick(p, now) {
   emitSound(best ? 'kickHit' : 'kickSwing', c.x, c.z, { small: !best });
   if (best && hasBots() && !lob) for (const w of players.values()) if (w.bot && w.role === 'watcher' && w.inGame) noteKick(w, c, now);
   if (!best) return;
-  // 当たった人は、人形のように脱力して蹴られた方向へ吹っ飛び、あおむけに倒れてから起き上がる
-  const ux = (best.x - c.x) / bd, uz = (best.z - c.z) / bd;
-  const q = best.q;
+  knockDown(best.q, (best.x - c.x) / bd, (best.z - c.z) / bd, now);
+}
+// 当たった人は、人形のように脱力して蹴られた方向（ux, uz）へ吹っ飛び、あおむけに倒れてから起き上がる
+function knockDown(q, ux, uz, now) {
   q.ragdollUntil = now + RULES.ragdollTime * 1000;
-  q.stumbleUntil = 0; q.kickUntil = 0;
-  if (!lob) { setReleasing(q, false, now); freeSeat(q); if (drinking(q, now)) q.drinkStart = 0; }
+  q.stumbleUntil = 0; q.kickUntil = 0; q.flyUntil = 0; q.flyKick = null;
+  if (G.phase !== 'lobby') { setReleasing(q, false, now); freeSeat(q); if (drinking(q, now)) q.drinkStart = 0; }
   q.char.yaw = Math.atan2(-ux, -uz);   // 蹴った人の方を向いたまま、背中から飛ぶ
   if (q.conn) q.conn.send({ t: 'ev', k: 'ragdoll', dx: ux, dz: uz });
   else q.ragdoll = { ux, uz, t0: now, done: 0 };
+}
+// 飛び蹴り：叫びながら前へ水平に飛び（FLYK.air 秒）、床に落ちて丸まり、起き上がる（FLYK.end 秒）
+//  飛んでいる間に近づいた相手に当たる（stepFlyKick）。動き（位置）は本人の端末が決める
+function startFlyKick(p, now, m) {
+  const c = p.char;
+  const yaw = Number.isFinite(m.yaw) ? m.yaw : c.yaw;
+  p.kickCdUntil = now + FLYK.end * 1000; p.flyUntil = now + FLYK.end * 1000; p.kickUntil = 0;
+  p.flyKick = { t0: now, yaw, hit: false, landed: false };
+  if (G.phase !== 'lobby') { setReleasing(p, false, now); freeSeat(p); }
+  broadcast({ t: 'ev', k: 'kick', id: c.id, hit: false, fly: 1 });
+  emitSound('flyKick', c.x, c.z, { id: c.id });
+}
+function stepFlyKick(p, now) {
+  const f = p.flyKick;
+  if (!f) return;
+  const t = (now - f.t0) / 1000, c = p.char;
+  if (t >= FLYK.end || !canMove(p)) { p.flyKick = null; return; }
+  if (!f.landed && t >= FLYK.air) { f.landed = true; emitSound('flyLand', c.x, c.z, { id: c.id }); }
+  if (f.hit || t > FLYK.air + 0.12) return;
+  const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+  let best = null, bd = FLYK.reach;
+  for (const o of kickTargets(p, now)) {
+    const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz);
+    if (d > bd || (d > 0.3 && (dx * fx + dz * fz) / d < 0.2)) continue;   // 前にいる相手だけ（重なるほど近ければ向きは問わない）
+    bd = d; best = o;
+  }
+  if (!best) return;
+  f.hit = true;
+  broadcast({ t: 'ev', k: 'kick', id: c.id, hit: true, fly: 1 });
+  emitSound('kickHit', c.x, c.z, {});
+  if (hasBots() && G.phase !== 'lobby') for (const w of players.values()) if (w.bot && w.role === 'watcher' && w.inGame) noteKick(w, c, now);
+  knockDown(best.q, fx, fz, now);   // 飛んできた向きへ吹っ飛ぶ
 }
 // ボットが蹴られて飛んでいる間の動き（人はブラウザ側で動かす）
 function moveRagdollBot(p, now) {
@@ -556,13 +594,13 @@ function onShoot(p, m, now) {
   const wallT = rayWallDist(ox, oy, oz, dx, dy, dz, maxT);
   let hitT = wallT, hit = null;
   const test = (obj, x, z, isDown) => {
-    // 円柱（半径0.42、高さ1.9。倒れている場合は低い）との交差
-    const h = isDown ? 0.5 : 1.9;
+    // 円柱（半径 RULES.shotRadius、高さ RULES.shotHeight。倒れている場合は低い）との交差
+    const h = isDown ? 0.6 : RULES.shotHeight;
     const fx = ox - x, fz = oz - z;
     const a = dx * dx + dz * dz;
     if (a < 1e-9) return;
     const b = 2 * (fx * dx + fz * dz);
-    const cc = fx * fx + fz * fz - 0.42 * 0.42;
+    const cc = fx * fx + fz * fz - RULES.shotRadius * RULES.shotRadius;
     const disc = b * b - 4 * a * cc;
     if (disc < 0) return;
     const sq = Math.sqrt(disc);
@@ -1137,6 +1175,7 @@ function startBurst(p, now) {
   setReleasing(p, false, now);
   p.burstUntil = now + S.burst * 1000;
   p.gauge = 100; p.drainLeft = 0; p.releasing = false; p.enduring = false; p.endureUntil = 0; p.drinkStart = 0; p.soberAt = 0;
+  p.flyUntil = 0; p.flyKick = null;   // 飛び蹴りの途中なら、暴発が先
   p.bdir = c0Yaw(p) + Math.PI;
   freeSeat(p);
   broadcast({ t: 'ev', k: 'burst', id: p.char.id, sym: p.sym, dur: S.burst * 1000, x: p.char.x, z: p.char.z });
@@ -1231,6 +1270,7 @@ function playerAnim(p, now) {
     if (!p.alive) return 'down';
     if (now < p.burstUntil) return 'burst:' + p.sym;
     if (now < (p.ragdollUntil || 0)) return 'ragdoll';
+    if (now < (p.flyUntil || 0)) return 'flykick';
     if (drinking(p, now)) return 'drink';
     if (now < (p.stumbleUntil || 0)) return 'stumble';
     if (now < (p.kickUntil || 0)) return 'kick';
@@ -1293,6 +1333,7 @@ function tick() {
   }
 
   if (G.phase === 'game' || G.phase === 'result') for (const p of players.values()) if (p.shotFly) flyShot(p, now);
+  if (G.phase === 'game' || G.phase === 'lobby') for (const p of players.values()) if (p.flyKick) stepFlyKick(p, now);
   if (G.phase === 'game' || G.phase === 'countdown') separateBodies();
   if (G.phase !== 'prep') sendSnapshots(now);
 }

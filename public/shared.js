@@ -27,12 +27,18 @@ export const RULES = {
   // 使い切ると 25% まで回復するまでダッシュできない（監視員は試合中いつもダッシュ・スタミナ無限）
   staminaTime: 10, staminaRegen: 12, staminaDelay: 1, staminaResume: 0.25,
   shootRange: 10, bulletsMax: 3, bulletRegen: 23, shotCd: 0.6,   // 弾の補充：23秒に1発（以前の30秒の1.3倍の速さ）
+  shotRadius: 0.55, shotHeight: 2.0,   // 弾の当たる範囲（人のまわりの円柱）。前は半径0.42・高さ1.9で、少し当たりにくかった
   prepTime: 23, countdown: 3, resultTime: 10, loadTime: 3.5,
   sneezeKnock: 1, sneezeRadius: 2.5, sneezeAt: 1.6,   // くしゃみの暴発でハクションとなる秒（動き・音・吹き飛ばし）
   kickCd: 1.2, kickRange: 1.4, kickKnock: 1.0,
   // キックが保菌者に当たると、人形のように脱力して吹っ飛ぶ：飛ぶ距離・飛んでいる秒数・起き上がるまでの秒数
   ragdollDist: 3.2, ragdollFly: 0.7, ragdollTime: 2.6,
 };
+// 飛び蹴り（ジャンプ中にキック。参考動画どおり）：秒数は押してから
+//  air：前へ体を水平にして飛ぶ時間（この間に speed m/秒で約3m進み、air の終わりに床に落ちる）
+//  slide：落ちてから前へすべる時間、land：丸まり終わる時刻、upAt：起き上がりはじめる時刻、end：終わり
+//  reach：飛んでいる間、この距離（m）まで近づいた保菌者に当たる（ロビーではだれにでも）
+export const FLYK = { air: 0.5, slide: 0.3, land: 0.8, upAt: 2.05, end: 2.6, speed: 6.5, reach: 1.0 };
 
 // 症状
 //  type：hold＝押している間発散 / single＝1回ずつ

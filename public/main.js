@@ -19,7 +19,7 @@ import {
   WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, PRESETS, BOXES, VENDING, BLOCKS, HALF_W, HALF_D, WALL_H, NPC_MIN, NPC_MAX,
   collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, ZONES, zoneOf,
   drunkAmount, drunkLurch, sweepCollide, rayWallDist, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
-  MAP_LIST, MAPS, useMap, DECOR,
+  MAP_LIST, MAPS, useMap, DECOR, FLYK,
 } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
@@ -97,7 +97,7 @@ const L = {
   x: 0, y: 0, z: 0, vy: 0, yaw: 0, camYaw: 0, camPitch: 0.22, lobbyPitch: 0.92, sx: 0, sz: 0, ps: null, moving: false, dash: false,
   anim: 'idle', animStart: 0, saluteUntil: 0, seat: -1, drinkUntil: 0,
   burstUntil: 0, burstSym: null, burstStart: 0, knock: null, relHold: false, relAnimUntil: 0, lastSend: 0, lastClap: 0, clapNext: 0,
-  relLv: 0, selLv: 0, relAnimLv: 0, qPending: false, endureHeld: false, relHoldStart: 0, bdir: 0, bnext: 0, kickUntil: 0, kickCdUntil: 0, stumbleUntil: 0, ragdollUntil: 0, ragdoll: null, gameStartAt: 0,
+  relLv: 0, selLv: 0, relAnimLv: 0, qPending: false, endureHeld: false, relHoldStart: 0, bdir: 0, bnext: 0, kickUntil: 0, kickCdUntil: 0, stumbleUntil: 0, ragdollUntil: 0, ragdoll: null, gameStartAt: 0, flyStart: 0, flyUntil: 0, flyY0: 0, flyYaw: 0, flyLanded: false,
   stam: 1, tired: false, stamRestAt: 0,   // ダッシュのスタミナ（1＝満タン）
 };
 
@@ -2109,14 +2109,15 @@ function onPhase(m) {
   if (prev !== m.phase) {
     held.dash = false;
     L.burstUntil = 0; L.drinkUntil = 0; L.relHold = false; L.saluteUntil = 0; L.knock = null; L.stam = 1; L.tired = false; held.dash = false;
-    L.relLv = 0; L.selLv = 0; L.qPending = false; L.endureHeld = false; L.kickUntil = 0; L.stumbleUntil = 0; L.ragdollUntil = 0; L.ragdoll = null;
-    if (m.phase === 'countdown') L.introStart = now();
+    L.relLv = 0; L.selLv = 0; L.qPending = false; L.endureHeld = false; L.kickUntil = 0; L.stumbleUntil = 0; L.ragdollUntil = 0; L.ragdoll = null; L.flyUntil = 0;
+    if (m.phase === 'countdown') { L.introStart = now(); startCountdown(m.endsIn ?? RULES.countdown * 1000, !!m.inGame); }
+    if (m.phase !== 'countdown' && m.phase !== 'game') stopCountdown();
     if (m.phase === 'game') { L.gameStartAt = now(); L.camPitch = m.role === 'watcher' ? 0.1 : 0.34; }   // 保菌者は少し上から見下ろす
     if (prev === 'game') L.camPitch = clamp(L.camPitch, -0.35, 0.75);
     if (m.phase !== 'game') S.tracers = [];
   }
   if (m.phase === 'prep') { S.prep = m; if (prev !== 'prep' && m.inGame) showLoading(); }
-  if (m.phase === 'game' && prev !== 'game' && m.inGame) play('go');
+  if (m.phase === 'game' && prev !== 'game' && m.inGame && !(CD.goAt && Math.abs(now() - CD.goAt) < 1500)) play('go');   // カウントダウンで予約してあれば鳴らさない
   if (m.phase === 'result') {
     S.result = m.result;
     if (prev !== 'result' && !finaleActive()) play('whoosh');   // 場面が変わるときの短いBGM（結果画面）。締めのカメラのあとは、その終わりに鳴らす
@@ -2159,6 +2160,13 @@ function onEvent(m) {
       // おならは押している間ずっと鳴る（短いと「プゥ」、長いと「ぷぅぅぅっぶりぶりぶり」）
       if (m.s === 'fartOn') { fartStart(m.id, () => charPos(m.id)); break; }
       if (m.s === 'fartOff') { fartStop(m.id); break; }
+      // 飛び蹴りの叫び声・床に落ちた音（自分のは押したとき・落ちたときにもう鳴らしている）
+      if (m.s === 'flyKick' || m.s === 'flyLand') {
+        if (m.id === S.myId) break;
+        if (m.s === 'flyKick') { play('flyKick', m.x, m.z, { near: 4, far: 30, vol: 1.2 }); play('kickSwing', m.x, m.z, { small: true, delay: 0.05 }); }
+        else play('flyLand', m.x, m.z, { near: 4, far: 26 });
+        break;
+      }
       // 拍手：その人の手を合わせる（自分の拍手は押したときにもう鳴らしている）
       if (m.s === 'clap') {
         if (m.id === S.myId) break;
@@ -2180,13 +2188,17 @@ function onEvent(m) {
         if (sb) { sb.classList.add('call'); clearTimeout(salCallTimer); salCallTimer = setTimeout(() => sb.classList.remove('call'), 2500); }
       }
       break;
-    case 'shot':
-      if (fpMode()) gunKick = 1;
-      S.tracers.push({ o: [m.ox, m.oy, m.oz], e: [m.ex, m.ey, m.ez], until: t + 160 });
-      emit('spark', m.ox, m.oy, m.oz, 8, { speed: 1.5, life: 0.18, size: 0.07, col: [1, 0.75, 0.3] });
+    case 'shot': {
+      // 自分（一人称）の弾は、画面の銃の銃口から線と火花を出す
+      const mine = fpMode() && L.muzzle && Math.hypot(m.ox - L.x, m.oz - L.z) < 1.2;
+      if (mine) gunKick = 1;
+      const o = mine ? L.muzzle : [m.ox, m.oy, m.oz];
+      S.tracers.push({ o, e: [m.ex, m.ey, m.ez], until: t + 160 });
+      emit('spark', o[0], o[1], o[2], 8, { speed: 1.5, life: 0.18, size: mine ? 0.04 : 0.07, col: [1, 0.75, 0.3] });
       emit('dust', m.ex, m.ey, m.ez, 4, { speed: 0.8, life: 0.6, size: 0.06, grow: 2 });
       play('gun', m.ox, m.oz, { near: 8, far: 60, minGain: 0.3 });
       break;
+    }
     case 'caught':
       toast(`${m.name} が確保された！`);
       play('catch');
@@ -2194,7 +2206,7 @@ function onEvent(m) {
       break;
     case 'burst': {
       if (m.id === S.myId) {
-        L.burstUntil = t + m.dur; L.burstSym = m.sym; L.burstStart = t; L.relHold = false; L.seat = -1; L.saluteUntil = 0;
+        L.burstUntil = t + m.dur; L.burstSym = m.sym; L.burstStart = t; L.relHold = false; L.seat = -1; L.saluteUntil = 0; L.flyUntil = 0;
         L.bdir = L.yaw + (m.sym === 'moonwalk' ? Math.PI : 0); L.bnext = t + 1200; L.endureHeld = false;
         toast('暴発！');
       }
@@ -2209,7 +2221,7 @@ function onEvent(m) {
     case 'ragdoll':
       // キックが当たった：人形のように脱力して、蹴られた方向へ吹っ飛ぶ（蹴った人の方を向いたまま背中から）
       if (L.relHold) releaseUp();
-      L.ragdoll = { dx: m.dx, dz: m.dz, t0: t, done: 0 }; L.ragdollUntil = t + RULES.ragdollTime * 1000;
+      L.ragdoll = { dx: m.dx, dz: m.dz, t0: t, done: 0 }; L.ragdollUntil = t + RULES.ragdollTime * 1000; L.flyUntil = 0;
       L.yaw = Math.atan2(-m.dx, -m.dz); L.knock = null; L.stumbleUntil = 0; L.kickUntil = 0; L.saluteUntil = 0; L.qPending = false; L.drinkUntil = 0;
       if (L.seat >= 0) L.seat = -1;
       L.y = 0; L.vy = 0;
@@ -2744,7 +2756,7 @@ function canControlPhase() {
 }
 function canControl() {
   const t = now();
-  return canControlPhase() && t >= L.burstUntil && t >= L.drinkUntil && t >= L.ragdollUntil;   // 蹴られて脱力している間は何もできない
+  return canControlPhase() && t >= L.burstUntil && t >= L.drinkUntil && t >= L.ragdollUntil && t >= L.flyUntil;   // 蹴られて脱力している間・飛び蹴りの間は何もできない
 }
 function doJump() {
   if (!canControl() || L.seat >= 0 || L.y > 0.001) return;
@@ -2874,8 +2886,18 @@ function doKick() {
   if (!canControl() || L.seat >= 0) return;
   if (S.phase === 'game' && S.role !== 'hazmat') return;
   if (t < L.kickCdUntil || (S.phase === 'game' && (S.me.kcd || 0) > 0)) return;
+  if (L.y > 0.05) { startFlyKick(t); return; }   // ジャンプ中なら飛び蹴り
   L.kickUntil = t + 650; L.kickCdUntil = t + RULES.kickCd * 1000; L.saluteUntil = 0;
   send({ t: 'kick' });
+}
+// 飛び蹴り：叫びながら、体の向きへ水平に飛ぶ → 床に落ちて丸まる → 起き上がる（動きは updateLocal、姿は chars.js の flykick）
+function startFlyKick(t) {
+  if (L.relHold) releaseUp();
+  Object.assign(L, { flyStart: t, flyUntil: t + FLYK.end * 1000, flyY0: L.y, flyYaw: L.yaw, flyLanded: false });
+  L.kickCdUntil = t + FLYK.end * 1000; L.kickUntil = 0; L.saluteUntil = 0; L.vy = 0; L.landUntil = 0;
+  send({ t: 'kick', fly: 1, yaw: +L.yaw.toFixed(3) });
+  play('flyKick', L.x, L.z, { near: 4, far: 30, vol: 1.2 });
+  play('kickSwing', L.x, L.z, { small: true, delay: 0.05 });
 }
 function doRollcall() {
   if (S.phase !== 'game' || S.role !== 'watcher') return;
@@ -2954,6 +2976,18 @@ function updateLocal(dt) {
       const u = Math.min(1, (t - r.t0) / (RULES.ragdollFly * 1000)), d = RULES.ragdollDist * (1 - (1 - u) * (1 - u));
       const step = d - r.done; r.done = d;
       if (dt > 0) { mx = (r.dx * step) / dt; mz = (r.dz * step) / dt; }
+    }
+  } else if (t < L.flyUntil) {
+    // 飛び蹴り：FLYK.air 秒は前へ速く飛び（だんだん遅く）、床に落ちたら少しすべって止まる。そのあとは丸まったまま
+    const ft = (t - L.flyStart) / 1000, fx = Math.sin(L.flyYaw), fz = Math.cos(L.flyYaw);
+    L.yaw = L.flyYaw;
+    let sp = 0;
+    if (ft < FLYK.air) sp = FLYK.speed * (1 - 0.35 * ft / FLYK.air);
+    else if (ft < FLYK.air + FLYK.slide) sp = 2.4 * (1 - (ft - FLYK.air) / FLYK.slide);
+    mx = fx * sp; mz = fz * sp;
+    if (ft >= FLYK.air && !L.flyLanded) {
+      L.flyLanded = true;
+      play('flyLand', L.x, L.z, { near: 4, far: 26 });
     }
   } else if (bursting) {
     const bt = (t - L.burstStart) / 1000;
@@ -3044,7 +3078,11 @@ function updateLocal(dt) {
     }
     [L.x, L.z] = collide(L.x, L.z, CHAR_RADIUS, copt);
   }
-  if (L.y > 0 || L.vy > 0) {
+  if (t < L.flyUntil) {
+    // 押した高さから少し浮き上がって、FLYK.air 秒でちょうど床に落ちる
+    const u = clamp((t - L.flyStart) / 1000 / FLYK.air, 0, 1);
+    L.y = Math.max(0, (1 - u) * (L.flyY0 + 0.9 * u)); L.vy = 0;
+  } else if (L.y > 0 || L.vy > 0) {
     L.vy -= 12 * dt; L.y += L.vy * dt;
     if (L.y <= 0) { L.y = 0; L.vy = 0; L.landUntil = t + (moving ? 180 : 330); }
   }
@@ -3061,6 +3099,7 @@ function updateLocal(dt) {
   } else if (L.stam !== 1 || L.tired) { L.stam = 1; L.tired = false; updateDashBtn(); }
   let anim = 'idle';
   if (t < L.ragdollUntil) anim = 'ragdoll';
+  else if (t < L.flyUntil) anim = 'flykick';
   else if (L.seat >= 0) anim = 'sit';
   else if (L.y > 0.02) anim = 'jump';
   else if (t < (L.landUntil || 0)) anim = 'land';
@@ -3068,7 +3107,7 @@ function updateLocal(dt) {
   else if (t < L.kickUntil) anim = 'kick';
   else if (t < L.saluteUntil) anim = 'salute';
   else if (moving) anim = dash ? 'run' : 'walk';
-  if (anim !== L.anim) { L.anim = anim; L.animStart = t; }
+  if (anim !== L.anim) { L.anim = anim; L.animStart = anim === 'flykick' ? L.flyStart : t; }
   if (t - L.lastSend > 66) {
     L.lastSend = t;
     send({ t: 'st', x: +L.x.toFixed(3), y: +L.y.toFixed(3), z: +L.z.toFixed(3), yaw: +L.yaw.toFixed(3), cy: +L.camYaw.toFixed(3), a: anim, d: L.dash ? 1 : 0, m: moving ? 1 : 0 });
@@ -3089,7 +3128,7 @@ function myDisplayAnim(serverCh) {
   else if (S.sym && t < L.relAnimUntil) a = REL_ANIM[L.relAnimLv ? 1 : 0] + S.sym;
   if (a !== myAnimKey) {
     myAnimKey = a;
-    myAnimStart = a.startsWith('burst:') ? L.burstStart : a === 'drink' ? L.drinkUntil - (RULES.drinkBuy + RULES.drinkSip) * 1000 : t;
+    myAnimStart = a.startsWith('burst:') ? L.burstStart : a === 'drink' ? L.drinkUntil - (RULES.drinkBuy + RULES.drinkSip) * 1000 : a === 'flykick' ? L.flyStart : t;
   }
   return a;
 }
@@ -3192,27 +3231,76 @@ function cameraFor(px, py, pz, yaw, pitch, lobby = false, state = null) {
 
 const d2xz = (c, cam) => (c.x - cam.pos[0]) ** 2 + (c.z - cam.pos[2]) ** 2;
 // 監視員：目の高さの一人称
+//  視野は横がいつも約90度（OUTLIER と同じくらい）。横長のスマホでも広がりすぎて人が小さく見えないように、縦の視野を画面の形から決める
+const FP_HFOV = Math.PI / 2;
+function fpFov() {
+  const asp = canvas.clientWidth && canvas.clientHeight ? canvas.clientWidth / canvas.clientHeight : 16 / 9;
+  return clamp(2 * Math.atan(Math.tan(FP_HFOV / 2) / asp), 0.72, 1.05);
+}
 function fpCamera() {
   const cp = Math.cos(L.camPitch), sp = Math.sin(L.camPitch);
   const f = [Math.sin(L.camYaw) * cp, -sp, Math.cos(L.camYaw) * cp];
   const pos = [L.x, L.y + 1.62, L.z];
-  return { pos, f, tgt: [pos[0] + f[0], pos[1] + f[1], pos[2] + f[2]], d: 0 };
+  return { pos, f, tgt: [pos[0] + f[0], pos[1] + f[1], pos[2] + f[2]], d: 0, fov: fpFov() };
 }
-const GUN = { c: [0.05, 0.05, 0.055], s: 0.8, h: 90, r: 0.5 }, GLOVE = { c: [0.04, 0.04, 0.045], s: 0.5, h: 50, r: 0.3 };
-const SLEEVE = { c: [0.82, 0.1, 0.07], s: 0.55, h: 70, r: 0.8 };
+// 一人称の銃（麻酔銃のような黒い銃。先にオレンジの輪、上に細い筒、横に青緑の通気口、灰色のパッド）
+const GM = {
+  body: { c: [0.028, 0.028, 0.032], s: 0.9, h: 90, r: 0.18 },
+  dark: { c: [0.05, 0.05, 0.055], s: 0.2, h: 16 },
+  pad: { c: [0.27, 0.28, 0.3], s: 0.25, h: 20 },
+  orange: { c: [0.95, 0.38, 0.1], s: 0.5, h: 40 },
+  metal: { c: [0.48, 0.5, 0.53], s: 1.0, h: 120, r: 0.45 },
+  teal: { c: [0.1, 0.55, 0.57], e: [0.02, 0.22, 0.24], s: 0.3, h: 20 },
+  red: { c: [0.85, 0.16, 0.1], s: 0.3, h: 20 },
+  bore: { c: [0.01, 0.01, 0.012], s: 0, h: 8 },
+};
+// 置き方（右へ・下へ・前へ・内向き・上向き・大きさ）。テストで __hl.gunCfg から変えられる
+const GUNCFG = { x: 0.25, y: 0.165, z: 0.17, yaw: 0.09, pitch: -0.055, sc: 0.85 };
+const GUN_MUZZLE = 0.68;   // 銃口（後ろの端から）
 let gunKick = 0;
-function drawViewGun(cam, t) {
-  gunKick = Math.max(0, gunKick - 0.016 * 6);
-  const bob = L.moving ? Math.sin(t / 140) * 0.01 : 0;
-  // 画面の右下に構えた銃（右手と赤い袖が見える）
-  const f = new Xf().t(cam.pos[0], cam.pos[1], cam.pos[2]).ry(L.camYaw).rx(L.camPitch)
-    .t(-0.16, -0.16 + bob, 0.34 - gunKick * 0.06).rx(-gunKick * 0.25).ry(0.04);
-  R.draw('box', f.clone().s(0.045, 0.06, 0.34).m, GUN);
-  R.draw('box', f.clone().t(0, 0.04, 0.02).s(0.022, 0.025, 0.24).m, GUN);
-  R.draw('cyl', f.clone().t(0, 0.0, 0.17).rx(Math.PI / 2).s(0.024, 0.06, 0.024).m, GUN);
-  R.draw('box', f.clone().t(0, -0.06, -0.04).rx(0.3).s(0.035, 0.1, 0.045).m, GUN);
-  R.draw('sphere', f.clone().t(0.0, -0.07, -0.06).s(0.075, 0.075, 0.09).m, GLOVE);
-  R.draw('sphere', f.clone().t(-0.01, -0.1, -0.25).s(0.12, 0.12, 0.28).m, SLEEVE);
+function drawViewGun(cam, t, dt) {
+  gunKick = Math.max(0, gunKick - dt * 6);
+  const G = GUNCFG, k = gunKick * gunKick;
+  const bob = L.moving ? Math.sin(t / 140) * 0.008 : Math.sin(t / 900) * 0.002;
+  const sway = L.moving ? Math.sin(t / 280) * 0.006 : 0;
+  const g = new Xf().t(cam.pos[0], cam.pos[1], cam.pos[2]).ry(L.camYaw).rx(L.camPitch)
+    .t(-G.x + sway, -G.y + bob, G.z - k * 0.05).ry(G.yaw).rx(G.pitch - k * 0.1).s(G.sc);
+  const cyl = (x, y, z0, z1, r, mat) => R.draw('cyl', g.clone().t(x, y, z0).rx(Math.PI / 2).s(2 * r, z1 - z0, 2 * r).m, mat);
+  const box = (x, y, z, sx, sy, sz, mat) => R.draw('box', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
+  const ball = (x, y, z, sx, sy, sz, mat) => R.draw('sphere', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
+  // 胴の太さ（後ろ z=-0.12 で 0.066、前 z=0.52 で 0.054）と、その面の上の x（左の横に貼る物の位置）
+  const rad = (z) => 0.066 - (0.066 - 0.054) * clamp((z + 0.12) / 0.64, 0, 1);
+  const sideX = (z, y) => Math.sqrt(Math.max(0, rad(z) ** 2 - y * y));
+  R.clearDepth();
+  // 胴（後ろが太く、前へ少し細くなる）
+  R.draw('limb', g.clone().t(0, 0, 0.52).rx(-Math.PI / 2).s(0.132, 0.64, 0.132).m, GM.body);
+  ball(0, 0, 0.52, 0.108, 0.108, 0.07, GM.body);
+  cyl(0, 0, -0.17, -0.11, 0.072, GM.dark);   // 後ろの輪
+  // 銃身・オレンジの輪・銀色の銃口
+  cyl(0, 0, 0.5, 0.63, 0.042, GM.body);
+  cyl(0, 0, 0.585, 0.603, 0.0465, GM.orange);
+  cyl(0, 0, 0.63, 0.662, 0.035, GM.metal);
+  ball(0, 0, 0.662, 0.066, 0.066, 0.024, GM.metal);
+  cyl(0, 0, 0.662, 0.676, 0.011, GM.bore);
+  // 上：背の出っぱり・細い筒（後ろは丸いふた、前にオレンジの留め具）・支え
+  box(0, 0.057, 0.22, 0.026, 0.02, 0.44, GM.dark);
+  cyl(0, 0.098, 0.34, 0.6, 0.0155, GM.body);
+  ball(0, 0.098, 0.34, 0.036, 0.036, 0.05, GM.body);
+  cyl(0, 0.098, 0.566, 0.584, 0.0195, GM.orange);
+  cyl(0, 0.098, 0.6, 0.608, 0.013, GM.metal);
+  box(0, 0.077, 0.4, 0.012, 0.03, 0.026, GM.body);
+  box(0, 0.077, 0.535, 0.012, 0.03, 0.022, GM.body);
+  // 左の横（画面の真ん中側）：うすい黒い枠に青緑の通気口・灰色のパッド・赤い印
+  const vz = 0.33;
+  box(sideX(vz, 0) - 0.003, -0.004, vz, 0.01, 0.058, 0.085, GM.dark);
+  for (let i = 0; i < 5; i++) { const y = -0.022 + i * 0.0105; box(sideX(vz, y) + 0.0015, y, vz, 0.004, 0.0048, 0.052, GM.teal); }
+  ball(sideX(0.13, -0.01) - 0.004, -0.01, 0.13, 0.016, 0.072, 0.12, GM.pad);
+  box(sideX(0.235, -0.03) + 0.001, -0.03, 0.235, 0.004, 0.008, 0.013, GM.red);
+  // 下：にぎり（ほとんど画面の外）
+  box(0, -0.085, 0.06, 0.04, 0.1, 0.052, GM.body);
+  // 銃口の位置（弾の線はここから出す）
+  const mz = g.clone().t(0, 0, GUN_MUZZLE).m;
+  L.muzzle = [mz[12], mz[13], mz[14]];
 }
 
 // ロビー：部屋全体が見渡せる高い位置から
@@ -3235,6 +3323,7 @@ function frame() {
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
   if (titleOn()) { drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人
+  drawCountdown(t);
   updateLocal(dt);
 
   // 他キャラの補間
@@ -3416,7 +3505,6 @@ function frame() {
     R.fade(1); R.rim(0);
     drawParts(cam);
     drawStageFx(fx, cam.pos);
-    if (fp) drawViewGun(cam, t);
     // 弾道
     S.tracers = S.tracers.filter((tr) => tr.until > t);
     for (const tr of S.tracers) {
@@ -3426,6 +3514,7 @@ function frame() {
       const yaw = Math.atan2(dx, dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
       R.draw('box', new Xf().t((ox + ex) / 2, (oy + ey) / 2, (oz + ez) / 2).ry(yaw).rx(Math.PI / 2 - pitch).s(0.035, len, 0.035).m, MAT.tracer);
     }
+    if (fp) { R.blend(false); drawViewGun(cam, t, dt); }   // 一人称の銃はいちばん最後に、いつも手前に
   }
 
   R.finish(inLobby ? 0.6 : 0.8);
@@ -3515,6 +3604,31 @@ function toast(msg) {
   setTimeout(() => el.remove(), 2200);
 }
 let bigTextTimer = null;
+// ---- カウントダウン「3・2・1・スタート」 ----
+//  届いた時刻から、きっちり1秒ずつ。音は音の時計で前もって予約しておく（画面が重い時や、通信・画面の更新のゆれでずれないように）
+//  数字も同じ時計で毎フレーム出す。試合が始まらずに中断したら、予約した音は止める
+const CD = { on: false, start: 0, n0: 3, goAt: 0, shown: '', srcs: [] };
+function startCountdown(endsIn, inGame) {
+  stopCountdown();
+  clearTimeout(bigTextTimer);
+  // 3秒より少しだけ短いのは通信の遅れ。そのぶんは気にせず、届いた時から3つ数える（途中から入ったときは残りの数から）
+  const n0 = clamp(Math.round(endsIn / 1000), 1, RULES.countdown);
+  Object.assign(CD, { on: true, start: now(), n0, goAt: inGame ? now() + n0 * 1000 : 0, shown: '' });
+  for (let i = 0; i < n0; i++) play('beep', undefined, undefined, { n: 0, delay: i, keep: CD.srcs });
+  if (inGame) play('go', undefined, undefined, { delay: n0, keep: CD.srcs });
+}
+function stopCountdown() {
+  for (const src of CD.srcs) { try { src.stop(); } catch { /* もう鳴り終わった */ } }
+  CD.srcs = []; CD.goAt = 0;
+  if (CD.on) { CD.on = false; if (CD.shown) { CD.shown = ''; $('bigText').textContent = ''; } }
+}
+function drawCountdown(t) {
+  if (!CD.on) return;
+  const k = (t - CD.start) / 1000, i = Math.floor(k);
+  const txt = i >= 0 && i < CD.n0 && k - i < 0.9 ? String(CD.n0 - i) : '';   // 数字は0.9秒出して、0.1秒消える
+  if (txt !== CD.shown) { CD.shown = txt; $('bigText').textContent = txt; }
+  if (k > CD.n0 + 0.5) { CD.on = false; CD.srcs = []; }
+}
 function bigText(msg, ms = 900) {
   $('bigText').textContent = msg;
   clearTimeout(bigTextTimer);
@@ -3532,6 +3646,7 @@ function showTitle(opt = {}) {
   $('titleScreen').classList.remove('hidden');
   document.body.classList.add('titleOn');
   titleEntering = 0; enterPending = false; clearTimeout(enterSlowTimer); clearTimeout(enterFallback);
+  stopCountdown();
   $('tErr').classList.remove('info');
   $('settingsModal').classList.add('hidden');
   $('connScreen').classList.add('hidden'); clearTimeout(connShowTimer);
@@ -3702,7 +3817,6 @@ function updateScreens() {
   $('resultScreen').classList.toggle('hidden', ph !== 'result' || finaleActive());
   if (ph === 'result') renderResult();
   if (ph === 'prep' && !S.inGame && !S.quit) bigText('試合の準備中です。次の試合から参加できます', 4000);
-  if (ph === 'countdown') S.lastCount = -1;
 
   S.prevGame = ph === 'game';
   renderHelp();
@@ -3734,8 +3848,8 @@ function updateHud(specTarget) {
   const intro = ph === 'countdown';
   // 時計
   let clock = '';
-  if (ph === 'game') clock = fmtTime(me.tl ?? 0);
-  $('clock').textContent = clock;
+  if (ph === 'game') { const sec = Math.max(0, Math.ceil((me.tl ?? 0) / 1000)); clock = `${String(Math.floor(sec / 60)).padStart(2, '0')}<i>:</i>${String(sec % 60).padStart(2, '0')}`; }
+  if ($('clock').innerHTML !== clock) $('clock').innerHTML = clock;
   $('clockBox').classList.toggle('empty', !clock || intro);
   $('clockBox').classList.toggle('fr', !!(ph === 'game' && me.fr));
   $('frenzy').classList.toggle('hidden', !(ph === 'game' && me.fr));
@@ -3759,11 +3873,7 @@ function updateHud(specTarget) {
     $('meRole').textContent = S.role === 'watcher' ? '監視員' : '保菌者';
   }
   // ゲージの四角は、スマホもPCも画面の下の真ん中（index.html の #status）
-  // カウントダウン
-  if (ph === 'countdown') {
-    const n = Math.ceil((S.phaseEndsAt - t) / 1000);
-    if (n !== S.lastCount && n > 0) { S.lastCount = n; bigText(String(n), 900); play('beep', undefined, undefined, { n: 0 }); }
-  }
+  // カウントダウンの数字は frame() の drawCountdown()（毎フレーム・音と同じ時計）
   // 左下の症状パネル
   const st = $('status');
   st.classList.toggle('hidden', !((playing || (ph === 'countdown' && S.inGame)) && !intro));
@@ -3814,14 +3924,12 @@ function updateHud(specTarget) {
     const b = me.b ?? 3;
     if (playing && S.lastBullets != null && b > S.lastBullets) play('reload', undefined, undefined, { vol: 0.8 });
     S.lastBullets = b;
-    let dots = '';
+    let cells = '';
     const bm = me.bm || RULES.bulletsMax;
-    for (let i = 0; i < bm; i++) dots += `<i class="${i < b ? '' : 'e'}"></i>`;
+    for (let i = 0; i < bm; i++) cells += `<i class="${i < b ? '' : 'e'}"></i>`;
     st.classList.add('w');
-    // 1行目：監視員・点呼・弾の数、2行目：弾の玉、下の端：次の1発までの回復（細い線）
-    st.innerHTML = `<div class="symRow"><span class="sym">監視員</span><span class="st${me.rcd > 0 ? '' : ' ok'}">${me.rcd > 0 ? `点呼 ${Math.ceil(me.rcd / 1000)}秒` : '点呼OK'}</span>` +
-      `<span class="pct" style="color:#fff">${b}<small style="font-size:11px;color:#aaa"> / ${bm}</small></span></div>` +
-      `<div class="ammo">${dots}</div>` +
+    // 弾薬カウンター（OUTLIER の画面のように）：白い弾に赤い先が並ぶ。下の端：次の1発までの回復（細い線）。点呼の残りはボタン・キーの所に出す
+    st.innerHTML = `<div class="amHd">弾薬カウンター</div><div class="amRow">${cells}</div>` +
       `<div class="stam rg"><i style="width:${b < bm ? ((me.rg || 0) * 100).toFixed(1) : 100}%"></i></div>`;
     const rb = $('tbRoll'); if (rb) { rb.classList.toggle('cd', me.rcd > 0); setNum(rb, me.rcd > 0 ? Math.ceil(me.rcd / 1000) : ''); }
     const sb = $('tbShoot'); if (sb) sb.classList.toggle('cd', b <= 0);
@@ -4312,6 +4420,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, game: () => localGame, kick: () => doKick(), cam: () => lastCam, draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), cam: () => lastCam, draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

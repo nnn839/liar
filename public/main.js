@@ -10,7 +10,7 @@ import {
   homeFloorTex, wareFloorTex, homeLogoTex, sectionSignTex, aisleSignTex, laneTex, homeSignTex, menuBoardTex, artTex, floorArrowTex,
   homeBoardsTex, priceTagsTex, artAtlasTex, labDecalTex, labSignsTex,
 } from './tex.js';
-import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic, setMuted, setSoundHook, hearGain, getListener, isMuted } from './audio.js';
+import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic, setSoundHook, hearGain, getListener, isMuted } from './audio.js';
 import { ICONS } from './icons.js';
 import { SYMINFO, ROW_ICON } from './symdata.js';
 import { symptomPortrait, crowdPortrait } from './portrait.js';
@@ -3942,7 +3942,7 @@ function frame() {
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
   titleMusic(titleOn());   // タイトル画面の曲（タイトルの間だけ）
-  if (titleOn()) { setMuted(false); drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人（部屋のミュートモードは関係ない）
+  if (titleOn()) { drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人
   drawCountdown(t);
   updateLocal(dt);
 
@@ -4221,7 +4221,7 @@ function drawTitle(t, dt) {
 // 画面（DOM）
 // ------------------------------------------------------------
 // ============================================================
-// ミュートモード：音を出さず、聞こえた音の方向を画面のはしに出す（Hey! も聞こえた方向から）
+// ミュートモード：音はふつうに鳴らしたまま、聞こえた音の方向を画面のはしに出す（音が出せない・聞こえない時の助け。Hey! も聞こえた方向から）
 //  audio.js が「この音が、この大きさで聞こえた」と知らせてくる（setSoundHook）。自分の出した音・足音（歩き）・画面の音は出さない
 // ============================================================
 const SND_TXT = {
@@ -4262,8 +4262,7 @@ function addSoundMark(name, x, z, gain, o) {
 }
 setSoundHook((name, x, z, gain, o) => addSoundMark(name, x, z, gain, o));
 function updateSoundMarks(cam, t) {
-  const on = muteOn();
-  setMuted(on);
+  const on = muteOn();   // 音はふつうに鳴らす。表示を足すだけ（ユーザーの希望）
   if (!SMARKS.length) return;
   const W = window.innerWidth, H = window.innerHeight;
   const fl = Math.hypot(cam.f[0], cam.f[2]) || 1, fx = cam.f[0] / fl, fz = cam.f[2] / fl;

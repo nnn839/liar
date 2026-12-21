@@ -66,7 +66,7 @@ export function initAudio() {
   } catch { ctx = null; }
 }
 export function setListener(x, z) { listener.x = x; listener.z = z; }
-// ミュートモード：音は出さず（全体の音量を0に）、鳴った音を main.js に知らせて、画面のはしに方向を出す
+// 鳴った音を main.js に知らせる（ミュートモードで、画面のはしに方向を出すため。音はふつうに鳴らす）。setMuted は今は使っていない
 let muted = false, soundHook = null;
 export function setMuted(on) {
   on = !!on;

@@ -1,4 +1,4 @@
-# ミュートモード：音を出さず、聞こえた音の方向を画面のはしに出す（Hey! も）。オフライン版で試合をして確かめる
+# ミュートモード：音はふつうに鳴らしたまま、聞こえた音の方向を画面のはしに出す（Hey! も）。オフライン版で試合をして確かめる
 import asyncio, sys, os
 from playwright.async_api import async_playwright
 ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
@@ -21,7 +21,7 @@ async def main():
         await pg.goto(URL); await pg.wait_for_timeout(2500)
         await start_match(pg, True)
         st = await pg.evaluate("() => [window.__hl.S.muteMatch, window.__hl.muted(), document.getElementById('piMuteRow').classList.contains('hidden')]")
-        print('mute match', st[0], 'audio muted', st[1]); ok &= st[0] is True and st[1] is True
+        print('mute match', st[0], 'sound still on', not st[1]); ok &= st[0] is True and st[1] is False   # 音は消さない
         # カメラの右・うしろに音を出す
         pos = await pg.evaluate("""() => { const { L } = window.__hl, c = window.__hl.cam(); const fl = Math.hypot(c.f[0], c.f[2]), fx = c.f[0] / fl, fz = c.f[2] / fl;
           const R = [-fz, fx]; return { right: [L.x + R[0] * 7, L.z + R[1] * 7], back: [L.x - fx * 7, L.z - fz * 7], left: [L.x - R[0] * 9, L.z - R[1] * 9] }; }""")

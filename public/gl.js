@@ -194,7 +194,7 @@ uniform vec4 uPL[6]; uniform vec3 uPLC[6];
 uniform vec3 uFog; uniform vec2 uFogR; uniform float uExpo;
 uniform float uFade; uniform sampler2D uLM; uniform vec4 uLMR; uniform float uLMOn; uniform float uRim;
 uniform float uSuit; uniform vec3 uAcc; uniform float uTag;
-// ---- 防護服の細かい作り（uSuit：1＝服、2＝長靴・手袋。0.6＝遠くの人：細かい模様は省く） ----
+// ---- 防護服の細かい作り（uSuit：1＝服、2＝長靴・手袋。0.6＝遠くの人：細かい模様は省く。0.3＝ゴムの光り方だけ） ----
 //  形を作った時の姿勢（vLP）の上に、ぬい目・ファスナー・テープ・反射テープ・ベルト・番号札・注意シール・汚れを描く
 float sHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float sNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -276,7 +276,7 @@ void main(){
     gl_FragColor = vec4(pow(min(cu, vec3(1.0)), vec3(1.0/2.2)), uBW > 0.5 ? bu : uAlpha); return;
   }
   vec3 N = normalize(vN);
-  float spec = uSpec, rfl = uRefl;
+  float spec = uSpec, rfl = uRefl, rub = step(0.25, uSuit);   // ゴムの光り方（服・長靴・手袋。0.3＝模様なしでゴムだけ）
   if (uSuit > 0.5) {
     vec3 p = vLP;
     float fine = step(0.9, uSuit);   // 近くの人だけ：ファスナーの歯・ぬい目の点線・番号
@@ -291,10 +291,14 @@ void main(){
     float leg = step(p.y, 0.86) * step(0.0, ls) * (1.0 - arm);
     vec3 tx = normalize(vTx), tz = normalize(vTz);
     if (uSuit < 1.5) {
+      // ゴムの肌：表面の細かいざらつき（光の点がにじむ）と、布のような細かいしわ。光り方はあとの rub で
+      if (fine > 0.5) {
+        float g1 = sNoise(p.xy * 90.0 + p.z * 60.0), g2 = sNoise(p.zy * 80.0 - p.x * 55.0);
+        N = normalize(N + (tx * (g1 - 0.5) + tz * (g2 - 0.5)) * 0.05);
+      }
       float onPack = step(p.z, -0.13) * step(0.86, p.y) * step(p.y, 1.5);   // 背中のボンベ入れ
-      // テープ（手首・足首。色は人ごとに違う）と反射テープ（上腕・ひざの上）
+      // テープ（手首・足首。色は人ごとに違う）
       float tape = max(arm * band(as_, 0.495, 0.552, 0.004), leg * band(ls, 0.488, 0.548, 0.004));
-      float refT = max(arm * band(as_, 0.165, 0.2, 0.003), leg * band(ls, 0.335, 0.37, 0.003));
       // ぬい目：体の横（胴・腕・脚・フードの横を通る z=0 の線）・ひじ・ひざ・フードのてっぺん
       float seam = lineAt(p.z, 0.0, 0.0022, 0.0015) * (1.0 - onPack);
       seam = max(seam, arm * lineAt(as_, 0.3, 0.0018, 0.0015));
@@ -358,10 +362,6 @@ void main(){
       if (tape > 0.0) {
         base = mix(base, toLin(uAcc), tape); spec = mix(spec, 0.4, tape); rfl = mix(rfl, 0.18, tape);
         N = normalize(N + tape * 0.14 * (tx * sin(p.y * 520.0 + sin(p.x * 140.0) * 2.0) + tz * sin(p.y * 330.0 - p.z * 200.0)));
-      }
-      if (refT > 0.0) {
-        vec3 rc = toLin(vec3(0.72, 0.73, 0.74)) * (0.9 + 0.1 * step(0.5, fract((p.x + p.z) * 180.0)) * fine);
-        base = mix(base, rc, refT); spec = mix(spec, 1.4, refT); rfl = mix(rfl, 0.7, refT);
       }
       if (zip > 0.0) {
         base = mix(base, mix(toLin(vec3(0.05)), toLin(vec3(0.42, 0.43, 0.45)), teeth), zip);
@@ -429,6 +429,13 @@ void main(){
   float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), uShin);
   float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), uShin);
   col += spec * (s1 * 1.6 * sh + s2 * 0.35) * min(lm, vec3(1.4));
+  if (rub > 0.0) {
+    // ゴム：ぼんやり広いつや（強い光の点ではなく、なでたような明るさ）と、ふちのしっとりした明るさ
+    float b1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 6.0), b2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 6.0);
+    float nv = 1.0 - max(dot(N, V), 0.0);
+    float bk = uSuit > 1.5 ? 0.45 : 1.0;   // 黒い長靴・手袋はつやを弱く（灰色の金属に見えないように）
+    col += (vec3(0.13 * bk) * (b1 * sh + b2 * 0.3) + base * 0.3 * nv * nv * nv) * min(lm, vec3(1.4)) * rub;
+  }
   if (rfl > 0.0) {
     float fr = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
     col += env(reflect(-V, N)) * rfl * mix(0.25, 1.0, fr) * mix(0.55, 1.0, sh) * ao;

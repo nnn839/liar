@@ -4,26 +4,24 @@ import { drunkLurch, FLYK } from './shared.js';
 import { BODY, QP } from './bodymesh.js';
 import { boneXfs, restInverse, NB, HIP } from './skel.js';
 // 保菌者・NPC はベージュ、監視員は赤
-// つやのあるゴムの防護服（黄土色）。監視員は赤
+// ゴムの防護服（黄土色）。監視員は赤。プラスチックのような強い光の点・写り込みはおさえて、
+// ぼんやり広いつやにする（gl.js の rub：近くの人は表面の細かいざらつきも）
 const SUIT = {
-  y: { c: [0.7, 0.47, 0.24], s: 0.9, h: 48, r: 0.62, b: 0.05, ao: 1 },
-  r: { c: [0.78, 0.1, 0.06], s: 0.9, h: 55, r: 0.75, b: 0.06, ao: 1 },
+  y: { c: [0.68, 0.46, 0.24], s: 0.5, h: 30, r: 0.11, b: 0.07, ao: 1 },
+  r: { c: [0.76, 0.1, 0.06], s: 0.5, h: 30, r: 0.1, b: 0.08, ao: 1 },
 };
 const SUIT_SMOOTH = {
-  y: { c: [0.72, 0.49, 0.25], s: 1.0, h: 60, r: 0.7, ao: 1 },
-  r: { c: [0.8, 0.11, 0.07], s: 1.0, h: 70, r: 0.8, ao: 1 },
-};
-const PACK = {
-  y: { c: [0.7, 0.47, 0.24], s: 0.95, h: 52, r: 0.66, b: 0.03, ao: 1 },
-  r: { c: [0.76, 0.1, 0.06], s: 0.95, h: 60, r: 0.75, b: 0.03, ao: 1 },
+  y: { c: [0.7, 0.48, 0.25], s: 0.5, h: 30, r: 0.11, ao: 1, suit: 0.3 },
+  r: { c: [0.78, 0.11, 0.07], s: 0.5, h: 30, r: 0.1, ao: 1, suit: 0.3 },
 };
 // 体の大きさ（骨組みはそのままで、全体を少し大きくして人の背丈にする）
 const BODY_K = 1.1;
 const BLACK = { c: [0.025, 0.025, 0.03], s: 1.1, h: 110, r: 0.7, ao: 1 };
 // 長靴・手袋の細かい作り（靴底・溝・はき口・手袋のふち）。遠くの人と影は省く
-const BLACK_D = Object.assign({}, BLACK, { suit: 2 });
+const BLACK_D = { c: [0.035, 0.035, 0.04], s: 0.4, h: 26, r: 0.09, ao: 1, suit: 2 };   // ゴムの長靴・手袋（近くの人）
+const BLACK_R = { c: [0.035, 0.035, 0.04], s: 0.4, h: 26, r: 0.09, ao: 1 };            // 同じ（遠くの人）
 // 手首・足首のテープの色（人ごとに id で決める。NPC も保菌者も同じ決め方なので、見た目で見分けられない）
-const TAPE_COLORS = [[0.62, 0.63, 0.65], [0.85, 0.68, 0.1], [0.07, 0.07, 0.08], [0.2, 0.34, 0.66]];
+const TAPE_COLORS = [[0.26, 0.27, 0.29], [0.85, 0.68, 0.1], [0.07, 0.07, 0.08], [0.2, 0.34, 0.66]];   // 白っぽい色は使わない
 const RUBBER = { c: [0.05, 0.05, 0.055], s: 0.25, h: 30, r: 0.2, ao: 1 };
 const SOLE = { c: [0.16, 0.16, 0.17], s: 0.1, h: 10, ao: 1 };
 const TAPE = { c: [0.45, 0.46, 0.48], s: 0.4, h: 40, r: 0.3, ao: 1 };
@@ -792,7 +790,6 @@ export function drawChar(R, ch, time, lod = 0) {
   const SPH = lod >= 1 || R.shadowPass ? 'sphereLo' : 'sphere';
   const suitBase = SUIT[ch.type] || SUIT.y;
   const smoothBase = SUIT_SMOOTH[ch.type] || SUIT_SMOOTH.y;
-  const packMat = PACK[ch.type] || PACK.y;
   let emis = null;
   if (ch.glow > 0.01) {
     const fl = 0.85 + 0.15 * Math.sin(time * 23) * Math.sin(time * 7);
@@ -829,7 +826,7 @@ export function drawChar(R, ch, time, lod = 0) {
   const meshes = bodyMeshes(R);
   const low = lod >= 1 || R.shadowPass;
   R.drawSkinned(low ? meshes.suitLo : meshes.suit, BONE_BUF, suit);
-  R.drawSkinned(low ? meshes.blackLo : meshes.black, BONE_BUF, low ? BLACK : BLACK_D);
+  R.drawSkinned(low ? meshes.blackLo : meshes.black, BONE_BUF, low ? BLACK_R : BLACK_D);
   // 顔：首の付け根まである、上が広く下がすぼまる黒いバイザー（フードの窓にはまっている）
   R.drawSkinned(low ? meshes.visorLo : meshes.visor, BONE_BUF, VISOR);
   // 大きくなったお尻（デカ尻）

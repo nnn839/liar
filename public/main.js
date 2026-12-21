@@ -8,7 +8,7 @@ import {
   hallWallTex, hallFloorTex, plasterTex, noticeTex, zoneSignTex, readyTex,
   poolFloorTex, poolWallTex, parkFloorTex, parkWallTex, atriumFloorTex,
   homeFloorTex, wareFloorTex, homeLogoTex, sectionSignTex, aisleSignTex, laneTex, homeSignTex, menuBoardTex, artTex, floorArrowTex,
-  homeBoardsTex, priceTagsTex, artAtlasTex,
+  homeBoardsTex, priceTagsTex, artAtlasTex, labDecalTex, labSignsTex,
 } from './tex.js';
 import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic } from './audio.js';
 import { ICONS } from './icons.js';
@@ -193,6 +193,7 @@ const texUsers = [];   // [mat, 種類]
 function loadTextures() {
   const rep = { repeat: true };
   const jobs = [
+    ['l_signs', () => R.texture(labSignsTex())], ['l_decals', () => R.texture(labDecalTex())],   // タイトルの駐車場にも出るので先に
     ['f_back', () => R.texture(backFloorTex(), rep)], ['w_back', () => R.texture(backWallTex(), rep)],
     ['f_hall', () => R.texture(hallFloorTex(), rep)], ['w_hall', () => R.texture(hallWallTex(), rep)],
     ['f_hosp', () => R.texture(hospFloorTex(), rep)], ['w_hosp', () => R.texture(hospWallTex(), rep)],
@@ -610,6 +611,18 @@ function propBox(add, b) {
       add('box', f.clone().t(sx, 0.62, 2.1).s(0.34, 0.12, 0.04), XM.headlight);
       add('box', f.clone().t(sx, 0.66, -2.1).s(0.34, 0.1, 0.04), XM.taillight);
     }
+    // 細かい所：ドアのすき間・取っ手・ミラー・ホイール・前のグリル・ナンバー・ワイパー
+    for (const sx of [-1, 1]) {
+      for (const z of [0.42, -0.9]) add('box', f.clone().t(sx * 0.912, 0.55, z).s(0.012, 0.44, 0.018), XM.tire);
+      for (const z of [0.05, -1.15]) add('box', f.clone().t(sx * 0.915, 0.7, z).s(0.014, 0.035, 0.16), LX.steel);
+      add('box', f.clone().t(sx * 0.95, 0.99, 0.72).s(0.14, 0.1, 0.06), paint);
+      add('box', f.clone().t(sx * 1.0, 0.99, 0.7).s(0.04, 0.08, 0.04), XM.tire);
+      for (const sz of [1.35, -1.35]) add('cyl', f.clone().t(sx * 0.995, 0.34, sz).rz(Math.PI / 2).s(0.38, 0.02, 0.38), LX.steel);
+    }
+    add('box', f.clone().t(0, 0.5, 2.105).s(0.8, 0.16, 0.02), XM.tire);
+    add('box', f.clone().t(0, 0.34, 2.112).s(0.46, 0.11, 0.015), LX.plateW);
+    add('box', f.clone().t(0, 0.42, -2.112).s(0.46, 0.11, 0.015), LX.plateW);
+    for (const sx of [-0.35, 0.35]) add('box', f.clone().t(sx, 0.82, 0.88).rx(-0.5).ry(0.15 * Math.sign(sx)).s(0.55, 0.015, 0.03), XM.tire);
   } else if (b.kind === 'cpillar') {
     add('box', new Xf().t(b.x, b.h / 2, b.z).s(b.w, b.h, b.d), XM.concrete);
     add('box', new Xf().t(b.x, 0.4, b.z).s(b.w + 0.02, 0.8, b.d + 0.02), MAT.hazard);
@@ -1402,10 +1415,614 @@ function buildHomeExtras(add, onWall, boxOnWall, custom) {
 // ---- マップの見た目（マップごとに1回だけ作る）----
 const SCENES = {};
 let staticDraws = [];   // 今のマップの見た目
+// ============================================================
+// 施設マップの細かい作り（配管・手すり・天井の格子・看板・しみ など）
+//  小さな形は素材ごとに1つの形にまとめ（B）、しみは重ねて描く（DEC。staticDraws.decals）
+//  人がぶつかる所には置かない：壁・天井・床の上の平らなもの・もとからある物の中だけ
+// ============================================================
+const LX = {
+  rail: { c: [0.6, 0.45, 0.3], s: 0.35, h: 40, ao: 1 },
+  steel: { c: [0.62, 0.64, 0.66], s: 0.9, h: 60, r: 0.35, ao: 1 },
+  white: { c: [0.92, 0.92, 0.9], s: 0.3, h: 30, ao: 1 },
+  offW: { c: [0.82, 0.82, 0.79], s: 0.2, h: 24, ao: 1 },
+  grid: { c: [0.93, 0.93, 0.91], s: 0.15, h: 20, ns: 1 },
+  hole: { c: [0.035, 0.03, 0.025], s: 0, ns: 1 },
+  dark: { c: [0.07, 0.07, 0.08], s: 0.4, h: 40, ao: 1 },
+  gray: { c: [0.4, 0.41, 0.43], s: 0.3, h: 30, ao: 1 },
+  redPipe: { c: [0.6, 0.07, 0.05], s: 0.6, h: 50, r: 0.15, ao: 1 },
+  duct: { c: [0.66, 0.68, 0.7], s: 1.0, h: 70, r: 0.4, ao: 1 },
+  conduit: { c: [0.52, 0.54, 0.56], s: 0.6, h: 40, ao: 1 },
+  yellow: { c: [0.9, 0.68, 0.08], s: 0.3, h: 30, ao: 1 },
+  black: { c: [0.05, 0.05, 0.05], s: 0.2, h: 20, ao: 1 },
+  green: { c: [0.1, 0.55, 0.33], s: 0.4, h: 40, ns: 1 },
+  blue: { c: [0.12, 0.36, 0.75], s: 0.4, h: 40, ns: 1 },
+  hoseBox: { c: [0.72, 0.07, 0.06], s: 0.6, h: 50, r: 0.2, ao: 1 },
+  stop: { c: [0.55, 0.54, 0.51], s: 0.05, h: 10, ao: 1 },
+  plateW: { c: [0.95, 0.95, 0.93], s: 0.6, h: 60, ao: 1 },
+  lensOn: { c: [1, 0.97, 0.9], e: [1, 0.95, 0.85], u: 1, ns: 1 },
+  ledRed: { c: [1, 0.1, 0.1], e: [1, 0.1, 0.05], u: 1, ns: 1 },
+  bulbs: [[1, 0.35, 0.65], [0.35, 0.85, 1], [1, 0.85, 0.35], [0.7, 0.45, 1]].map((c) => ({ c, e: c, u: 1, ns: 1 })),
+  balloons: [[0.85, 0.12, 0.32], [0.12, 0.55, 0.85], [0.95, 0.78, 0.15], [0.58, 0.28, 0.85], [0.95, 0.95, 0.95]].map((c) => ({ c, s: 1.2, h: 80, r: 0.35 })),
+  cup: { c: [0.78, 0.09, 0.09], s: 0.5, h: 40 },
+  bottle: { c: [0.08, 0.28, 0.14], s: 1.2, h: 90, r: 0.5 },
+  frame: { c: [0.09, 0.09, 0.09], s: 0.4, h: 40, ao: 1 },
+  buoy: { c: [0.88, 0.22, 0.1], s: 0.5, h: 40, ao: 1 },
+  poolWall: { c: [0.8, 0.88, 0.9], s: 0.4, h: 40, ao: 1 },
+  tray: { c: [0.55, 0.56, 0.58], s: 0.6, h: 40, ao: 1 },
+  cable: { c: [0.04, 0.04, 0.05], s: 0.4, h: 30 },
+  block: { c: [0.9, 0.9, 0.88], s: 0.4, h: 40, ao: 1 },
+  blockTop: { c: [0.15, 0.42, 0.62], s: 0.5, h: 40, ao: 1 },
+  signs: useTex({ c: [1, 1, 1], s: 0.25, h: 30, ns: 1 }, 'l_signs'),
+  decal: useTex({ c: [1, 1, 1], s: 0.15, h: 20, a: 1, ta: 1, ns: 1 }, 'l_decals'),
+  wet: useTex({ c: [1, 1, 1], s: 1.6, h: 140, r: 0.7, a: 1, ta: 1, ns: 1 }, 'l_decals'),
+};
+// しみの番号（tex.js の labDecalTex と同じ）・看板の番号（LAB_SIGNS と同じ）
+const DC = { stain: 0, ring: 1, oil: 2, tire: 3, crack: 4, scuff: 5, leaves: 6, dirt: 7, puddle: 8, confetti: 9, spill: 10, steps: 11, grime: 12, rust: 13, arrow: 14, tape: 15 };
+// 壁の面の一覧：f は面の真ん中の床の高さに置いた座標（x：壁にそって、z：部屋の中へ）
+function labWallFaces() {
+  const out = [];
+  const push = (zone, f, len, outer) => { const m = f.m; out.push({ zone, f, len, outer, x: m[12], z: m[14], tx: m[0], tz: m[2], nx: m[8], nz: m[10] }); };
+  for (const b of BOXES) {
+    if ((b.kind !== 'zwall' && b.kind !== 'iwall') || b.arc !== undefined) continue;
+    let yaw, len, th;
+    if (b.rot) { yaw = b.rot; len = b.w; th = b.d; } else if (b.w >= b.d) { yaw = 0; len = b.w; th = b.d; } else { yaw = Math.PI / 2; len = b.d; th = b.w; }
+    for (const s of [0, Math.PI]) {
+      const f = new Xf().t(b.x, 0, b.z).ry(yaw + s).t(0, 0, th / 2);
+      const m = f.m, px = m[12] + m[8] * 0.6, pz = m[14] + m[10] * 0.6;
+      if (Math.abs(px) > HALF_W || Math.abs(pz) > HALF_D) continue;
+      push(zoneOf(px, pz), f, len, false);
+    }
+  }
+  for (const [k, z] of Object.entries(ZONES)) {
+    const cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2;
+    if (z.z0 === -HALF_D) push(k, new Xf().t(cx, 0, -HALF_D), z.x1 - z.x0, true);
+    if (z.z1 === HALF_D) push(k, new Xf().t(cx, 0, HALF_D).ry(Math.PI), z.x1 - z.x0, true);
+    if (z.x0 === -HALF_W) push(k, new Xf().t(-HALF_W, 0, cz).ry(Math.PI / 2), z.z1 - z.z0, true);
+    if (z.x1 === HALF_W) push(k, new Xf().t(HALF_W, 0, cz).ry(-Math.PI / 2), z.z1 - z.z0, true);
+  }
+  return out;
+}
+function buildLabExtras(B, A, custom, customD) {
+  let sd = 4242;
+  const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+  const SGN = makeAtlas(LX.signs, 4, 8), DEC = makeAtlas(LX.decal, 4, 4), WET = makeAtlas(LX.wet, 4, 4), ART = makeAtlas(HM.arts, 3, 2);
+  const faces = labWallFaces();
+  const solid = BOXES.filter((b) => b.arc === undefined && !b.rot && b.kind !== 'cone');
+  const freeAt = (x, z, pad = 0.04) => !solid.some((b) => Math.abs(x - b.x) < b.w / 2 + pad && Math.abs(z - b.z) < b.d / 2 + pad)
+    && !ARCS.some((a) => Math.abs(Math.hypot(x - a.cx, z - a.cz) - a.r) < 0.35);
+  const DOORS = [[-19.5, HALF_D], [20, -HALF_D], [-HALF_W, -6], [HALF_W, 18], [26.5, HALF_D], [-27, -HALF_D]];
+  const nearDoor = (x, z) => DOORS.some(([dx, dz]) => Math.hypot(x - dx, z - dz) < 1.25);
+  const lights = CEIL_LIGHTS;
+  const nearLight = (x, z, r) => lights.some((l) => Math.abs(x - l.x) < r && Math.abs(z - l.z) < r);
+  const at = (fc, a, y, out) => fc.f.clone().t(a, y, out);
+  const wp = (fc, a, out) => [fc.x + fc.tx * a + fc.nx * out, fc.z + fc.tz * a + fc.nz * out];
+  // 壁にそって等間隔に。手前（0.3m）がふさがっている所・扉の前はとばす
+  const spots = (fc, step, margin, off = 0) => {
+    const r = [], n = Math.floor((fc.len - margin * 2) / step) + 1;
+    if (fc.len < margin * 2) return r;
+    for (let i = 0; i < n; i++) {
+      const a = -((n - 1) * step) / 2 + i * step + off;
+      const [x, z] = wp(fc, a, 0.3);
+      if (Math.abs(a) > fc.len / 2 - 0.3 || !freeAt(x, z, 0.02) || nearDoor(x, z)) continue;
+      r.push(a);
+    }
+    return r;
+  };
+  const zf = (k) => faces.filter((fc) => fc.zone === k);
+  const floorDec = (x, z, size, cell, rot = 0, y = 0.006, atl = DEC, sz = size) => atl.quad(new Xf().t(x, y, z).ry(rot).rx(-Math.PI / 2).s(size, sz, 1), cell, false);
+  const ceilDec = (x, z, size, cell) => DEC.quad(new Xf().t(x, WALL_H - 0.006, z).rx(Math.PI / 2).s(size, size, 1), cell, false);
+  const wallDec = (fc, a, y, w, h, cell) => DEC.quad(at(fc, a, y, 0.007).s(w, h, 1), cell, false);
+  const sign = (xf, cell) => SGN.quad(xf, cell, false);
+  const inZone = (k, pad) => { const z = ZONES[k]; return [z.x0 + pad + rnd() * (z.x1 - z.x0 - pad * 2), z.z0 + pad + rnd() * (z.z1 - z.z0 - pad * 2)]; };
+  // 横向きの管（x0→x1 を x の向きに、または z の向きに）
+  const pipeX = (x0, x1, y, z, d, mat) => B('cyl', new Xf().t(x0, y, z).rz(-Math.PI / 2).s(d, x1 - x0, d), mat);
+  const pipeZ = (z0, z1, y, x, d, mat) => B('cyl', new Xf().t(x, y, z0).rx(Math.PI / 2).s(d, z1 - z0, d), mat);
+  const hanger = (x, y, z) => B('box', new Xf().t(x, (y + WALL_H) / 2, z).s(0.02, WALL_H - y, 0.02), LX.steel);
+  const outlet = (fc, a, y) => { B('box', at(fc, a, y, 0.006).s(0.08, 0.12, 0.012), LX.plateW); B('box', at(fc, a, y, 0.013).s(0.03, 0.06, 0.003), LX.gray); };
+  // 監視カメラ（天井の角から部屋の真ん中を見る）
+  const cctv = (x, z, k) => {
+    const Z = ZONES[k], yaw = Math.atan2((Z.x0 + Z.x1) / 2 - x, (Z.z0 + Z.z1) / 2 - z);
+    const f = new Xf().t(x, WALL_H - 0.45, z).ry(yaw);
+    B('box', new Xf().t(x, WALL_H - 0.2, z).s(0.08, 0.4, 0.08), LX.white);
+    const body = f.clone().rx(0.45);
+    B('box', body.clone().t(0, 0, 0.12).s(0.14, 0.13, 0.34), LX.white);
+    B('box', body.clone().t(0, 0.08, 0.16).s(0.18, 0.02, 0.42), LX.white);
+    B('cyl', body.clone().t(0, 0, 0.29).rx(Math.PI / 2).s(0.08, 0.02, 0.08), LX.dark);
+    B('box', body.clone().t(0.05, -0.04, 0.295).s(0.015, 0.015, 0.01), LX.ledRed);
+  };
+  cctv(-31.8, -21.8, 'back'); cctv(10.8, -0.2, 'hosp'); cctv(11.2, -0.2, 'pool'); cctv(-31.8, 21.8, 'park'); cctv(10.8, 21.8, 'hall'); cctv(31.8, 0.2, 'party');
+
+  // ---- バックルーム：コンセント・壁の換気口・むき出しの電線管・天井の抜けた板と水じみ・床のしみ ----
+  for (const fc of zf('back')) {
+    for (const a of spots(fc, 4.6, 0.7)) outlet(fc, a, 0.3);
+    for (const a of spots(fc, 9.5, 1.2, 0.6)) {
+      B('box', at(fc, a, 3.85, 0.01).s(0.55, 0.28, 0.02), LX.offW);
+      for (let i = 0; i < 4; i++) B('box', at(fc, a, 3.76 + i * 0.06, 0.022).s(0.47, 0.022, 0.008), LX.gray);
+    }
+    if (fc.len > 3) for (let i = 0; i < Math.floor(fc.len / 6); i++) {
+      const a = (rnd() - 0.5) * (fc.len - 2), [x, z] = wp(fc, a, 0.3);
+      if (freeAt(x, z)) wallDec(fc, a, 0.5, 1.4 + rnd() * 1.2, 1.0, DC.grime);
+    }
+  }
+  {
+    let n = 0;
+    for (const fc of zf('back')) {
+      if (n >= 4 || fc.len < 3 || fc.outer) continue;
+      const a = (rnd() - 0.5) * (fc.len - 1.5), [x, z] = wp(fc, a, 0.3);
+      if (!freeAt(x, z)) continue;
+      B('cyl', at(fc, a, 2.32, 0.05).s(0.045, WALL_H - 2.32, 0.045), LX.conduit);
+      B('box', at(fc, a, 2.22, 0.06).s(0.2, 0.22, 0.1), LX.gray);
+      n++;
+    }
+    const zb = ZONES.back;
+    for (let i = 0, put = 0; i < 80 && put < 9; i++) {   // 抜けた天井の板（1.2mの升目にそろえる）
+      const cx = (Math.floor(zb.x0 / 1.2) + 1 + Math.floor(rnd() * 16)) * 1.2 + 0.6, cz = (Math.floor(zb.z0 / 1.2) + 1 + Math.floor(rnd() * 16)) * 1.2 + 0.6;
+      if (cx > zb.x1 - 0.8 || cz > zb.z1 - 0.8 || nearLight(cx, cz, 1.3)) continue;
+      B('box', new Xf().t(cx, WALL_H - 0.004, cz).s(1.12, 0.008, 1.12), LX.hole);
+      put++;
+    }
+    for (let i = 0; i < 12; i++) { const [x, z] = inZone('back', 1); if (!nearLight(x, z, 1)) ceilDec(x, z, 1.0 + rnd() * 0.8, DC.ring); }
+    for (let i = 0; i < 18; i++) { const [x, z] = inZone('back', 0.6); floorDec(x, z, 1.2 + rnd() * 1.6, i % 6 === 0 ? DC.dirt : DC.stain, rnd() * 6); }
+    for (let i = 0; i < 4; i++) { const [x, z] = inZone('back', 2); floorDec(x, z, 1.5, DC.steps, rnd() * 6); }
+    sign(new Xf().t(-31.994, 2.2, -10).ry(Math.PI / 2).s(0.9, 0.45, 1), 22);
+    sign(new Xf().t(-26 + 0.156, 1.9, -17.5).ry(Math.PI / 2).s(0.9, 0.45, 1), 23);
+  }
+
+  // ---- 病院：手すり・消毒液・コンセント・ベッドの上の設備・天井の格子と換気口・床の案内線・病棟の看板 ----
+  for (const fc of zf('hosp')) {
+    if (fc.len > 0.8) {
+      B('box', at(fc, 0, 0.9, 0.075).s(fc.len - 0.08, 0.055, 0.05), LX.rail);
+      for (let a = -fc.len / 2 + 0.4; a <= fc.len / 2 - 0.3; a += 1.3) B('box', at(fc, a, 0.86, 0.035).s(0.025, 0.06, 0.07), LX.steel);
+    }
+    for (const a of spots(fc, 6.5, 1.0, 0.5)) {
+      B('box', at(fc, a, 1.3, 0.06).s(0.13, 0.24, 0.11), LX.white);
+      B('box', at(fc, a, 1.34, 0.117).s(0.07, 0.08, 0.004), LX.blue);
+      B('box', at(fc, a, 1.16, 0.09).s(0.03, 0.03, 0.05), LX.gray);
+    }
+    for (const a of spots(fc, 4, 0.6, 1.3)) outlet(fc, a, 0.35);
+  }
+  for (const b of BOXES) if (b.kind === 'bed') {
+    const wz = -HALF_D;
+    B('box', new Xf().t(b.x, 1.25, wz + 0.04).s(1.5, 0.22, 0.08), LX.offW);
+    B('box', new Xf().t(b.x - 0.35, 1.25, wz + 0.085).s(0.07, 0.07, 0.02), LX.green);
+    B('box', new Xf().t(b.x - 0.22, 1.25, wz + 0.085).s(0.07, 0.07, 0.02), LX.plateW);
+    B('box', new Xf().t(b.x - 0.09, 1.25, wz + 0.085).s(0.07, 0.07, 0.02), LX.dark);
+    B('box', new Xf().t(b.x + 0.3, 1.25, wz + 0.085).s(0.22, 0.1, 0.02), LX.gray);
+    if (Math.abs(b.x + 6) > 1.4 && Math.abs(b.x - 5.5) > 1.3) {   // 壁のテレビ・看板と重ならない所だけ、読書灯
+      B('box', new Xf().t(b.x, 1.62, wz + 0.07).s(0.5, 0.06, 0.12), LX.offW);
+      B('box', new Xf().t(b.x, 1.588, wz + 0.07).s(0.44, 0.008, 0.1), LX.lensOn);
+    }
+  }
+  {
+    const z = ZONES.hosp;
+    for (let v = z.z0 + 1.2; v < z.z1 - 0.1; v += 1.2) B('box', new Xf().t(0, WALL_H - 0.006, v).s(z.x1 - z.x0, 0.012, 0.035), LX.grid);
+    for (let u = z.x0 + 1.2; u < z.x1 - 0.1; u += 1.2) B('box', new Xf().t(u, WALL_H - 0.006, (z.z0 + z.z1) / 2).s(0.035, 0.012, z.z1 - z.z0), LX.grid);
+    for (let i = 0, put = 0; i < 200 && put < 34; i++) {
+      const cx = z.x0 + 0.6 + Math.floor(rnd() * 18) * 1.2, cz = z.z0 + 0.6 + Math.floor(rnd() * 18) * 1.2;
+      if (nearLight(cx, cz, 1.0)) continue;
+      const kind = put % 3;
+      if (kind === 0) {   // 四角い吹き出し口
+        B('box', new Xf().t(cx, WALL_H - 0.012, cz).s(0.56, 0.02, 0.56), LX.white);
+        B('box', new Xf().t(cx, WALL_H - 0.026, cz).s(0.36, 0.012, 0.36), LX.offW);
+        B('box', new Xf().t(cx, WALL_H - 0.034, cz).s(0.16, 0.008, 0.16), LX.gray);
+      } else if (kind === 1) {   // スプリンクラー
+        B('cyl', new Xf().t(cx + 0.3, WALL_H - 0.07, cz + 0.3).s(0.025, 0.07, 0.025), LX.steel);
+        B('cyl', new Xf().t(cx + 0.3, WALL_H - 0.08, cz + 0.3).s(0.08, 0.012, 0.08), LX.steel);
+      } else {   // 煙の感知器
+        B('cyl', new Xf().t(cx, WALL_H - 0.04, cz).s(0.15, 0.04, 0.15), LX.white);
+        B('box', new Xf().t(cx + 0.04, WALL_H - 0.043, cz).s(0.012, 0.004, 0.012), LX.ledRed);
+      }
+      put++;
+    }
+    // 床の案内線：緑＝病棟へ、青＝受付から
+    B('box', new Xf().t(0, 0.004, -12.5).s(15.1, 0.008, 0.09), LX.green);
+    for (const x of [-7.5, 0, 7.5]) B('box', new Xf().t(x, 0.004, -13.75).s(0.09, 0.008, 2.5), LX.green);
+    B('box', new Xf().t(0.35, 0.0045, -8.35).s(0.09, 0.009, 8.2), LX.blue);
+    for (const [x, c] of [[-7.5, 0], [0, 1], [7.5, 2]]) sign(new Xf().t(x, 3.2, -15 + 0.156).s(1.3, 0.65, 1), c);
+    for (const o of [-0.7, 0.7]) B('box', new Xf().t(-1.25 + o, 3.625, -9.6).s(0.012, 1.35, 0.012), LX.steel);
+    SGN.quad(new Xf().t(-1.25, 2.55, -9.6).s(1.6, 0.8, 1), 3, true);
+    sign(new Xf().t(0, 2.55, -0.156).ry(Math.PI).s(1.4, 0.7, 1), 29);
+    sign(new Xf().t(-11 + 0.156, 1.75, -9.5).ry(Math.PI / 2).s(0.8, 0.4, 1), 24);
+    for (let i = 0; i < 14; i++) { const [x, zz] = inZone('hosp', 1); if (zz > -14.5) floorDec(x, zz, 1.2 + rnd(), DC.scuff, rnd() * 6); }
+  }
+
+  // ---- プール：天井の梁と大きなダクト・底の排水口と落ち葉・水たまり・ひび・スタート台・水深の表示・浮き輪 ----
+  {
+    const z = ZONES.pool;
+    for (let v = z.z0 + 2.5; v < z.z1 - 1; v += 3.6) {
+      B('box', new Xf().t((z.x0 + z.x1) / 2, WALL_H - 0.24, v).s(z.x1 - z.x0, 0.42, 0.07), LX.steel);
+      B('box', new Xf().t((z.x0 + z.x1) / 2, WALL_H - 0.45, v).s(z.x1 - z.x0, 0.03, 0.22), LX.steel);
+    }
+    pipeX(z.x0 + 0.3, z.x1 - 0.3, 3.55, -1.4, 0.55, LX.duct);
+    for (let x = z.x0 + 1.5; x < z.x1 - 1; x += 2.4) { B('box', new Xf().t(x, 3.55, -1.4).s(0.04, 0.6, 0.6), LX.steel); hanger(x, 3.83, -1.4); }
+    for (const [x, zz] of [[21.75, -9.2], [21.75, -13.3]]) {
+      B('box', new Xf().t(x, 0.016, zz).s(0.62, 0.012, 0.62), LX.dark);
+      for (let i = -2; i <= 2; i++) B('box', new Xf().t(x + i * 0.11, 0.024, zz).s(0.05, 0.008, 0.56), LX.steel);
+    }
+    const P = POOL;
+    const inPool = () => [P.x0 + 0.6 + rnd() * (P.x1 - P.x0 - 1.2), P.z0 + 0.6 + rnd() * (P.z1 - P.z0 - 1.2)];
+    for (let i = 0; i < 7; i++) { const [x, zz] = inPool(); floorDec(x, zz, 1.1 + rnd() * 0.8, DC.leaves, rnd() * 6, 0.032); }
+    for (let i = 0; i < 5; i++) { const [x, zz] = inPool(); floorDec(x, zz, 1.6 + rnd(), DC.dirt, rnd() * 6, 0.03); }
+    for (let i = 0; i < 4; i++) { const [x, zz] = inPool(); floorDec(x, zz, 1.4 + rnd() * 1.4, DC.puddle, rnd() * 6, 0.031, WET); }
+    for (let i = 0; i < 4; i++) { const [x, zz] = inPool(); floorDec(x, zz, 1.8, DC.crack, rnd() * 6, 0.033); }
+    for (let i = 0; i < 6; i++) { const [x, zz] = inZone('pool', 1); if (!(x > P.x0 && x < P.x1 && zz > P.z0 && zz < P.z1)) floorDec(x, zz, 1.4, DC.puddle, rnd() * 6, 0.006, WET); }
+    for (const x of [16.8, 19.3, 24.2, 26.7]) {
+      B('box', new Xf().t(x, 0.64, -16).s(0.5, 0.28, 0.42), LX.block);
+      B('box', new Xf().t(x, 0.8, -15.97).rx(0.12).s(0.52, 0.04, 0.48), LX.blockTop);
+    }
+    for (const x of [16.45, 21.75, 27.05]) sign(new Xf().t(x, 0.27, -6.5 + 0.156).s(0.56, 0.28, 1), 5);
+    for (const x of [18.07, 25.43]) sign(new Xf().t(x, 0.27, -16 - 0.156).ry(Math.PI).s(0.56, 0.28, 1), 6);
+    sign(new Xf().t(HALF_W - 0.006, 2.0, -13.4).ry(-Math.PI / 2).s(1.2, 0.6, 1), 4);
+    sign(new Xf().t(HALF_W - 0.006, 2.55, -11.2).ry(-Math.PI / 2).s(0.9, 0.45, 1), 7);
+    for (const x of [17.5, 26.5]) {
+      const f = new Xf().t(x, 1.6, -HALF_D);
+      B('cyl', f.clone().rx(Math.PI / 2).s(0.7, 0.1, 0.7), LX.buoy);
+      B('cyl', f.clone().t(0, 0, 0.002).rx(Math.PI / 2).s(0.36, 0.102, 0.36), LX.poolWall);
+      for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i * Math.PI) / 2; B('box', f.clone().t(Math.cos(a) * 0.265, Math.sin(a) * 0.265, 0.1).rz(a).s(0.18, 0.09, 0.012), LX.white); }
+      B('box', f.clone().t(0, 0.42, 0.02).s(0.04, 0.1, 0.04), LX.steel);
+    }
+  }
+
+  // ---- 駐車場：天井のスプリンクラー管・大きなダクト・電線の棚・壁の黄色い線と電線管・消火栓・床の番号と矢印・油じみ ----
+  {
+    const z = ZONES.park, x0 = z.x0 + 0.4, x1 = z.x1 - 0.4;
+    for (const zz of [6.2, 15.8]) {
+      pipeX(x0, x1, 3.7, zz, 0.1, LX.redPipe);
+      for (let x = x0 + 1.2; x < x1; x += 3.4) { B('cyl', new Xf().t(x, 3.52, zz).s(0.03, 0.18, 0.03), LX.redPipe); B('cyl', new Xf().t(x, 3.5, zz).s(0.07, 0.02, 0.07), LX.steel); }
+      for (let x = x0 + 0.6; x < x1; x += 2.6) hanger(x, 3.75, zz);
+    }
+    pipeX(x0 + 0.6, x1 - 0.2, 3.38, 8.4, 0.6, LX.duct);
+    for (let x = x0 + 1.4; x < x1; x += 2.4) { B('box', new Xf().t(x, 3.38, 8.4).s(0.04, 0.64, 0.64), LX.steel); hanger(x, 3.7, 8.4); }
+    B('box', new Xf().t((x0 + x1) / 2, 3.52, 13.9).s(x1 - x0, 0.02, 0.42), LX.tray);
+    for (const s of [-1, 1]) B('box', new Xf().t((x0 + x1) / 2, 3.57, 13.9 + s * 0.21).s(x1 - x0, 0.1, 0.015), LX.tray);
+    for (const o of [-0.12, -0.04, 0.05, 0.13]) pipeX(x0, x1, 3.555, 13.9 + o, 0.045, LX.cable);
+    for (let x = x0 + 0.8; x < x1; x += 2.0) { hanger(x, 3.6, 13.9 - 0.18); hanger(x, 3.6, 13.9 + 0.18); }
+    for (const fc of zf('park')) {
+      if (fc.len < 0.6) continue;
+      B('box', at(fc, 0, 1.05, 0.006).s(fc.len - 0.04, 0.07, 0.012), LX.yellow);
+      for (let i = 0; i < Math.floor(fc.len / 7); i++) { const a = (rnd() - 0.5) * (fc.len - 2); wallDec(fc, a, 3.3, 0.7 + rnd() * 0.5, 1.8, DC.rust); }
+    }
+    for (const y of [3.25, 3.33, 3.41]) pipeX(x0, x1, y, HALF_D - 0.06, 0.04, LX.conduit);
+    for (let x = x0 + 0.3; x < x1; x += 1.6) B('box', new Xf().t(x, 3.33, HALF_D - 0.03).s(0.04, 0.22, 0.05), LX.steel);
+    for (const x of [-30.2, -24.0, -14.6]) {
+      B('cyl', new Xf().t(x, 1.7, HALF_D - 0.06).s(0.04, 1.55, 0.04), LX.conduit);
+      B('box', new Xf().t(x, 1.6, HALF_D - 0.08).s(0.26, 0.3, 0.12), LX.gray);
+    }
+    B('box', new Xf().t(-HALF_W + 0.1, 1.15, 4.6).s(0.2, 0.9, 0.7), LX.hoseBox);
+    B('box', new Xf().t(-HALF_W + 0.205, 1.15, 4.6).s(0.012, 0.8, 0.6), LX.offW);
+    B('cyl', new Xf().t(-HALF_W + 0.212, 1.2, 4.6).rz(-Math.PI / 2).s(0.42, 0.02, 0.42), LX.redPipe);
+    sign(new Xf().t(-HALF_W + 0.006, 1.9, 4.6).ry(Math.PI / 2).s(0.7, 0.35, 1), 17);
+    let bay = 0;
+    for (const b of BOXES) if (b.kind === 'car') {
+      const sg = Math.sign(11 - b.z), f = new Xf().t(b.x, 0, b.z).ry(b.rot || 0);
+      SGN.quad(f.clone().t(0, 0.008, sg * 2.75).ry(sg > 0 ? 0 : Math.PI).rx(-Math.PI / 2).s(1.1, 0.55, 1), 8 + (bay++ % 6), false);
+      B('box', f.clone().t(0, 0.06, -sg * 1.95).s(1.5, 0.12, 0.18), LX.stop);
+      for (const o of [-0.45, 0.45]) B('box', f.clone().t(o, 0.121, -sg * 1.95).s(0.25, 0.004, 0.19), LX.yellow);
+      DEC.quad(f.clone().t(0.2 * sg, 0.006, 0.3).rx(-Math.PI / 2).s(1.6, 2.0, 1), DC.oil, false);
+    }
+    for (const b of BOXES) if (b.kind === 'cpillar') {
+      for (let i = 0; i < 4; i++) sign(new Xf().t(b.x, 2.5, b.z).ry((i * Math.PI) / 2).t(0, 0, b.d / 2 + 0.017).s(0.6, 0.3, 1), 31);
+    }
+    sign(new Xf().t(-13.7, 1.7, 11).ry(Math.PI / 2).t(0, 0, 0.467).s(0.6, 0.3, 1), 16);
+    for (const [x, zz, yaw] of [[-29, 8.1, -Math.PI / 2], [-16, 8.1, -Math.PI / 2], [-24, 14.0, Math.PI / 2], [-14.5, 14.0, Math.PI / 2]]) floorDec(x, zz, 1.1, DC.arrow, yaw, 0.006, DEC, 1.9);
+    for (let i = 0; i < 5; i++) floorDec(-29 + i * 4 + rnd(), 8 + rnd() * 6, 3.2, DC.tire, rnd() * 6);
+    for (let i = 0; i < 6; i++) { const [x, zz] = inZone('park', 1); floorDec(x, zz, 0.9 + rnd() * 0.9, DC.oil, rnd() * 6); }
+    for (let i = 0; i < 8; i++) B('box', new Xf().t(-12.3, 0.025, 6.6 + i * 0.5).s(0.35, 0.05, 0.5), i % 2 ? LX.black : LX.yellow);   // 段差（タイトルの保菌者の足もとをさける）
+  }
+
+  // ---- ロビー（美術館）：天井のレールのスポットライト・壁の絵と説明プレート ----
+  {
+    const tgt = [0, 1.2, 12];
+    const spot = (x, z, tx, tz) => {
+      const yaw = Math.atan2(tx - x, tz - z);
+      const f = new Xf().t(x, WALL_H - 0.06, z).ry(yaw).rx(-0.6);
+      B('box', new Xf().t(x, WALL_H - 0.04, z).s(0.05, 0.05, 0.05), LX.dark);
+      B('cyl', f.clone().t(0, -0.26, 0).s(0.11, 0.24, 0.11), LX.dark);
+      B('cyl', f.clone().t(0, -0.27, 0).s(0.085, 0.012, 0.085), LX.lensOn);
+    };
+    for (const zz of [3.4, 20.6]) {
+      B('box', new Xf().t(0, WALL_H - 0.025, zz).s(19, 0.035, 0.06), LX.dark);
+      for (let x = -8.8; x <= 8.8; x += 1.6) spot(x, zz, x * 0.6, tgt[2]);
+    }
+    for (const xx of [-9.6, 9.6]) {
+      B('box', new Xf().t(xx, WALL_H - 0.025, 12).s(0.06, 0.035, 16), LX.dark);
+      for (let zz = 5.2; zz <= 19; zz += 1.7) spot(xx, zz, xx > 0 ? HALF_W : -HALF_W, zz);
+    }
+    const art = (xf, cell, plaque) => {
+      B('box', xf.clone().t(0, 0, 0.025).s(1.2, 1.45, 0.05), LX.frame);
+      ART.quad(xf.clone().t(0, 0, 0.053).s(1.04, 1.3, 1), cell, false);
+      sign(xf.clone().t(0.95, -0.4, 0.008).s(0.4, 0.2, 1), plaque);
+    };
+    art(new Xf().t(-11 + 0.15, 1.75, 9.3).ry(Math.PI / 2), 3, 25);
+    art(new Xf().t(-11 + 0.15, 1.75, 12.9).ry(Math.PI / 2), 4, 27);
+    art(new Xf().t(11 - 0.15, 1.75, 8.6).ry(-Math.PI / 2), 0, 25);
+    art(new Xf().t(11 - 0.15, 1.75, 12.2).ry(-Math.PI / 2), 5, 26);
+    art(new Xf().t(-7.2, 1.6, HALF_D).ry(Math.PI), 1, 25);
+    art(new Xf().t(7.4, 1.4, HALF_D).ry(Math.PI), 2, 25);
+    art(new Xf().t(-2.0, 1.7, 0.15), 3, 27);
+    art(new Xf().t(2.0, 1.7, 0.15), 5, 25);
+    // 壁の下のあかり（細い光の線）
+    for (const fc of zf('hall')) if (fc.len > 0.8) B('box', at(fc, 0, 0.17, 0.008).s(fc.len - 0.04, 0.018, 0.016), LX.lensOn);
+    for (const b of BOXES) if (b.kind === 'head' || b.kind === 'cubes') {
+      const yaw = Math.atan2(-b.x, 11 - b.z), h = b.kind === 'head' ? 0.42 : 0.1;
+      sign(new Xf().t(b.x, h, b.z).ry(yaw).t(0, 0, b.kind === 'head' ? 1.256 : 1.15).s(0.5, 0.25, 1), b.kind === 'head' ? 26 : 27);
+    }
+  }
+
+  // ---- パーティールーム：まっすぐなトラスとライト・壁のスピーカー・電球のひも・風船・テーブルのコップ・ポスター・紙吹雪 ----
+  {
+    const z = ZONES.party, x0 = z.x0 + 1.2, x1 = z.x1 - 1.2;
+    for (const [zz, ci] of [[5.6, 0], [17.4, 2]]) {
+      for (const [dy, dz] of [[0, -0.15], [0, 0.15], [0.3, -0.15], [0.3, 0.15]]) pipeX(x0, x1, 3.62 + dy, zz + dz, 0.05, MAT.steel);
+      for (let x = x0, i = 0; x < x1 - 0.3; x += 0.3, i++) for (const dz of [-0.15, 0.15]) {
+        B('box', new Xf().t(x + 0.15, 3.77, zz + dz).rz(i % 2 ? 0.78 : -0.78).s(0.02, 0.42, 0.02), MAT.steel);
+      }
+      for (let x = x0 + 1; x < x1; x += 4) hanger(x, 3.92, zz);
+      for (let x = x0 + 0.9, i = 0; x < x1; x += 2.3, i++) {
+        const f = new Xf().t(x, 3.55, zz).ry(zz < 12 ? Math.PI : 0).rx(0.55 + (i % 2) * 0.25);   // ステージの方へ向ける
+        B('box', new Xf().t(x, 3.58, zz).s(0.3, 0.03, 0.04), LX.dark);
+        B('cyl', f.clone().t(0, -0.3, 0).s(0.2, 0.3, 0.2), LX.dark);
+        B('cyl', f.clone().t(0, -0.31, 0).s(0.16, 0.012, 0.16), LX.bulbs[(i + ci) % 4]);
+      }
+    }
+    const speaker = (xf) => {
+      B('box', xf.clone().t(0, 0, 0.23).s(0.55, 0.85, 0.45), LX.dark);
+      B('cyl', xf.clone().t(0, -0.14, 0.455).rx(Math.PI / 2).s(0.36, 0.03, 0.36), LX.gray);
+      B('cyl', xf.clone().t(0, -0.14, 0.47).rx(Math.PI / 2).s(0.12, 0.02, 0.12), LX.dark);
+      B('cyl', xf.clone().t(0, 0.24, 0.455).rx(Math.PI / 2).s(0.14, 0.03, 0.14), LX.gray);
+      B('box', xf.clone().t(0, 0.5, 0.15).s(0.08, 0.2, 0.3), LX.steel);
+    };
+    speaker(new Xf().t(HALF_W, 3.0, 8).ry(-Math.PI / 2)); speaker(new Xf().t(HALF_W, 3.0, 15).ry(-Math.PI / 2));
+    speaker(new Xf().t(11.15, 3.0, 8.4).ry(Math.PI / 2)); speaker(new Xf().t(11.15, 3.0, 12.8).ry(Math.PI / 2));
+    for (const fc of zf('party')) {
+      if (fc.len < 1.5) continue;
+      const n = Math.floor(fc.len / 0.45);
+      for (let i = 0; i <= n; i++) {
+        const a = -fc.len / 2 + 0.2 + (i * (fc.len - 0.4)) / n, sag = 0.14 * Math.sin(((i % 5) / 5) * Math.PI);
+        B('sphereLo', at(fc, a, 3.86 - sag, 0.12).s(0.07, 0.09, 0.07), LX.bulbs[i % 4]);
+        if (i < n) B('box', at(fc, a + (fc.len - 0.4) / n / 2, 3.9 - sag, 0.12).s((fc.len - 0.4) / n, 0.008, 0.008), LX.cable);
+      }
+    }
+    for (const [bx, bz] of [[15.2, 10.6], [29.6, 12.4], [19.2, 3.0], [26.8, 19.6], [13.6, 16.6]]) {
+      for (let i = 0; i < 6; i++) {
+        const x = bx + Math.cos(i * 1.7) * 0.32 * (i % 3 ? 1 : 0.4), zz = bz + Math.sin(i * 1.7) * 0.32 * (i % 3 ? 1 : 0.4), y = 3.95 + (i % 2) * 0.12;
+        B('sphere', new Xf().t(x, y, zz).s(0.34, 0.4, 0.34), LX.balloons[(i + Math.round(bx)) % 5]);
+        B('box', new Xf().t(x, y - 0.75, zz).s(0.006, 1.1, 0.006), LX.white);
+      }
+    }
+    for (const b of BOXES) if (b.kind === 'table') {
+      for (let i = 0; i < 3; i++) { const a = rnd() * 6.3, r = 0.18 + rnd() * 0.15; B('cyl', new Xf().t(b.x + Math.cos(a) * r, 1.0, b.z + Math.sin(a) * r).s(0.07, 0.11, 0.07), i === 2 ? LX.white : LX.cup); }
+      const a = rnd() * 6.3;
+      B('cyl', new Xf().t(b.x + Math.cos(a) * 0.22, 1.0, b.z + Math.sin(a) * 0.22).s(0.07, 0.2, 0.07), LX.bottle);
+      B('cyl', new Xf().t(b.x + Math.cos(a) * 0.22, 1.2, b.z + Math.sin(a) * 0.22).s(0.03, 0.08, 0.03), LX.bottle);
+    }
+    sign(new Xf().t(HALF_W - 0.006, 1.85, 11.8).ry(-Math.PI / 2).s(1.2, 0.6, 1), 18);
+    sign(new Xf().t(21.5, 1.85, 0.156).s(1.2, 0.6, 1), 19);
+    sign(new Xf().t(16.5, 1.85, HALF_D - 0.006).ry(Math.PI).s(1.2, 0.6, 1), 20);
+    sign(new Xf().t(HALF_W - 0.006, 1.6, 16.2).ry(-Math.PI / 2).s(0.8, 0.4, 1), 21);
+    for (let i = 0; i < 14; i++) {
+      const a = rnd() * 6.3, r = rnd() < 0.5 ? rnd() * 2.8 : 5.6 + rnd() * 2.6;
+      const x = STAGE.x + Math.cos(a) * r, zz = STAGE.z + Math.sin(a) * r;
+      if (zz < 1 || zz > 21 || x < 12 || x > 31) continue;
+      floorDec(x, zz, 1.4 + rnd(), DC.confetti, rnd() * 6, r < 4.3 ? 0.045 : 0.006);
+    }
+    for (let i = 0; i < 4; i++) { const [x, zz] = inZone('party', 1.5); if (Math.hypot(x - STAGE.x, zz - STAGE.z) > 4.6) floorDec(x, zz, 0.9 + rnd() * 0.6, DC.spill, rnd() * 6, 0.006, WET); }
+    floorDec(22.5, 17.45, 0.9, DC.tape, Math.PI / 2, 0.006, DEC, 1.0);
+  }
+
+  SGN.flush(custom, 'lx_signs'); ART.flush(custom, 'lx_arts');
+  DEC.flush(customD, 'lx_decals'); WET.flush(customD, 'lx_wet');
+}
+// LIAR HOME の細かい作り：店の壁の青い帯・幅木・消火器・天井のスプリンクラー、展示の部屋の小物（雑誌・食器・花・本・ノートなど）、
+//  仕切りの壁の絵・棚・時計・鏡、レジのベルトの細部、倉庫の棚の番号札、床のよごれ。人がぶつかる所には置かない
+const HX = {
+  glassy: { c: [0.72, 0.84, 0.9], s: 1.4, h: 120, r: 0.6 },
+  fruit: [{ c: [0.95, 0.5, 0.08], s: 0.6, h: 40 }, { c: [0.45, 0.7, 0.15], s: 0.6, h: 40 }, { c: [0.8, 0.1, 0.1], s: 0.6, h: 40 }],
+  flower: [{ c: [0.95, 0.85, 0.2], s: 0.2, h: 20 }, { c: [0.9, 0.3, 0.45], s: 0.2, h: 20 }, { c: [0.98, 0.98, 0.96], s: 0.2, h: 20 }],
+  stem: { c: [0.2, 0.45, 0.18], s: 0.2, h: 20 },
+  screen: { c: [0.05, 0.15, 0.12], e: [0.05, 0.3, 0.22], s: 1, h: 80 },
+  mirror: { c: [0.8, 0.84, 0.86], s: 2.0, h: 160, r: 0.95 },
+  red: { c: [0.75, 0.08, 0.06], s: 0.6, h: 50, r: 0.2, ao: 1 },
+  base: { c: [0.55, 0.56, 0.57], s: 0.2, h: 20, ao: 1 },
+};
+function buildHomeDetail(B, custom, customD) {
+  let sd = 777;
+  const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+  const DEC = makeAtlas(LX.decal, 4, 4), WET = makeAtlas(LX.wet, 4, 4), ART = makeAtlas(HM.arts, 3, 2);
+  const G = HM.goods, F = HM.fabric;
+  const faces = [];
+  const push = (zone, f, len, kind) => { const m = f.m; faces.push({ zone, f, len, kind, x: m[12], z: m[14], tx: m[0], tz: m[2], nx: m[8], nz: m[10] }); };
+  for (const b of BOXES) {
+    if ((b.kind !== 'zwall' && b.kind !== 'iwall' && b.kind !== 'pwall') || b.arc !== undefined) continue;
+    let yaw, len, th;
+    if (b.rot) { yaw = b.rot; len = b.w; th = b.d; } else if (b.w >= b.d) { yaw = 0; len = b.w; th = b.d; } else { yaw = Math.PI / 2; len = b.d; th = b.w; }
+    for (const s of [0, Math.PI]) {
+      const f = new Xf().t(b.x, 0, b.z).ry(yaw + s).t(0, 0, th / 2);
+      const m = f.m, px = m[12] + m[8] * 0.6, pz = m[14] + m[10] * 0.6;
+      if (Math.abs(px) > HALF_W || Math.abs(pz) > HALF_D) continue;
+      push(zoneOf(px, pz), f, len, b.kind === 'pwall' ? 'p' : 'w');
+    }
+  }
+  for (const [k, z] of Object.entries(ZONES)) {
+    const cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2;
+    if (z.z0 === -HALF_D) push(k, new Xf().t(cx, 0, -HALF_D), z.x1 - z.x0, 'o');
+    if (z.z1 === HALF_D) push(k, new Xf().t(cx, 0, HALF_D).ry(Math.PI), z.x1 - z.x0, 'o');
+    if (z.x0 === -HALF_W) push(k, new Xf().t(-HALF_W, 0, cz).ry(Math.PI / 2), z.z1 - z.z0, 'o');
+    if (z.x1 === HALF_W) push(k, new Xf().t(HALF_W, 0, cz).ry(-Math.PI / 2), z.z1 - z.z0, 'o');
+  }
+  const at = (fc, a, y, out) => fc.f.clone().t(a, y, out);
+  const wp = (fc, a, out) => [fc.x + fc.tx * a + fc.nx * out, fc.z + fc.tz * a + fc.nz * out];
+  const TALL = new Set(['wardrobe', 'bookcase', 'fridge', 'kcounter', 'mshelf', 'wshelf', 'rack', 'vending', 'cubeshelf', 'textile', 'framestand', 'trayrack', 'mannequin', 'flamp', 'lampstand', 'bigbear', 'plantstand', 'hplant']);
+  const blockers = BOXES.filter((b) => b.arc === undefined && !b.rot && b.kind !== 'zwall' && b.kind !== 'iwall' && b.kind !== 'pwall');
+  // 壁の前（0.35m）に、背の高い物（棚・たんすなど）があるか。低い家具（ソファ・ベッド）の上は飾ってよい
+  const tallNear = (x, z, pad = 0.25) => blockers.some((b) => (TALL.has(b.kind) || (b.h || 0) > 1.15) && Math.abs(x - b.x) < b.w / 2 + pad && Math.abs(z - b.z) < b.d / 2 + pad);
+  const anyNear = (x, z, pad = 0.05) => blockers.some((b) => Math.abs(x - b.x) < b.w / 2 + pad && Math.abs(z - b.z) < b.d / 2 + pad);
+  const inZone = (k, pad) => { const z = ZONES[k]; return [z.x0 + pad + rnd() * (z.x1 - z.x0 - pad * 2), z.z0 + pad + rnd() * (z.z1 - z.z0 - pad * 2)]; };
+  const floorDec = (x, z, size, cell, rot = 0, atl = DEC) => atl.quad(new Xf().t(x, 0.006, z).ry(rot).rx(-Math.PI / 2).s(size, size, 1), cell, false);
+
+  // ---- 店の壁（外周・エリアの境目）：上の青い帯と黄色い線・幅木・コンセント・消火器 ----
+  for (const fc of faces) {
+    if (fc.kind === 'p' || fc.len < 0.8) continue;
+    B('box', at(fc, 0, 3.78, 0.01).s(fc.len - 0.02, 0.34, 0.02), HM.blue);
+    B('box', at(fc, 0, 3.575, 0.012).s(fc.len - 0.02, 0.05, 0.024), HM.yellow);
+    B('box', at(fc, 0, 0.05, 0.008).s(fc.len - 0.02, 0.1, 0.016), HX.base);
+    const n = Math.floor(fc.len / 5);
+    for (let i = 0; i < n; i++) {
+      const a = -fc.len / 2 + (i + 0.5) * (fc.len / n), [x, z] = wp(fc, a, 0.3);
+      if (anyNear(x, z)) continue;
+      if (i % 3 === 1 && fc.kind === 'o') {   // 消火器と赤い目印
+        B('box', at(fc, a, 1.95, 0.008).s(0.3, 0.42, 0.016), HX.red);
+        B('box', at(fc, a, 1.95, 0.017).s(0.18, 0.24, 0.004), LX.white);
+        B('cyl', at(fc, a, 0.25, 0.11).s(0.17, 0.48, 0.17), HX.red);
+        B('cyl', at(fc, a, 0.73, 0.11).s(0.06, 0.08, 0.06), HM.black);
+        B('box', at(fc, a, 0.55, 0.02).s(0.08, 0.1, 0.04), HM.black);
+      } else { B('box', at(fc, a, 0.3, 0.006).s(0.08, 0.12, 0.012), LX.plateW); B('box', at(fc, a, 0.3, 0.013).s(0.03, 0.06, 0.003), LX.gray); }
+    }
+  }
+  // ---- 展示の部屋の仕切り：絵・飾り棚・時計・鏡（背の高い家具の前はさける）----
+  let pi = 0;
+  for (const fc of faces) {
+    if (fc.kind !== 'p' || fc.len < 1.3) continue;
+    const n = Math.max(1, Math.floor(fc.len / 2.3));
+    for (let i = 0; i < n; i++) {
+      const a = -fc.len / 2 + (i + 0.5) * (fc.len / n), [x, z] = wp(fc, a, 0.35);
+      if (tallNear(x, z) || Math.abs(a) > fc.len / 2 - 0.5) continue;
+      const kind = (pi++) % 5;
+      if (kind === 0 || kind === 3) {   // 額の絵
+        B('box', at(fc, a, 1.65, 0.02).s(0.78, 0.96, 0.04), (pi & 2) ? HM.oak : HM.black);
+        ART.quad(at(fc, a, 1.65, 0.042).s(0.66, 0.84, 1), [3, 4, 0, 5, 4, 3, 1, 2][pi % 8], false);   // 色の多い絵を多めに
+      } else if (kind === 1) {   // 飾り棚と小物
+        B('box', at(fc, a, 1.45, 0.11).s(0.9, 0.03, 0.22), (pi & 1) ? HM.white : HM.oak);
+        B('cyl', at(fc, a - 0.28, 1.465, 0.11).s(0.11, 0.22, 0.11), G[pi % G.length]);
+        for (let j = 0; j < 4; j++) B('box', at(fc, a - 0.05 + j * 0.045, 1.465 + 0.09, 0.1).rz(j === 3 ? -0.25 : 0).s(0.035, 0.18, 0.15), G[(pi + j) % G.length]);
+        B('cyl', at(fc, a + 0.3, 1.465, 0.11).s(0.12, 0.09, 0.12), HM.white);
+        B('sphere', at(fc, a + 0.3, 1.6, 0.11).s(0.2, 0.16, 0.2), HX.stem);
+      } else if (kind === 2) {   // 時計
+        B('cyl', at(fc, a, 2.0, 0).rx(Math.PI / 2).s(0.38, 0.04, 0.38), HM.black);
+        B('cyl', at(fc, a, 2.0, 0.002).rx(Math.PI / 2).s(0.33, 0.042, 0.33), HM.white);
+        B('box', at(fc, a, 2.05, 0.045).s(0.012, 0.11, 0.004), HM.black);
+        B('box', at(fc, a + 0.04, 2.0, 0.046).rz(1.1).s(0.01, 0.13, 0.004), HM.black);
+      } else {   // 鏡
+        B('box', at(fc, a, 1.4, 0.02).s(0.62, 1.42, 0.04), HM.oak);
+        B('box', at(fc, a, 1.4, 0.04).s(0.52, 1.32, 0.006), HX.mirror);
+      }
+    }
+  }
+  // ---- 天井：赤いスプリンクラーの管と頭 ----
+  for (const [k, z] of Object.entries(ZONES)) {
+    for (const v of [z.z0 + (z.z1 - z.z0) * 0.3, z.z0 + (z.z1 - z.z0) * 0.72]) {
+      B('cyl', new Xf().t(z.x0 + 0.3, 4.02, v).rz(-Math.PI / 2).s(0.07, z.x1 - z.x0 - 0.6, 0.07), HX.red);
+      for (let x = z.x0 + 1.2; x < z.x1 - 0.5; x += 3) { B('cyl', new Xf().t(x, 3.86, v).s(0.025, 0.16, 0.025), HX.red); B('cyl', new Xf().t(x, 3.85, v).s(0.07, 0.015, 0.07), LX.steel); }
+      for (let x = z.x0 + 0.8; x < z.x1 - 0.5; x += 2.8) B('box', new Xf().t(x, 4.17, v).s(0.02, 0.26, 0.02), LX.steel);
+    }
+  }
+  // ---- 家具の上の小物（どれも家具の大きさの中）----
+  for (const b of BOXES) {
+    const k = b.kind, f = homeFrame(b), [L, D] = homeDims(b), h = b.h || 0, r = hrand(b.x, b.z);
+    if (k === 'ctable') {
+      B('box', f.clone().t(-0.06, h + 0.006, -0.18).ry(0.2).s(0.22, 0.012, 0.3), G[1]);
+      B('box', f.clone().t(-0.04, h + 0.018, -0.2).ry(-0.1).s(0.21, 0.012, 0.29), G[2]);
+      B('cyl', f.clone().t(0.1, h, 0.28).s(0.08, 0.09, 0.08), HM.white);
+      B('cyl', f.clone().t(0, h, 0.05).s(0.24, 0.06, 0.24), HM.white);
+      for (let i = 0; i < 3; i++) B('sphere', f.clone().t(Math.cos(i * 2.1) * 0.05, h + 0.08, 0.05 + Math.sin(i * 2.1) * 0.05).s(0.075), HX.fruit[i]);
+    } else if (k === 'dtable') {
+      for (const sz of [-1, 1]) {
+        B('cyl', new Xf().t(b.x - b.w / 2 + 0.22, h, b.z + sz * 0.28).s(0.24, 0.015, 0.24), HM.white);
+        B('cyl', new Xf().t(b.x - b.w / 2 + 0.38, h, b.z + sz * 0.42).s(0.065, 0.11, 0.065), HX.glassy);
+        B('box', new Xf().t(b.x - b.w / 2 + 0.22, h + 0.004, b.z + sz * 0.28 + 0.17).s(0.02, 0.006, 0.17), LX.steel);
+      }
+      B('cyl', new Xf().t(b.x + 0.05, h, b.z).s(0.11, 0.24, 0.11), HM.white);
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.6 + r * 3, ox = Math.cos(a) * 0.05, oz = Math.sin(a) * 0.05;
+        B('cyl', new Xf().t(b.x + 0.05 + ox * 0.5, h + 0.22, b.z + oz * 0.5).rz(ox * 3).rx(oz * 3).s(0.008, 0.16, 0.008), HX.stem);
+        B('sphere', new Xf().t(b.x + 0.05 + ox * 1.4, h + 0.38, b.z + oz * 1.4).s(0.07), HX.flower[i % 3]);
+      }
+    } else if (k === 'hbed') {
+      const throwMat = F[((b.tint || 0) + 2) % F.length];
+      B('box', new Xf().t(b.x, 0.535, b.z + b.d / 2 - 0.32).s(b.w + 0.04, 0.03, 0.42), throwMat);
+      B('box', new Xf().t(b.x, 0.47, b.z + b.d / 2 + 0.005).s(b.w + 0.04, 0.16, 0.03), throwMat);
+      for (const sx of [-0.24, 0.24]) B('box', new Xf().t(b.x + sx, 0.66, b.z - b.d / 2 + 0.52).rx(-0.3).ry(sx).s(0.36, 0.3, 0.1), F[((b.tint || 0) + 4) % F.length]);
+      B('box', new Xf().t(b.x + 0.35, 0.535, b.z + 0.1).ry(0.4).s(0.16, 0.03, 0.22), G[(b.tint || 0) % G.length]);
+    } else if (k === 'nstand') {
+      B('box', new Xf().t(b.x - 0.13, h + 0.015, b.z + 0.03).ry(0.15).s(0.15, 0.03, 0.2), G[Math.floor(r * G.length)]);
+      B('box', new Xf().t(b.x + 0.15, h + 0.035, b.z + 0.08).s(0.09, 0.07, 0.05), HM.black);
+      B('box', new Xf().t(b.x + 0.15, h + 0.035, b.z + 0.106).s(0.07, 0.04, 0.003), HX.screen);
+    } else if (k === 'desk') {
+      B('box', f.clone().t(0.3, h + 0.01, 0.1).s(0.42, 0.02, 0.14), HM.black);
+      B('box', f.clone().t(0.3, h + 0.15, -0.135).s(0.46, 0.26, 0.004), HX.screen);
+      B('box', f.clone().t(0.62, h + 0.01, 0.12).s(0.06, 0.02, 0.1), HM.black);
+      B('box', f.clone().t(-0.08, h + 0.006, 0.05).ry(-0.15).s(0.22, 0.012, 0.3), G[(Math.round(b.x) & 3) + 1]);
+      B('cyl', f.clone().t(-0.3, h, 0.15).s(0.08, 0.1, 0.08), HM.white);
+      B('cyl', f.clone().t(-0.52, h, -0.2).s(0.13, 0.02, 0.13), HM.black);
+      B('box', f.clone().t(-0.52, h + 0.2, -0.2).rz(0.25).s(0.02, 0.4, 0.02), HM.black);
+      B('cone', f.clone().t(-0.44, h + 0.34, -0.2).rz(2.6).s(0.14, 0.14, 0.14), HM.black);
+    } else if (k === 'kcounter') {
+      B('box', f.clone().t(0, 0.935, 0.05).s(0.42, 0.025, 0.28), HM.birch);
+      B('cyl', f.clone().t(L / 4 - 0.12, 0.925, 0).s(0.16, 0.2, 0.16), HM.steel);
+      B('box', f.clone().t(L / 4 - 0.12, 1.14, 0).s(0.12, 0.03, 0.03), HM.black);
+      B('cone', f.clone().t(L / 4 - 0.04, 1.03, 0).rz(-1.2).s(0.05, 0.1, 0.05), HM.steel);
+      for (let i = 0; i < 3; i++) B('cyl', f.clone().t(-L / 2 + 0.3, 0.92 + i * 0.045, 0).s(0.22 - i * 0.03, 0.045, 0.22 - i * 0.03), i % 2 ? HM.white : HM.blue);
+      B('cyl', f.clone().t(L / 2 - 0.22, 0.92, -0.12).s(0.12, 0.11, 0.12), HM.white);
+      B('sphere', f.clone().t(L / 2 - 0.22, 1.1, -0.12).s(0.18, 0.16, 0.18), HX.stem);
+      B('box', f.clone().t(0, 1.3, -D / 2 + 0.06).s(0.9, 0.015, 0.015), HM.steel);
+      for (let i = 0; i < 4; i++) B('box', f.clone().t(-0.3 + i * 0.2, 1.2, -D / 2 + 0.065).s(0.03, 0.2, 0.01), i % 2 ? HM.black : HM.steel);
+    } else if (k === 'dset') {
+      const top = 0.76;
+      if (b.food) {
+        for (const sx of [-0.3, 0.3]) {
+          B('box', new Xf().t(b.x + sx, top + 0.003, b.z + 0.12).s(0.46, 0.008, 0.34), HM.cardboard2);
+          B('cyl', new Xf().t(b.x + sx + 0.17, top, b.z + 0.24).s(0.065, 0.11, 0.065), HX.glassy);
+          for (const o of [-0.16, -0.19]) B('box', new Xf().t(b.x + sx + o, top + 0.01, b.z + 0.12).s(0.015, 0.006, 0.18), LX.steel);
+          B('box', new Xf().t(b.x + sx + 0.15, top + 0.012, b.z + 0.04).s(0.08, 0.01, 0.08), LX.white);
+        }
+        B('box', new Xf().t(b.x, top + 0.05, b.z - 0.2).s(0.1, 0.1, 0.06), LX.steel);
+        for (const o of [-0.08, 0.08]) B('cyl', new Xf().t(b.x + o, top, b.z - 0.08).s(0.035, 0.08, 0.035), o < 0 ? HM.white : HM.black);
+      } else {
+        for (const sz of [-1, 1]) for (const sx of [-0.3, 0.3]) {
+          B('box', new Xf().t(b.x + sx, top + 0.003, b.z + sz * 0.22).s(0.34, 0.006, 0.26), F[(Math.round(b.x) & 3)]);
+          B('cyl', new Xf().t(b.x + sx, top + 0.006, b.z + sz * 0.22).s(0.22, 0.012, 0.22), HM.white);
+        }
+        B('cyl', new Xf().t(b.x, top, b.z).s(0.09, 0.2, 0.09), HX.glassy);
+        for (let i = 0; i < 3; i++) B('sphere', new Xf().t(b.x + Math.cos(i * 2.1) * 0.04, top + 0.3, b.z + Math.sin(i * 2.1) * 0.04).s(0.065), HX.flower[(i + 1) % 3]);
+      }
+    } else if (k === 'checkout' || k === 'cashier') {
+      const along = b.w > b.d, len = along ? b.w : b.d, g = new Xf().t(b.x, 0, b.z).ry(along ? 0 : Math.PI / 2);
+      if (k === 'checkout') {
+        for (const xe of [0.3 - (len - 1.0) / 2, 0.3 + (len - 1.0) / 2]) B('cyl', g.clone().t(xe, h + 0.02, -0.25).rx(Math.PI / 2).s(0.05, 0.5, 0.05), HM.steel);
+        for (let i = 0; i < 6; i++) B('box', g.clone().t(0.3 - (len - 1.0) / 2 + 0.2 + i * ((len - 1.4) / 5), h + 0.032, 0).s(0.012, 0.004, 0.48), LX.gray);
+        B('box', g.clone().t(0.6, h + 0.06, 0.05).s(0.04, 0.05, 0.42), LX.gray);
+        B('box', g.clone().t(-len / 2 + 0.72, h + 0.008, 0).s(0.32, 0.01, 0.3), HX.screen);
+        B('box', g.clone().t(-len / 2 + 0.3, h + 0.25, -0.125).s(0.28, 0.2, 0.004), HX.screen);
+        for (const s of [-1, 1]) B('box', g.clone().t(len / 2 - 0.3, h + 0.12, s * 0.32).s(0.02, 0.24, 0.02), HM.steel);
+        B('box', g.clone().t(len / 2 - 0.3, h + 0.24, 0).s(0.02, 0.02, 0.66), HM.steel);
+      }
+      B('box', g.clone().t(-len / 2 + 0.62, h + 0.03, 0.3).s(0.04, 0.06, 0.04), HM.black);
+      B('box', g.clone().t(-len / 2 + 0.62, h + 0.11, 0.3).rx(-0.4).s(0.09, 0.15, 0.04), HM.black);
+      B('box', g.clone().t(-len / 2 + 0.62, h + 0.13, 0.322).rx(-0.4).s(0.07, 0.05, 0.004), HX.screen);
+    } else if (k === 'rack') {
+      const g = new Xf().t(b.x, 0, b.z).ry(Math.PI / 2), len = b.d, th = b.w, n = Math.round(len / 2.5);
+      for (const y of [1.3, 2.5]) for (const sz of [-1, 1]) for (let i = 0; i < n * 2; i++) {
+        const x = -len / 2 + (i + 0.5) * (len / (n * 2));
+        B('box', g.clone().t(x, y, sz * (th / 2 - 0.005)).s(0.2, 0.07, 0.008), HM.label);
+        B('box', g.clone().t(x - 0.03, y - 0.008, sz * (th / 2 - 0.0005)).s(0.1, 0.025, 0.002), HM.black);
+      }
+    }
+  }
+  // ---- 床のよごれ：倉庫のタイヤのあと・レジのこすれ・レストランのこぼれ ----
+  for (let i = 0; i < 7; i++) { const [x, z] = inZone('ware', 1); floorDec(x, z, 2.4 + rnd(), DC.tire, rnd() * 6); }
+  for (let i = 0; i < 6; i++) { const [x, z] = inZone('ware', 1); floorDec(x, z, 1.2 + rnd(), DC.scuff, rnd() * 6); }
+  for (let i = 0; i < 8; i++) { const [x, z] = inZone('exit', 1); floorDec(x, z, 1.2 + rnd(), DC.scuff, rnd() * 6); }
+  for (let i = 0; i < 4; i++) { const [x, z] = inZone('food', 1.5); if (i % 2) floorDec(x, z, 0.8 + rnd() * 0.5, DC.puddle, rnd() * 6, WET); else floorDec(x, z, 0.7, DC.dirt, rnd() * 6); }
+  ART.flush(custom, 'hx_arts');
+  DEC.flush(customD, 'hx_decals'); WET.flush(customD, 'hx_wet');
+}
 function buildScene(id) {
   useMap(id);
   const draws = [];
   const add = (mesh, xf, mat) => draws.push([mesh, xf.m, mat]);
+  // 床・壁のしみ（すきとおった絵）は、ふつうの物のあとに重ねて描く
+  const decals = draws.decals = [];
+  const customD = (name, g, mat) => { name = id + ':' + name; if (R) R.addMesh(name, g); decals.push([name, new Xf().m, mat]); };
   const ZMm = id === 'home' ? HZM : ZM;   // エリアごとの床・壁・天井
   const T = 0.3;
   // 床と天井（エリアごと）
@@ -1516,10 +2133,15 @@ function buildScene(id) {
   }
   // LIAR HOME の小さな形は、素材ごとに1つの形にまとめて描く回数を減らす
   const bat = makeBatcher();
+  // 施設も、箱と小さな形（太さ0.5mまで。太い柱やダクトはなめらかなまま）はまとめる
+  const small = (xf) => { const m = xf.m; return Math.hypot(m[0], m[1], m[2]) <= 0.5 && Math.hypot(m[8], m[9], m[10]) <= 0.5; };
   const addH = id === 'home' ? (mesh, xf, mat) => {
     if (bat.ok(mat)) { if (mesh === 'box') return bat.box(xf, mat); if (TMPL[mesh]) return bat.geo(mesh, xf, mat); }
     add(mesh, xf, mat);
-  } : add;
+  } : (mesh, xf, mat) => {
+    if (bat.ok(mat)) { if (mesh === 'box') return bat.box(xf, mat); if (TMPL[mesh] && small(xf)) return bat.geo(mesh, xf, mat); }
+    add(mesh, xf, mat);
+  };
   // 天井照明（エリアごとに形がちがう）
   for (const l of CEIL_LIGHTS) {
     const add = addH;
@@ -1594,7 +2216,8 @@ function buildScene(id) {
     if (side === 'W') add('box', new Xf().t(-HALF_W + dep / 2, y, pos).s(dep, h, w), mat);
     if (side === 'E') add('box', new Xf().t(HALF_W - dep / 2, y, pos).s(dep, h, w), mat);
   };
-  if (id === 'home') buildHomeExtras(addH, onWall, boxOnWall, custom);
+  if (id === 'home') { buildHomeExtras(addH, onWall, boxOnWall, custom); buildHomeDetail(addH, custom, customD); }
+  if (id === 'lab') buildLabExtras(addH, add, custom, customD);
   bat.flush(custom);
   if (id === 'lab') {
   // 閉ざされた扉と非常口の表示
@@ -3438,6 +4061,7 @@ function frame() {
   R.lightMapOn = !inLobby;
   R.begin(vp, cam.pos, lights);
   for (const [mesh, m, mat] of statics) R.draw(mesh, m, mat);
+  if (statics.decals && statics.decals.length) { R.blend(true); for (const [mesh, m, mat] of statics.decals) if (mat.tex) R.draw(mesh, m, mat); R.blend(false); }
   if (inLobby) {
     // 設定PCの前の目印
     const pulse = 0.75 + 0.25 * Math.sin(t / 300);
@@ -3552,6 +4176,7 @@ function drawTitle(t, dt) {
   R.lightMapOn = true;
   R.begin(vp, eye, [], cfg.fog, cfg.fogR);
   for (const [mesh, m, mat] of tDraws) R.draw(mesh, m, mat);
+  if (tDraws.decals && tDraws.decals.length) { R.blend(true); for (const [mesh, m, mat] of tDraws.decals) if (mat.tex) R.draw(mesh, m, mat); R.blend(false); }
   if (!R.shadowOk) { R.blend(true); for (const c of list) drawBlob(R, c); R.blend(false); }
   for (const c of list) drawChar(R, c, sec, c === hero ? 0 : 1);
   R.finish(0.9);

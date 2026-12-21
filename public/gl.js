@@ -194,6 +194,7 @@ uniform vec4 uPL[6]; uniform vec3 uPLC[6];
 uniform vec3 uFog; uniform vec2 uFogR; uniform float uExpo;
 uniform float uFade; uniform sampler2D uLM; uniform vec4 uLMR; uniform float uLMOn; uniform float uRim;
 uniform float uSuit; uniform vec3 uAcc; uniform float uTag;
+uniform float uTexA;   // 1＝絵のすきとおり（α）を使う（床・壁のしみなど。重ねて描くときだけ）
 // ---- 防護服の細かい作り（uSuit：1＝服、2＝長靴・手袋。0.6＝遠くの人：細かい模様は省く。0.3＝ゴムの光り方だけ） ----
 //  形を作った時の姿勢（vLP）の上に、ぬい目・ファスナー・テープ・反射テープ・ベルト・番号札・注意シール・汚れを描く
 float sHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -249,6 +250,7 @@ void main(){
     if (bay2(fc * 0.5) * 0.25 + bay2(fc) + 0.03 > uFade) discard;
   }
   vec3 base = toLin(uColor);
+  float ta = 1.0;
   if (uTexMode > 0.5) {
     vec2 uv = vUV;
     if (uTexMode > 1.5 && uTexMode < 2.5) uv = (vW.xz + uTexOff) * uTexScale;
@@ -269,6 +271,7 @@ void main(){
     }
     vec4 t = texture2D(uTex, uv);
     base *= toLin(t.rgb);
+    if (uTexA > 0.5) { ta = t.a; if (ta < 0.01) discard; }
   }
   if (uUnlit > 0.5) {
     vec3 cu = base + toLin(uEmis);
@@ -460,7 +463,7 @@ void main(){
   // 明るすぎる所だけ光をにじませる（不透明の時はαに強さを入れる）
   float bw = clamp((dot(col, vec3(0.3, 0.59, 0.11)) - 1.25) * 0.7, 0.0, 1.0);
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
-  gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), uBW > 0.5 ? bw : uAlpha);
+  gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), uBW > 0.5 ? bw : uAlpha * ta);
 }`;
 const SVS = SKIN + `
 attribute vec3 aPos;
@@ -573,7 +576,7 @@ export function createRenderer(canvas, opts = {}) {
   let fadeNow = 1, rimNow = 0, lightMap = null;
   for (const n of ['uModel', 'uNM', 'uVP', 'uLVP', 'uColor', 'uEmis', 'uCam', 'uSpec', 'uShin', 'uAlpha', 'uUnlit', 'uBW', 'uRefl', 'uBump', 'uAOy',
     'uTexMode', 'uTexScale', 'uTexOff', 'uTex', 'uShadow', 'uShOn', 'uShTex', 'uShQ', 'uL1', 'uL2', 'uFog', 'uFogR', 'uExpo',
-    'uFade', 'uLM', 'uLMR', 'uLMOn', 'uRim', 'uSuit', 'uAcc', 'uTag']) U[n] = gl.getUniformLocation(prog, n);
+    'uFade', 'uLM', 'uLMR', 'uLMOn', 'uRim', 'uSuit', 'uAcc', 'uTag', 'uTexA']) U[n] = gl.getUniformLocation(prog, n);
   U.uPL = gl.getUniformLocation(prog, 'uPL[0]');
   U.uPLC = gl.getUniformLocation(prog, 'uPLC[0]');
   const SU = { uModel: gl.getUniformLocation(sprog, 'uModel'), uLVP: gl.getUniformLocation(sprog, 'uLVP'), uBones: gl.getUniformLocation(sprog, 'uBones[0]'), uSkin: gl.getUniformLocation(sprog, 'uSkin') };
@@ -869,6 +872,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(U.uRefl, mat.r || 0);
       gl.uniform1f(U.uBump, mat.b || 0);
       gl.uniform1f(U.uAOy, mat.ao ? 1 : 0);
+      gl.uniform1f(U.uTexA, mat.ta ? 1 : 0);
       gl.uniform1f(U.uSuit, mat.suit || 0);   // 防護服の細かい作り（ぬい目・テープ・番号札など）
       if (mat.suit) { gl.uniform3fv(U.uAcc, mat.acc || TAPE0); gl.uniform1f(U.uTag, mat.tag === undefined ? -1 : mat.tag); }
       const tex = mat.tex || white;

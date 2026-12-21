@@ -1001,3 +1001,124 @@ export function artAtlasTex() {
   });
   return c;
 }
+
+// ============================================================
+// 施設マップの細かい作り
+// ============================================================
+// しみ・よごれ（すきとおった絵。4列×4段、1枚 256x256）。番号は main.js の DEC と同じ
+//  0 しみ 1 天井の水じみ 2 油 3 タイヤのあと 4 ひび 5 こすれ 6 落ち葉 7 砂・ほこり
+//  8 水たまり 9 紙吹雪 10 こぼれた飲み物 11 足あと 12 壁の下のよごれ 13 さびのたれ 14 白い矢印 15 床のテープ
+export function labDecalTex() {
+  const S = 256;
+  const [c, x] = cv(S * 4, S * 4);
+  let sd = 991;
+  const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  const cell = (k, fn) => { x.save(); x.translate((k % 4) * S, Math.floor(k / 4) * S); x.beginPath(); x.rect(0, 0, S, S); x.clip(); fn(); x.restore(); };
+  const blob = (cx, cy, rad, col, n = 14, soft = 0.55) => {
+    for (let i = 0; i < n; i++) {
+      const a = r() * Math.PI * 2, d = r() * rad * 0.5, rr = rad * (0.35 + r() * 0.45);
+      const gx = cx + Math.cos(a) * d, gy = cy + Math.sin(a) * d;
+      const g = x.createRadialGradient(gx, gy, 0, gx, gy, rr);
+      g.addColorStop(0, col); g.addColorStop(soft, col.replace(/[\d.]+\)$/, (m) => (parseFloat(m) * 0.6) + ')')); g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)'));
+      x.fillStyle = g; x.beginPath(); x.arc(gx, gy, rr, 0, Math.PI * 2); x.fill();
+    }
+  };
+  cell(0, () => blob(128, 128, 110, 'rgba(70,52,24,0.42)', 18));
+  cell(1, () => {
+    blob(128, 128, 90, 'rgba(120,92,40,0.22)', 10);
+    for (const [rad, a] of [[96, 0.5], [70, 0.35], [44, 0.25]]) { x.strokeStyle = `rgba(110,80,30,${a})`; x.lineWidth = 5; x.beginPath(); x.ellipse(128, 128, rad, rad * 0.85, r(), 0, Math.PI * 2); x.stroke(); }
+  });
+  cell(2, () => { blob(128, 128, 105, 'rgba(8,8,10,0.6)', 16, 0.7); blob(110, 140, 40, 'rgba(30,26,40,0.5)', 5); });
+  cell(3, () => {
+    for (const o of [-38, 38]) {
+      x.strokeStyle = 'rgba(15,15,15,0.5)'; x.lineWidth = 22;
+      x.beginPath(); x.moveTo(128 + o - 60, 256); x.bezierCurveTo(128 + o - 30, 160, 128 + o + 40, 90, 128 + o + 20, 0); x.stroke();
+    }
+  });
+  cell(4, () => {
+    x.strokeStyle = 'rgba(20,20,20,0.6)'; x.lineCap = 'round';
+    const crack = (px, py, a, len, w) => {
+      if (len < 10 || w < 0.6) return;
+      const nx = px + Math.cos(a) * len, ny = py + Math.sin(a) * len;
+      x.lineWidth = w; x.beginPath(); x.moveTo(px, py); x.lineTo(nx, ny); x.stroke();
+      crack(nx, ny, a + (r() - 0.5) * 0.9, len * 0.8, w * 0.85);
+      if (r() < 0.45) crack(nx, ny, a + (r() < 0.5 ? 0.9 : -0.9), len * 0.55, w * 0.6);
+    };
+    crack(20, 140, -0.2, 40, 4); crack(128, 128, 2.2, 30, 3);
+  });
+  cell(5, () => { for (let i = 0; i < 14; i++) { x.strokeStyle = `rgba(30,30,30,${0.05 + r() * 0.1})`; x.lineWidth = 2 + r() * 5; const y = 40 + r() * 176, x0 = 20 + r() * 80; x.beginPath(); x.moveTo(x0, y); x.quadraticCurveTo(x0 + 60, y - 10 + r() * 20, x0 + 80 + r() * 90, y + (r() - 0.5) * 30); x.stroke(); } });
+  cell(6, () => {
+    for (let i = 0; i < 26; i++) {
+      const px = 20 + r() * 216, py = 20 + r() * 216, a = r() * Math.PI * 2, L = 14 + r() * 16;
+      x.save(); x.translate(px, py); x.rotate(a);
+      x.fillStyle = ['rgba(120,80,30,0.95)', 'rgba(150,110,40,0.95)', 'rgba(90,70,30,0.95)', 'rgba(110,120,50,0.9)'][i % 4];
+      x.beginPath(); x.ellipse(0, 0, L, L * 0.45, 0, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = 'rgba(60,40,15,0.8)'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(-L, 0); x.lineTo(L, 0); x.stroke();
+      x.restore();
+    }
+  });
+  cell(7, () => { blob(128, 128, 100, 'rgba(120,100,70,0.3)', 12); for (let i = 0; i < 500; i++) { x.fillStyle = `rgba(${90 + r() * 60},${70 + r() * 50},${40 + r() * 30},${0.4 + r() * 0.5})`; const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 100; x.fillRect(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 2 + r() * 2, 2 + r() * 2); } });
+  cell(8, () => blob(128, 128, 112, 'rgba(40,50,60,0.55)', 20, 0.85));
+  cell(9, () => { for (let i = 0; i < 160; i++) { x.fillStyle = ['#ff3d8b', '#33d6ff', '#ffe23a', '#9b5cff', '#ffffff', '#4dff88'][i % 6]; x.save(); const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 116; x.translate(128 + Math.cos(a) * d, 128 + Math.sin(a) * d); x.rotate(r() * 3); x.fillRect(-4, -2.5, 8, 5); x.restore(); } });
+  cell(10, () => { blob(128, 128, 100, 'rgba(150,40,90,0.45)', 14, 0.8); blob(80, 90, 30, 'rgba(150,40,90,0.4)', 4); });
+  cell(11, () => {
+    for (let i = 0; i < 6; i++) {
+      const y = 230 - i * 40, xx = 128 + (i % 2 ? 22 : -22);
+      x.fillStyle = 'rgba(25,22,18,0.4)';
+      x.beginPath(); x.ellipse(xx, y, 11, 17, 0, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.ellipse(xx, y + 22, 8, 8, 0, 0, Math.PI * 2); x.fill();
+    }
+  });
+  cell(12, () => { const g = x.createLinearGradient(0, 256, 0, 0); g.addColorStop(0, 'rgba(40,32,20,0.55)'); g.addColorStop(0.35, 'rgba(40,32,20,0.25)'); g.addColorStop(1, 'rgba(40,32,20,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 8; i++) { x.fillStyle = 'rgba(40,32,20,0.18)'; x.fillRect(r() * 240, 120 + r() * 60, 6 + r() * 10, 136); } });
+  cell(13, () => { for (let i = 0; i < 6; i++) { const px = 40 + r() * 170, w = 6 + r() * 14, len = 90 + r() * 160; const g = x.createLinearGradient(0, 0, 0, len); g.addColorStop(0, 'rgba(120,60,20,0.65)'); g.addColorStop(1, 'rgba(120,60,20,0)'); x.fillStyle = g; x.fillRect(px, 0, w, len); } });
+  cell(14, () => {
+    x.fillStyle = 'rgba(245,245,240,0.92)';
+    x.beginPath(); x.moveTo(128, 10); x.lineTo(220, 110); x.lineTo(160, 110); x.lineTo(160, 246); x.lineTo(96, 246); x.lineTo(96, 110); x.lineTo(36, 110); x.closePath(); x.fill();
+    x.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(0,0,0,${0.3 + r() * 0.6})`; x.fillRect(r() * 256, r() * 256, 2 + r() * 6, 2 + r() * 4); }
+    x.globalCompositeOperation = 'source-over';
+  });
+  cell(15, () => { x.fillStyle = 'rgba(25,25,28,0.95)'; x.fillRect(0, 104, 256, 48); x.fillStyle = 'rgba(70,70,75,0.9)'; x.fillRect(0, 124, 256, 6); x.fillStyle = 'rgba(230,180,30,0.9)'; x.fillRect(0, 100, 256, 5); x.fillRect(0, 151, 256, 5); });
+  return c;
+}
+// 施設の小さな看板・ポスター・番号（文字は英語だけ。4列×8段、1枚 256x128）。番号は main.js の SG と同じ
+export const LAB_SIGNS = ['WARD A', 'WARD B', 'WARD C', 'WAITING AREA', 'NO DIVING', 'DEPTH 1.2 M', 'DEPTH 2.0 M', 'LIFEGUARD',
+  'P-01', 'P-02', 'P-03', 'P-04', 'P-05', 'P-06', 'LEVEL B2', 'EXIT',
+  'SPEED 10', 'FIRE HOSE', 'DJ NIGHT', 'DANCE', 'PARTY', 'NO SMOKING', 'LEVEL 0', 'MAINTENANCE',
+  'HAND HYGIENE', 'UNTITLED', 'HAZARD HEAD', 'STACK', 'CCTV', 'PHARMACY', 'RADIOLOGY', 'PILLAR'];
+export function labSignsTex() {
+  const W = 256, H = 128;
+  const [c, x] = cv(W * 4, H * 8);
+  const fit = (t, max, fs, wt = 900) => { x.font = `${wt} ${fs}px "Arial Black",Arial,${FONT}`; while (x.measureText(t).width > max && fs > 12) { fs -= 2; x.font = `${wt} ${fs}px "Arial Black",Arial,${FONT}`; } };
+  LAB_SIGNS.forEach((t, i) => {
+    x.save(); x.translate((i % 4) * W, Math.floor(i / 4) * H);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    const plate = (bg, fg, bd) => { x.fillStyle = bg; x.fillRect(0, 0, W, H); if (bd) { x.strokeStyle = bd; x.lineWidth = 8; x.strokeRect(6, 6, W - 12, H - 12); } x.fillStyle = fg; };
+    if (i <= 3 || i === 29 || i === 30) {   // 病院の案内（青）
+      plate('#1f5fa8', '#fff'); fit(t, W - 40, 50); x.fillText(t, W / 2, 56);
+      x.fillStyle = '#9fc4ef'; x.fillRect(20, 96, W - 40, 6);
+    } else if (i === 4) { plate('#f4f4f2', '#c8221a', '#c8221a'); fit(t, W - 40, 50); x.fillText(t, W / 2, 50); x.font = `800 18px ${FONT}`; x.fillStyle = '#333'; x.fillText('SHALLOW WATER', W / 2, 96); }
+    else if (i === 5 || i === 6) { plate('#2a6fb0', '#fff'); fit(t, W - 30, 54); x.fillText(t, W / 2, H / 2 + 4); }
+    else if (i === 7) { plate('#d8231f', '#fff'); fit(t, W - 30, 50); x.fillText(t, W / 2, H / 2 + 4); }
+    else if (i >= 8 && i <= 13) { plate('#232528', '#f2bd12'); x.fillRect(0, 0, W, 14); x.fillStyle = '#f2bd12'; fit(t, W - 30, 78); x.fillText(t, W / 2, H / 2 + 10); }
+    else if (i === 14 || i === 31) { plate('#f2bd12', '#111'); fit(i === 14 ? t : 'B2', W - 30, 70); x.fillText(i === 14 ? t : 'B2', W / 2, H / 2 + 4); }
+    else if (i === 15) { plate('#17924a', '#fff'); fit('EXIT', 150, 70); x.fillText('EXIT', 150, H / 2 + 4); x.beginPath(); x.moveTo(30, 64); x.lineTo(70, 30); x.lineTo(70, 98); x.closePath(); x.fill(); }
+    else if (i === 16) { plate('#f4f4f2', '#111'); x.strokeStyle = '#c8221a'; x.lineWidth = 12; x.beginPath(); x.arc(64, 64, 48, 0, Math.PI * 2); x.stroke(); fit('10', 60, 52); x.fillText('10', 64, 68); x.font = `800 28px ${FONT}`; x.fillText('KM/H', 180, 66); }
+    else if (i === 17) { plate('#c8221a', '#fff', '#fff'); fit(t, W - 40, 50); x.fillText(t, W / 2, H / 2 + 4); }
+    else if (i >= 18 && i <= 20) {   // パーティーのポスター
+      const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, ['#3a0d5e', '#0d2a5e', '#5e0d3a'][i - 18]); g.addColorStop(1, '#09090c'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+      x.shadowColor = ['#ff3d8b', '#33d6ff', '#ffe23a'][i - 18]; x.shadowBlur = 16; x.fillStyle = '#fff'; fit(t, W - 30, 60); x.fillText(t, W / 2, 54);
+      x.shadowBlur = 0; x.font = `800 16px ${FONT}`; x.fillStyle = x.shadowColor; x.fillText('FRI · SAT  22:00 — LATE', W / 2, 104);
+    } else if (i === 21) { plate('#f4f4f2', '#c8221a', '#c8221a'); x.lineWidth = 9; x.strokeStyle = '#c8221a'; x.beginPath(); x.arc(56, 64, 38, 0, Math.PI * 2); x.moveTo(29, 37); x.lineTo(83, 91); x.stroke(); fit(t, 150, 32); x.fillText(t, 168, 66); }
+    else if (i === 22) { plate('#c9b55a', '#5a4a1a'); fit(t, W - 40, 56); x.fillText(t, W / 2, H / 2 + 4); }
+    else if (i === 23) { plate('#e9e7df', '#333', '#333'); fit(t, W - 40, 40); x.fillText(t, W / 2, 50); x.font = `700 18px ${FONT}`; x.fillText('AUTHORIZED PERSONNEL', W / 2, 92); }
+    else if (i === 24) { plate('#ffffff', '#2c8a8f', '#2c8a8f'); fit(t, W - 40, 40); x.fillText(t, W / 2, 50); x.font = `700 17px ${FONT}`; x.fillStyle = '#444'; x.fillText('CLEAN HANDS SAVE LIVES', W / 2, 92); }
+    else if (i >= 25 && i <= 27) {   // 美術品の説明プレート
+      plate('#f1efe9', '#1b1b1b'); x.textAlign = 'left'; x.font = `900 28px ${FONT}`; x.fillText(t, 22, 40);
+      x.font = `600 16px ${FONT}`; x.fillStyle = '#555'; x.fillText(['MIXED MEDIA, 2019', 'FIBERGLASS, 2021', 'PAINTED STEEL, 2018'][i - 25], 22, 76);
+      x.fillRect(22, 98, 120, 3);
+    } else if (i === 28) { plate('#f2bd12', '#111'); x.fillRect(20, 40, 56, 40); x.beginPath(); x.moveTo(76, 52); x.lineTo(96, 42); x.lineTo(96, 78); x.lineTo(76, 68); x.fill(); fit('CCTV', 130, 40); x.fillText('CCTV', 172, 48); x.font = `800 14px ${FONT}`; x.fillText('IN OPERATION', 172, 90); }
+    x.restore();
+  });
+  return c;
+}

@@ -51,6 +51,12 @@
 - `public/gl.js`（WebGL1 の自前レンダラー）、`chars.js`（キャラの姿勢・アニメ）、`skel.js`、
   `bodymesh.js`（`dev/tools/bodygen.mjs` が作る。手で編集しない）、`tex.js`（看板・電光掲示板などの絵）、
   `icons.js`、`howto.js`＋`symdata.js`（遊び方の本）、`audio.js`（効果音）、`portrait.js`。
+- 防護服の細かい作り（ぬい目・ファスナー・手首と足首のテープ・反射テープ・ベルト・胸の番号札・背中の注意シールとラベル・
+  顔の窓のゴムのふち・長靴のベルト・ひざと足首の汚れ）は、形ではなく gl.js の絵の計算（`uSuit`。1＝服・2＝長靴と手袋、
+  0.6＝遠くの人で細かい所を省く）で描く。場所は形を作った時の姿勢（`vLP`）で決める。テープの色（`TAPE_COLORS`、4色。監視員は黒）と
+  胸の番号（`tag`）は chars.js で id から決まるので、**NPC とプレイヤーで同じように散らばる**（見分けの手がかりにならない）。
+  細かさは3段階：main.js が `drawChar` に渡す `lod`＝0（8mまで：胸の排気弁・線量計・腰の小物入れも描く）、0.5（14mまで）、1（遠く）。
+  立ち止まっている人（`idle`）はときどき左右を見回し、体重を片足に移す（人ごとに時間がずれる。NPC もプレイヤーも同じ）。
 - `public/sounds/`：mp3。一覧はサーバーがフォルダから自動で作るが、`sounds/list.json` と `sounds/README.txt` も更新する。
   `audio.js` の `MAP` が「鳴らす名前 → ファイル名」。
 - `public/manifest.webmanifest`・`public/icons/`：ホーム画面に追加するアプリ用。

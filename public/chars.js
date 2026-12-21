@@ -20,6 +20,10 @@ const PACK = {
 // 体の大きさ（骨組みはそのままで、全体を少し大きくして人の背丈にする）
 const BODY_K = 1.1;
 const BLACK = { c: [0.025, 0.025, 0.03], s: 1.1, h: 110, r: 0.7, ao: 1 };
+// 長靴・手袋の細かい作り（靴底・溝・はき口・手袋のふち）。遠くの人と影は省く
+const BLACK_D = Object.assign({}, BLACK, { suit: 2 });
+// 手首・足首のテープの色（人ごとに id で決める。NPC も保菌者も同じ決め方なので、見た目で見分けられない）
+const TAPE_COLORS = [[0.62, 0.63, 0.65], [0.85, 0.68, 0.1], [0.07, 0.07, 0.08], [0.2, 0.34, 0.66]];
 const RUBBER = { c: [0.05, 0.05, 0.055], s: 0.25, h: 30, r: 0.2, ao: 1 };
 const SOLE = { c: [0.16, 0.16, 0.17], s: 0.1, h: 10, ao: 1 };
 const TAPE = { c: [0.45, 0.46, 0.48], s: 0.4, h: 40, r: 0.3, ao: 1 };
@@ -27,6 +31,9 @@ const VISOR = { c: [0.008, 0.008, 0.01], s: 1.6, h: 140, r: 0.45 };
 const BADGE = { c: [0.95, 0.95, 0.93], s: 0.2, h: 20, ao: 1 };
 const LAMP = { c: [1, 1, 0.9], e: [1, 0.98, 0.85], ns: 1 };
 const CAN = { c: [0.15, 0.35, 0.85], s: 0.8, h: 60, r: 0.6 };
+const DOSI = { c: [0.9, 0.72, 0.08], s: 0.5, h: 40, r: 0.2, ao: 1 };     // 線量計
+const DOSI_SCR = { c: [0.05, 0.12, 0.08], e: [0.03, 0.12, 0.06], s: 1.2, h: 90 };
+const POUCH = { c: [0.12, 0.12, 0.13], s: 0.3, h: 24, ao: 1 };           // 腰の小物入れ
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => t * t * (3 - 2 * t);
@@ -268,9 +275,17 @@ export function poseFor(anim, t, ch) {
   // 撃たれた保菌者：キックと同じように吹っ飛んで、あおむけに倒れたまま（起き上がらない）
   if (kind === 'down') { kind = 'ragdoll'; t = Math.min(t, 1.85); }
   switch (kind) {
-    case 'idle':
+    case 'idle': {
       P.lean = 0.02 * s(t * 1.6); P.la[0] = P.ra[0] = 0.05 + 0.03 * s(t * 1.6);
+      // ときどきゆっくり左右を見回し、体重を片足に移す（人ごとに時間をずらす。NPC も保菌者も同じ動き）
+      const T = (ch && ch.clock !== undefined ? ch.clock : t) + (ch ? idNum(ch.id) * 0.37 : 0);
+      const look = s(T * 0.23) * s(T * 0.11 + 1.3);
+      P.head[0] += 0.45 * look * Math.abs(look);
+      const shift = s(T * 0.17 + 0.6);
+      P.side = 0.022 * shift;
+      P.ll[2] += 0.07 * Math.max(0, -shift); P.rl[2] += 0.07 * Math.max(0, shift);   // 体重を乗せない方のひざを少し曲げる
       break;
+    }
     case 'look':
       P.head[0] = 0.9 * s(t * 1.4); P.twist = 0.15 * s(t * 1.4);
       break;
@@ -774,7 +789,7 @@ export function drawChar(R, ch, time, lod = 0) {
   const P = ch.pose || poseFor(ch.anim || 'idle', ch.animT || 0, ch);
   const armed = ch.type === 'r' && !(ch.anim || '').startsWith('down');
   const detail = !R.shadowPass && lod === 0;
-  const SPH = lod > 0 || R.shadowPass ? 'sphereLo' : 'sphere';
+  const SPH = lod >= 1 || R.shadowPass ? 'sphereLo' : 'sphere';
   const suitBase = SUIT[ch.type] || SUIT.y;
   const smoothBase = SUIT_SMOOTH[ch.type] || SUIT_SMOOTH.y;
   const packMat = PACK[ch.type] || PACK.y;
@@ -786,8 +801,14 @@ export function drawChar(R, ch, time, lod = 0) {
       emis = hc.map((v) => v * 0.9 * fl);
     } else emis = [1.0 * ch.glow * fl, 0.62 * ch.glow * fl, 0.22 * ch.glow * fl];
   }
-  const suit = emis ? Object.assign({}, suitBase, { e: emis }) : suitBase;
   const smooth = emis ? Object.assign({}, smoothBase, { e: emis }) : smoothBase;
+  // 服の細かい作り：ぬい目・ファスナー・テープ（色は人ごと）・反射テープ・ベルト・胸の番号札（番号は人ごと）・注意シール・汚れ（gl.js）
+  const sid = idNum(ch.id);
+  const suit = Object.assign({}, suitBase, emis ? { e: emis } : null, {
+    suit: lod > 0 || R.shadowPass ? 0.6 : 1,
+    acc: ch.type === 'r' ? TAPE_COLORS[2] : TAPE_COLORS[sid % TAPE_COLORS.length],
+    tag: (sid * 37 + 11) % 100,
+  });
 
   let jx = 0, jz = 0, jy = 0;
   if (P.jitter) { jx = (Math.random() - 0.5) * P.jitter * 2; jz = (Math.random() - 0.5) * P.jitter * 2; jy = (Math.random() - 0.5) * P.jitter; }
@@ -806,9 +827,9 @@ export function drawChar(R, ch, time, lod = 0) {
   const inv = restInverse();
   for (let b = 0; b < NB; b++) { M4.mul(xs[b].m, inv[b], TMP); BONE_BUF.set(TMP, b * 16); }
   const meshes = bodyMeshes(R);
-  const low = lod > 0 || R.shadowPass;
+  const low = lod >= 1 || R.shadowPass;
   R.drawSkinned(low ? meshes.suitLo : meshes.suit, BONE_BUF, suit);
-  R.drawSkinned(low ? meshes.blackLo : meshes.black, BONE_BUF, BLACK);
+  R.drawSkinned(low ? meshes.blackLo : meshes.black, BONE_BUF, low ? BLACK : BLACK_D);
   // 顔：首の付け根まである、上が広く下がすぼまる黒いバイザー（フードの窓にはまっている）
   R.drawSkinned(low ? meshes.visorLo : meshes.visor, BONE_BUF, VISOR);
   // 大きくなったお尻（デカ尻）
@@ -819,8 +840,14 @@ export function drawChar(R, ch, time, lod = 0) {
   }
   const torso = xs[1], head = xs[2];
   if (detail) {
-    // 胸の黒い排気弁
-    R.draw(SPH, torso.clone().t(0, 0.37, 0.128).rx(-0.2).s(0.062, 0.062, 0.04).m, BLACK);
+    // 胸の排気弁（黒い丸に、まわりの輪）。前は胸の中にうもれて見えなかった
+    R.draw('cyl', torso.clone().t(0, 0.36, 0.142).rx(Math.PI / 2 - 0.2).s(0.07, 0.022, 0.07).m, RUBBER);
+    R.draw(SPH, torso.clone().t(0, 0.36, 0.165).rx(-0.2).s(0.052, 0.052, 0.022).m, BLACK);
+    // 右胸の線量計（黄色い小箱に黒い画面）
+    R.draw('box', torso.clone().t(-0.1, 0.33, 0.148).rx(-0.12).ry(-0.25).s(0.05, 0.07, 0.022).m, DOSI);
+    R.draw('box', torso.clone().t(-0.1, 0.342, 0.16).rx(-0.12).ry(-0.25).s(0.036, 0.03, 0.004).m, DOSI_SCR);
+    // 腰の小物入れ（ベルトの両わき、少し後ろ）
+    for (const sd of [1, -1]) R.draw('box', xs[0].clone().t(0.2 * sd, 0.905, -0.03).ry(0.3 * sd).s(0.05, 0.08, 0.095).m, POUCH);
     if (ch.type === 'r') {
       R.draw('box', torso.clone().t(0.12, 0.42, 0.13).rx(-0.3).s(0.12, 0.08, 0.02).m, BADGE);
       R.draw(SPH, head.clone().t(0, 0.2, 0.13).s(0.06).m, LAMP);

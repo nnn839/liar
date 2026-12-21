@@ -3464,7 +3464,8 @@ function frame() {
       R.fade(fv);
       // 保菌者には、ほかの保菌者が白い光で縁どられて見える（ゆっくり明滅）
       R.rim(S.mates && S.mates.has(c.id) && c.anim !== 'down' ? 0.7 + 0.15 * Math.sin(t / 260) : 0);
-      drawChar(R, c, t / 1000, (!inLobby && d2(c) > 196) ? 1 : 0);
+      // 細かさ：8mまでは小物も全部（0）、14mまでは服の模様だけ（0.5）、それより遠くは簡単な形（1）。ロビーはいつも全部
+      drawChar(R, c, t / 1000, inLobby ? 0 : d2(c) > 196 ? 1 : d2(c) > 64 ? 0.5 : 0);
     }
     R.fade(1); R.rim(0);
     drawParts(cam);

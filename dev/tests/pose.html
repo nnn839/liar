@@ -6,7 +6,7 @@ const R = createRenderer(document.getElementById('c'), { shadowSize: 1024, post:
 window.shot = (anim, times, view) => {
   const [w, h] = R.resize(1);
   const n = times.length;
-  const cams = { front: [0.9, 1.5, 3.6], side: [-3.4, 1.5, 1.2], back: [0.4, 1.8, -3.6], sidew: [-5.2, 1.6, 1.6], frontw: [1.6, 1.7, 4.8], ref: [0.7, 2.75, 2.7], refb: [-1.6, 2.4, -2.6], face: [0.5, 1.6, 2.2], faces: [-1.9, 1.55, 1.1], backc: [0.6, 1.5, -2.4], facez: [0.3, 1.62, 1.15] };
+  const cams = { front: [0.9, 1.5, 3.6], side: [-3.4, 1.5, 1.2], back: [0.4, 1.8, -3.6], sidew: [-5.2, 1.6, 1.6], frontw: [1.6, 1.7, 4.8], ref: [0.7, 2.75, 2.7], refb: [-1.6, 2.4, -2.6], face: [0.5, 1.6, 2.2], faces: [-1.9, 1.55, 1.1], backc: [0.6, 1.5, -2.4], facez: [0.3, 1.62, 1.15], chest: [0.55, 1.45, 1.7], legs: [0.6, 0.75, 1.75], packc: [0.45, 1.5, -1.75], fullc: [0.9, 1.2, 2.6] };
   const results = [];
   R.begin(M4.ident(), [0,0,0], []);
   const gl = R.gl;
@@ -16,14 +16,14 @@ window.shot = (anim, times, view) => {
     const eye = cams[view || 'front'];
     const proj = M4.persp(0.7, vw / h, 0.1, 50);
     const jy0 = anim.a === 'jump' ? Math.max(0, 4.4 * t - 6 * t * t) : 0;
-    const vp = M4.mul(proj, M4.lookAt(eye, [0, (view || '').endsWith('w') ? 1.0 + jy0 * 0.5 : (view || '').startsWith('ref') ? 0.95 : ['face','faces','facez'].includes(view) ? 1.42 : view === 'backc' ? 1.1 : 1.15, 0], [0, 1, 0]));
+    const vp = M4.mul(proj, M4.lookAt(eye, [0, (view || '').endsWith('w') ? 1.0 + jy0 * 0.5 : (view || '').startsWith('ref') ? 0.95 : ['face','faces','facez'].includes(view) ? 1.42 : view === 'backc' ? 1.1 : view === 'chest' ? 1.25 : view === 'legs' ? 0.45 : view === 'packc' ? 1.2 : view === 'fullc' ? 0.95 : 1.15, 0], [0, 1, 0]));
     gl.enable(gl.SCISSOR_TEST); gl.scissor(i * vw, 0, vw, h);
     R.begin(vp, eye, [], [0.25,0.26,0.28], [50, 60], false);
     gl.viewport(i * vw, 0, vw, h);
     R.draw('box', new Xf().t(0,-0.05,0).s(6,0.1,6).m, {c:[0.6,0.6,0.58], s:0.1, h:10});
     const fu = Math.min(1, t / 0.5);   // 飛び蹴り：0.6m の高さで押したときの弧（main.js と同じ）
     const jy = anim.a === 'jump' ? Math.max(0, 4.4 * t - 6 * t * t) : anim.a === 'flykick' ? Math.max(0, (1 - fu) * (0.6 + 0.9 * fu)) : 0;
-    const ch = { clock: t, gs: anim.gs || 0, gp: anim.gs ? t * anim.gs / 1.1 : 0, x: 0, y: jy, z: 0, yaw: 0, type: anim.type || 'y', anim: anim.a, animT: t, glow: 0, butt: 1, sway: anim.sway || 0, flags: 0 };
+    const ch = { clock: t, gs: anim.gs || 0, gp: anim.gs ? t * anim.gs / 1.1 : 0, x: 0, y: jy, z: 0, yaw: 0, type: anim.type || 'y', anim: anim.a, animT: t, glow: 0, butt: 1, sway: anim.sway || 0, flags: 0, id: anim.id || '' };
     drawChar(R, ch, t);
     gl.disable(gl.SCISSOR_TEST);
   });

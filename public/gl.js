@@ -193,6 +193,30 @@ uniform vec3 uL1; uniform vec3 uL2;
 uniform vec4 uPL[6]; uniform vec3 uPLC[6];
 uniform vec3 uFog; uniform vec2 uFogR; uniform float uExpo;
 uniform float uFade; uniform sampler2D uLM; uniform vec4 uLMR; uniform float uLMOn; uniform float uRim;
+uniform float uSuit; uniform vec3 uAcc; uniform float uTag;
+// ---- 防護服の細かい作り（uSuit：1＝服、2＝長靴・手袋。0.6＝遠くの人：細かい模様は省く） ----
+//  形を作った時の姿勢（vLP）の上に、ぬい目・ファスナー・テープ・反射テープ・ベルト・番号札・注意シール・汚れを描く
+float sHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float sNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sHash(i), sHash(i + vec2(1.0, 0.0)), f.x), mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+float band(float v, float a, float b, float aa){ return smoothstep(a - aa, a, v) * (1.0 - smoothstep(b, b + aa, v)); }
+float lineAt(float v, float c, float w, float aa){ return 1.0 - smoothstep(w, w + aa, abs(v - c)); }
+float segD(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+float dcode(float d){ if (d < 0.5) return 63.0; if (d < 1.5) return 6.0; if (d < 2.5) return 91.0; if (d < 3.5) return 79.0; if (d < 4.5) return 102.0;
+  if (d < 5.5) return 109.0; if (d < 6.5) return 125.0; if (d < 7.5) return 7.0; if (d < 8.5) return 127.0; return 111.0; }
+float sbit(float c, float i){ return mod(floor(c / exp2(i) + 0.001), 2.0); }
+// 7セグの数字（p は 横0〜1・縦0〜1.8）。線の上なら 1
+float digit7(vec2 p, float d){
+  float c = dcode(d), w = 0.14, r = 0.0;
+  r = max(r, sbit(c, 0.0) * step(segD(p, vec2(0.15, 1.65), vec2(0.85, 1.65)), w));
+  r = max(r, sbit(c, 1.0) * step(segD(p, vec2(0.85, 1.65), vec2(0.85, 0.9)), w));
+  r = max(r, sbit(c, 2.0) * step(segD(p, vec2(0.85, 0.9), vec2(0.85, 0.15)), w));
+  r = max(r, sbit(c, 3.0) * step(segD(p, vec2(0.15, 0.15), vec2(0.85, 0.15)), w));
+  r = max(r, sbit(c, 4.0) * step(segD(p, vec2(0.15, 0.15), vec2(0.15, 0.9)), w));
+  r = max(r, sbit(c, 5.0) * step(segD(p, vec2(0.15, 0.9), vec2(0.15, 1.65)), w));
+  r = max(r, sbit(c, 6.0) * step(segD(p, vec2(0.15, 0.9), vec2(0.85, 0.9)), w));
+  return r;
+}
 // 4x4のディザ：カメラに近い人を「すかして」奥を見せる
 float bay2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
 
@@ -252,6 +276,121 @@ void main(){
     gl_FragColor = vec4(pow(min(cu, vec3(1.0)), vec3(1.0/2.2)), uBW > 0.5 ? bu : uAlpha); return;
   }
   vec3 N = normalize(vN);
+  float spec = uSpec, rfl = uRefl;
+  if (uSuit > 0.5) {
+    vec3 p = vLP;
+    float fine = step(0.9, uSuit);   // 近くの人だけ：ファスナーの歯・ぬい目の点線・番号
+    float sx = p.x < 0.0 ? -1.0 : 1.0;
+    // 腕：形を作った姿勢では、肩から外へ少し開いて下へ。as_ は肩からの長さ（0.3 でひじ、0.55 あたりで手袋）
+    vec3 ad = vec3(0.315 * sx, -0.949, 0.0), ap = p - vec3(0.215 * sx, 1.325, 0.0);
+    float as_ = dot(ap, ad), ar = length(ap - ad * as_);
+    float arm = step(0.17, abs(p.x)) * step(0.02, as_) * step(ar, 0.14) * step(p.y, 1.36);
+    // 脚：ls は腰からの長さ（0.42 でひざ、0.55 あたりで長靴）
+    vec3 ld = vec3(0.06 * sx, -0.998, 0.0);
+    float ls = dot(p - vec3(0.12 * sx, 0.82, 0.0), ld);
+    float leg = step(p.y, 0.86) * step(0.0, ls) * (1.0 - arm);
+    vec3 tx = normalize(vTx), tz = normalize(vTz);
+    if (uSuit < 1.5) {
+      float onPack = step(p.z, -0.13) * step(0.86, p.y) * step(p.y, 1.5);   // 背中のボンベ入れ
+      // テープ（手首・足首。色は人ごとに違う）と反射テープ（上腕・ひざの上）
+      float tape = max(arm * band(as_, 0.495, 0.552, 0.004), leg * band(ls, 0.488, 0.548, 0.004));
+      float refT = max(arm * band(as_, 0.165, 0.2, 0.003), leg * band(ls, 0.335, 0.37, 0.003));
+      // ぬい目：体の横（胴・腕・脚・フードの横を通る z=0 の線）・ひじ・ひざ・フードのてっぺん
+      float seam = lineAt(p.z, 0.0, 0.0022, 0.0015) * (1.0 - onPack);
+      seam = max(seam, arm * lineAt(as_, 0.3, 0.0018, 0.0015));
+      seam = max(seam, leg * lineAt(ls, 0.42, 0.0018, 0.0015));
+      seam = max(seam, step(1.58, p.y) * step(p.z, 0.04) * lineAt(p.x, 0.0, 0.0022, 0.0015));
+      float stitch = fine * lineAt(abs(p.z), 0.0078, 0.0011, 0.0009) * step(0.5, fract(p.y * 95.0 + abs(p.x) * 60.0)) * (1.0 - onPack);
+      // 前のファスナー（胸の真ん中。首の下からまたの上まで）と、両わきの当て布のぬい目
+      float front = step(0.06, p.z) * step(0.95, p.y) * step(p.y, 1.43);
+      float zip = front * lineAt(p.x, 0.0, 0.0058, 0.0015);
+      float teeth = fine * zip * step(0.45, fract(p.y * 230.0 + step(0.0, p.x) * 0.5));
+      seam = max(seam, front * lineAt(abs(p.x), 0.024, 0.0016, 0.0012));
+      stitch = max(stitch, fine * front * lineAt(abs(p.x), 0.031, 0.0010, 0.0008) * step(0.5, fract(p.y * 95.0)));
+      // ベルト（腰まわり）と前のバックル
+      float belt = band(p.y, 0.9, 0.94, 0.003) * (1.0 - arm) * (1.0 - step(p.z, -0.12));   // 腕とボンベ入れにはかからない
+      float buckle = belt * step(0.05, p.z) * step(abs(p.x), 0.034);
+      // 胸の番号札（左胸。白地に黒の2けた・上に赤い線）
+      float patch = 0.0, ink = 0.0, red = 0.0;
+      vec2 pp = vec2(p.x - 0.045, p.y - 1.17) / vec2(0.1, 0.072);
+      if (uTag >= 0.0 && p.z > 0.06 && pp.x > 0.0 && pp.x < 1.0 && pp.y > 0.0 && pp.y < 1.0) {
+        patch = 1.0;
+        ink = step(min(min(pp.x, 1.0 - pp.x), min(pp.y, 1.0 - pp.y)), 0.05);
+        red = step(0.8, pp.y) * step(pp.y, 0.92) * (1.0 - ink);
+        vec2 dp = (pp - vec2(0.16, 0.1)) / vec2(0.3, 0.37);
+        if (fine > 0.5) {
+          if (dp.x > 0.0 && dp.x < 1.0 && dp.y > 0.0 && dp.y < 1.8) ink = max(ink, digit7(dp, floor(uTag / 10.0)));
+          vec2 dq = dp - vec2(1.25, 0.0);
+          if (dq.x > 0.0 && dq.x < 1.0 && dq.y > 0.0 && dq.y < 1.8) ink = max(ink, digit7(dq, mod(uTag, 10.0)));
+        }
+      }
+      // 背中のボンベ入れ：黄色い三角の注意シールと、その下の白いラベル（字のかわりに黒い線）
+      float warnY = 0.0, warnK = 0.0, label = 0.0, labelK = 0.0;
+      if (p.z < -0.3 && abs(p.x) < 0.2) {
+        vec2 q = vec2(p.x / 0.085, (p.y - 1.16) / 0.15);
+        float inT = step(0.0, q.y) * step(q.y, 1.0) * step(abs(q.x), 1.0 - q.y);
+        float edge = step(min(q.y, (1.0 - q.y - abs(q.x)) * 0.7), 0.1);
+        float bang = (step(abs(q.x), 0.07) * step(0.36, q.y) * step(q.y, 0.72)) + step(abs(q.x), 0.07) * step(0.17, q.y) * step(q.y, 0.27);
+        warnY = inT; warnK = inT * max(edge, bang);
+        vec2 lq = vec2(p.x / 0.11, (p.y - 1.04) / 0.07);
+        label = step(abs(lq.x), 1.0) * step(0.0, lq.y) * step(lq.y, 1.0);
+        labelK = label * fine * step(abs(lq.x), 0.82) * step(0.5, fract(lq.y * 3.5)) * step(0.35, sNoise(vec2(lq.x * 9.0, floor(lq.y * 3.5))));
+      }
+      // フードの顔の窓のまわりのゴムのふち（頭の中心からの形。bodygen の faceOutline と同じ）
+      vec2 hq = vec2(p.x, p.y - 1.54);
+      float fv = clamp((hq.y + 0.035) / 0.205, -1.0, 1.0), frx = 0.152 * (1.0 + 0.16 * fv);
+      float fd = (length(vec2(hq.x / frx, (hq.y + 0.035) / 0.205)) - 1.0) * min(frx, 0.205);
+      float seal = step(0.0, p.z) * step(1.25, p.y) * band(fd, -0.004, 0.017, 0.003);
+      // 汚れ：長靴のすぐ上・ひざの前
+      float grime = 0.0;
+      if (leg > 0.5 && ls > 0.36) {   // 脚の下の方だけ計算する（ほかの所は0）
+        grime = smoothstep(0.42, 0.53, ls) * (0.35 + 0.65 * sNoise(p.xz * 45.0 + p.y * 30.0));
+        grime = max(grime, step(0.05, p.z) * (1.0 - smoothstep(0.0, 0.05, abs(ls - 0.43))) * 0.6 * sNoise(p.xy * 60.0));
+      }
+      // 色をぬる（あとから塗ったものが上）
+      base = mix(base, base * vec3(0.5, 0.46, 0.42), grime * 0.55);
+      base *= 1.0 - 0.45 * seam - 0.3 * stitch;
+      if (belt > 0.0) {
+        vec3 web = toLin(vec3(0.13, 0.13, 0.14)) * (0.85 + 0.15 * step(0.5, fract(p.y * 420.0)) * fine);
+        base = mix(base, web, belt); spec = mix(spec, 0.25, belt); rfl = mix(rfl, 0.1, belt);
+        base = mix(base, toLin(vec3(0.55, 0.56, 0.58)), buckle); spec = mix(spec, 1.2, buckle); rfl = mix(rfl, 0.6, buckle);
+      }
+      if (tape > 0.0) {
+        base = mix(base, toLin(uAcc), tape); spec = mix(spec, 0.4, tape); rfl = mix(rfl, 0.18, tape);
+        N = normalize(N + tape * 0.14 * (tx * sin(p.y * 520.0 + sin(p.x * 140.0) * 2.0) + tz * sin(p.y * 330.0 - p.z * 200.0)));
+      }
+      if (refT > 0.0) {
+        vec3 rc = toLin(vec3(0.72, 0.73, 0.74)) * (0.9 + 0.1 * step(0.5, fract((p.x + p.z) * 180.0)) * fine);
+        base = mix(base, rc, refT); spec = mix(spec, 1.4, refT); rfl = mix(rfl, 0.7, refT);
+      }
+      if (zip > 0.0) {
+        base = mix(base, mix(toLin(vec3(0.05)), toLin(vec3(0.42, 0.43, 0.45)), teeth), zip);
+        spec = mix(spec, 1.3, zip * teeth);
+      }
+      if (patch > 0.0) {
+        base = toLin(vec3(0.9, 0.9, 0.86)); spec = 0.3; rfl = 0.1;
+        base = mix(base, toLin(vec3(0.78, 0.12, 0.08)), red);
+        base = mix(base, toLin(vec3(0.06)), ink);
+      }
+      if (seal > 0.0) { base = mix(base, toLin(vec3(0.09, 0.09, 0.1)), seal); spec = mix(spec, 0.5, seal); rfl = mix(rfl, 0.25, seal); }
+      if (warnY > 0.0) { base = mix(toLin(vec3(0.95, 0.74, 0.08)), toLin(vec3(0.05)), warnK); spec = 0.35; rfl = 0.12; }
+      if (label > 0.0 && warnY < 0.5) { base = mix(toLin(vec3(0.88, 0.88, 0.85)), toLin(vec3(0.08)), labelK); spec = 0.25; rfl = 0.08; }
+    } else {
+      // ---- 長靴・手袋 ----
+      float sole = 1.0 - step(0.032, p.y);
+      float tread = fine * sole * (1.0 - step(0.016, p.y)) * step(0.5, fract(p.z * 55.0 + abs(p.x) * 8.0));
+      float rim = band(p.y, 0.288, 0.304, 0.002) * step(p.y, 0.4);
+      float cuff = arm * band(as_, 0.552, 0.566, 0.002);
+      float strap = band(p.y, 0.165, 0.2, 0.002) * step(p.y, 0.4);   // 長靴のベルト（外側に小さなバックル）
+      float sbk = strap * step(abs(abs(p.x) - 0.25), 0.016) * step(abs(p.z - 0.02), 0.03);
+      base = mix(base, toLin(vec3(0.13, 0.13, 0.14)), sole);
+      base *= 1.0 - 0.6 * tread;
+      base = mix(base, toLin(vec3(0.075)), max(rim, cuff));
+      base = mix(base, toLin(vec3(0.2, 0.2, 0.21)), strap); spec = mix(spec, 0.3, strap); rfl = mix(rfl, 0.12, strap);
+      base = mix(base, toLin(vec3(0.5, 0.51, 0.53)), sbk); spec = mix(spec, 1.2, sbk);
+      spec = mix(spec, 0.12, sole); rfl = mix(rfl, 0.05, sole);
+    }
+  }
   if (uBump > 0.0) {
     vec3 p = vLP * 2.0;
     float w1 = sin(p.y * 38.0 + sin(p.x * 9.0 + p.z * 7.0) * 2.5);
@@ -289,10 +428,10 @@ void main(){
   col += base * max(dot(N, L2), 0.0) * vec3(0.16, 0.18, 0.22) * ao * lm;
   float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), uShin);
   float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), uShin);
-  col += uSpec * (s1 * 1.6 * sh + s2 * 0.35) * min(lm, vec3(1.4));
-  if (uRefl > 0.0) {
+  col += spec * (s1 * 1.6 * sh + s2 * 0.35) * min(lm, vec3(1.4));
+  if (rfl > 0.0) {
     float fr = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-    col += env(reflect(-V, N)) * uRefl * mix(0.25, 1.0, fr) * mix(0.55, 1.0, sh) * ao;
+    col += env(reflect(-V, N)) * rfl * mix(0.25, 1.0, fr) * mix(0.55, 1.0, sh) * ao;
   }
   for (int i = 0; i < 6; i++) {
     vec3 d = uPL[i].xyz - vW;
@@ -300,7 +439,7 @@ void main(){
     float att = max(0.0, 1.0 - dist / max(uPL[i].w, 0.001));
     att *= att;
     vec3 l = d / max(dist, 0.001);
-    col += (base * max(dot(N, l), 0.0) * 2.2 + uSpec * pow(max(dot(N, normalize(l + V)), 0.0), uShin)) * toLin(uPLC[i]) * att;
+    col += (base * max(dot(N, l), 0.0) * 2.2 + spec * pow(max(dot(N, normalize(l + V)), 0.0), uShin)) * toLin(uPLC[i]) * att;
   }
   col += toLin(uEmis) * 1.6;
   // 仲間（ほかの保菌者）の白い光の縁どり：輪郭ほど強く光る
@@ -427,7 +566,7 @@ export function createRenderer(canvas, opts = {}) {
   let fadeNow = 1, rimNow = 0, lightMap = null;
   for (const n of ['uModel', 'uNM', 'uVP', 'uLVP', 'uColor', 'uEmis', 'uCam', 'uSpec', 'uShin', 'uAlpha', 'uUnlit', 'uBW', 'uRefl', 'uBump', 'uAOy',
     'uTexMode', 'uTexScale', 'uTexOff', 'uTex', 'uShadow', 'uShOn', 'uShTex', 'uShQ', 'uL1', 'uL2', 'uFog', 'uFogR', 'uExpo',
-    'uFade', 'uLM', 'uLMR', 'uLMOn', 'uRim']) U[n] = gl.getUniformLocation(prog, n);
+    'uFade', 'uLM', 'uLMR', 'uLMOn', 'uRim', 'uSuit', 'uAcc', 'uTag']) U[n] = gl.getUniformLocation(prog, n);
   U.uPL = gl.getUniformLocation(prog, 'uPL[0]');
   U.uPLC = gl.getUniformLocation(prog, 'uPLC[0]');
   const SU = { uModel: gl.getUniformLocation(sprog, 'uModel'), uLVP: gl.getUniformLocation(sprog, 'uLVP'), uBones: gl.getUniformLocation(sprog, 'uBones[0]'), uSkin: gl.getUniformLocation(sprog, 'uSkin') };
@@ -723,6 +862,8 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(U.uRefl, mat.r || 0);
       gl.uniform1f(U.uBump, mat.b || 0);
       gl.uniform1f(U.uAOy, mat.ao ? 1 : 0);
+      gl.uniform1f(U.uSuit, mat.suit || 0);   // 防護服の細かい作り（ぬい目・テープ・番号札など）
+      if (mat.suit) { gl.uniform3fv(U.uAcc, mat.acc || TAPE0); gl.uniform1f(U.uTag, mat.tag === undefined ? -1 : mat.tag); }
       const tex = mat.tex || white;
       if (tex !== curTex) { gl.bindTexture(gl.TEXTURE_2D, tex); curTex = tex; }
       gl.uniform1f(U.uTexMode, mat.tex ? (mat.tm || 1) : 0);
@@ -732,6 +873,7 @@ export function createRenderer(canvas, opts = {}) {
   return R;
 }
 const ZERO3 = new Float32Array(3);
+const TAPE0 = new Float32Array([0.62, 0.63, 0.65]);
 const ONE2 = new Float32Array([1, 1]);
 const ZERO2 = new Float32Array([0, 0]);
 const NM = new Float32Array(9);

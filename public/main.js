@@ -10,7 +10,7 @@ import {
   homeFloorTex, wareFloorTex, homeLogoTex, sectionSignTex, aisleSignTex, laneTex, homeSignTex, menuBoardTex, artTex, floorArrowTex,
   homeBoardsTex, priceTagsTex, artAtlasTex, labDecalTex, labSignsTex,
 } from './tex.js';
-import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic } from './audio.js';
+import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic, setMuted, setSoundHook, hearGain, getListener, isMuted } from './audio.js';
 import { ICONS } from './icons.js';
 import { SYMINFO, ROW_ICON } from './symdata.js';
 import { symptomPortrait, crowdPortrait } from './portrait.js';
@@ -80,7 +80,7 @@ const S = {
   phase: 'lobby', inGame: false, role: null, sym: null, alive: true, myId: null, needPos: true,
   lobby: null, me: {}, chars: new Map(), roster: [], specIdx: 0,
   prep: null, prepKey: '', reelUntil: 0, result: null, phaseEndsAt: 0, lastCount: -1,
-  tracers: [], ready: false, wantWatcher: false,
+  tracers: [], ready: false, wantWatcher: false, muteMatch: false,
 };
 // 設定（この端末に保存）：視点の感度・上下反転・スマホのボタンの大きさ／不透明度／配置
 const BTN_ALPHA = 0.62;   // ボタンの不透明度（はじめの値）
@@ -2720,6 +2720,7 @@ function onPhase(m) {
   if (m.phase !== 'lobby' && recordOpen()) closeRecord();   // 記録はロビーでだけ
   S.phase = m.phase; S.inGame = !!m.inGame; S.role = m.role || null; S.sym = m.sym || null;
   S.alive = m.alive !== false; S.practice = !!m.practice; S.quit = !!m.quit;
+  if (m.mute !== undefined) S.muteMatch = !!m.mute;
   if (m.charId) S.myId = m.charId;
   if (m.roster) S.roster = m.roster;
   S.mates = (m.phase === 'countdown' || m.phase === 'game') && m.mates ? new Set(m.mates) : null;   // ほかの保菌者（白く光らせる）
@@ -3941,7 +3942,7 @@ function frame() {
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
   titleMusic(titleOn());   // タイトル画面の曲（タイトルの間だけ）
-  if (titleOn()) { drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人
+  if (titleOn()) { setMuted(false); drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人（部屋のミュートモードは関係ない）
   drawCountdown(t);
   updateLocal(dt);
 
@@ -4007,6 +4008,7 @@ function frame() {
   const view = M4.lookAt(cam.pos, [cam.pos[0] + cam.f[0], cam.pos[1] + cam.f[1], cam.pos[2] + cam.f[2]], [0, 1, 0]);
   const vp = M4.mul(proj, view);
   updateNameTags(vp, cam, t);
+  updateSoundMarks(cam, t);
 
   // 光（暴発のライトアップ・人間電球）
   const lights = [];
@@ -4218,6 +4220,77 @@ function drawTitle(t, dt) {
 // ------------------------------------------------------------
 // 画面（DOM）
 // ------------------------------------------------------------
+// ============================================================
+// ミュートモード：音を出さず、聞こえた音の方向を画面のはしに出す（Hey! も聞こえた方向から）
+//  audio.js が「この音が、この大きさで聞こえた」と知らせてくる（setSoundHook）。自分の出した音・足音（歩き）・画面の音は出さない
+// ============================================================
+const SND_TXT = {
+  hey: 'Hey!', burp: 'ゲェップ', hiccup: 'ヒック', sneezeS: 'くしゅん', presneeze: 'はっ…はっ…', sneezeBig: 'ハックション!!',
+  curse: 'Fuck you!', curseSoft: 'Shut up!', rage: 'Fuck you!!', wiggle: 'ボヨン', bulbShake: 'ジジッ', bulbFlash: 'バチッ!',
+  clap: 'パチッ', kickSwing: 'ブンッ', kickHit: 'ドカッ', flyKick: 'Hyaaah!', flyLand: 'ドスン', vend: 'ガコン', gun: 'バン!',
+  fartOn: 'ブゥ～', music: '♪ ♪', stepTile: 'タッタッ', stepCarpet: 'タッタッ',
+};
+const sndTxt = (name, o) => name === 'fart' ? (o.big ? 'ブリブリッ!!' : 'プッ') : name === 'beat' ? (o.small ? 'ブンチッ' : 'ブンツクブンツク♪') : SND_TXT[name];
+const SMARKS = [];   // { el, key, x, z, getPos, born, until, gain, near, far }
+function muteOn() { return S.phase === 'lobby' ? !!(S.lobby && S.lobby.settings && S.lobby.settings.mute) : S.muteMatch; }
+const hearPos = () => getListener();   // 音を聞く場所（自分。観戦中はその人）
+function addSoundMark(name, x, z, gain, o) {
+  if (name === 'fartOff') { for (const m of SMARKS) if (m.key === 'fart:' + o.id) m.until = Math.min(m.until, now() + 500); return; }
+  if (!muteOn() || S.phase === 'result') return;
+  const txt = sndTxt(name, o);
+  if (!txt) return;
+  if ((name === 'stepTile' || name === 'stepCarpet') && (o.far || 0) < 14) return;   // 足音は走っている音だけ
+  const [hx, hz] = hearPos();
+  if (Math.hypot(x - hx, z - hz) < 0.7) return;   // 自分の音
+  const t = now() + (o.delay || 0) * 1000;
+  const life = name === 'sneezeBig' ? 2800 : name === 'hey' ? 2600 : name === 'music' ? (o.dur || 5) * 1000 : name === 'fartOn' ? 4000 : 2000;
+  // 同じ人の同じ種類の音は1つの印にまとめる（拍手の連打・足音など）
+  const key = o.id !== undefined ? (name === 'fartOn' ? 'fart:' : name + ':') + o.id : name + ':' + Math.round(x / 2.5) + ',' + Math.round(z / 2.5);
+  let m = SMARKS.find((q) => q.key === key);
+  if (!m) {
+    if (SMARKS.length >= 10) { const old = SMARKS.shift(); old.el.remove(); }
+    const el = document.createElement('div');
+    el.className = 'sm' + (name === 'hey' ? ' hey' : '');
+    el.innerHTML = '<i></i><b></b>';
+    el.style.opacity = '0';
+    $('sndMarks').appendChild(el);
+    m = { el, key, born: t };
+    SMARKS.push(m);
+  } else if (t - (m.popAt || 0) > 200) { m.el.classList.remove('pop'); void m.el.offsetWidth; m.el.classList.add('pop'); m.popAt = t; }
+  m.el.lastChild.textContent = txt;
+  Object.assign(m, { x, z, getPos: o.getPos || null, start: Math.min(m.start || t, t), until: t + life, gain, near: o.near || 4, far: o.far || 32, step: name.startsWith('step') });
+}
+setSoundHook((name, x, z, gain, o) => addSoundMark(name, x, z, gain, o));
+function updateSoundMarks(cam, t) {
+  const on = muteOn();
+  setMuted(on);
+  if (!SMARKS.length) return;
+  const W = window.innerWidth, H = window.innerHeight;
+  const fl = Math.hypot(cam.f[0], cam.f[2]) || 1, fx = cam.f[0] / fl, fz = cam.f[2] / fl;
+  const [hx, hz] = hearPos();
+  for (let i = SMARKS.length - 1; i >= 0; i--) {
+    const m = SMARKS[i];
+    if (t > m.until || !on) { m.el.remove(); SMARKS.splice(i, 1); continue; }
+    if (t < m.start) { m.el.style.opacity = '0'; continue; }   // まだ鳴っていない（動きに合わせて遅れて鳴る音）
+    if (m.getPos) { const p = m.getPos(); m.x = p.x; m.z = p.z; m.gain = hearGain(m.x, m.z, m.near, m.far); }
+    const dx = m.x - hx, dz = m.z - hz;
+    // 画面の右＝カメラの前向き×上向き。前が画面の上、右が右、うしろが下
+    const a = Math.atan2(dx * -fz + dz * fx, dx * fx + dz * fz);
+    const sx = Math.sin(a), sy = -Math.cos(a);
+    const mx = 38, myT = 64, myB = 112;   // 下は暴発ゲージの上に出す
+    const rx = W / 2 - mx, ry = (sy < 0 ? H / 2 - myT : H / 2 - myB);
+    const k = 1 / Math.max(Math.abs(sx) / rx, Math.abs(sy) / ry, 1e-6);
+    const px = W / 2 + sx * k, py = H / 2 + sy * k;
+    m.el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+    m.el.firstChild.style.transform = `rotate(${a.toFixed(3)}rad)`;
+    const lb = m.el.lastChild, lw = lb.offsetWidth || 60, lh = lb.offsetHeight || 22;
+    // 名前は三角より内側に（画面からはみ出さないように）
+    lb.style.left = `${(-sx * (lw / 2 + 16)).toFixed(1)}px`; lb.style.top = `${(-sy * (lh / 2 + 16)).toFixed(1)}px`;
+    const fade = Math.min(1, (m.until - t) / 450, (t - m.start) / 90 + 0.2);
+    m.el.style.opacity = (Math.max(0.35, Math.min(1, 0.4 + m.gain * 1.2)) * Math.max(0, fade)).toFixed(2);
+    m.el.classList.toggle('far', m.gain < 0.18);
+  }
+}
 function toast(msg) {
   // 試合中は画面の真ん中に文を出さない
   if (S.phase === 'game' || S.phase === 'countdown' || S.phase === 'prep') return;
@@ -4770,11 +4843,11 @@ function settingsOpen() { return !$('settingsModal').classList.contains('hidden'
 function closeSettings() { $('settingsModal').classList.add('hidden'); setDraft = null; }
 function draftChanged() {
   const s = S.lobby && S.lobby.settings;
-  return !!(s && setDraft && ['preset', 'time', 'npc', 'watchers', 'bots', 'map', 'bullets', 'regen'].some((k) => (setDraft[k] ?? 0) !== (s[k] ?? 0)));
+  return !!(s && setDraft && ['preset', 'time', 'npc', 'watchers', 'bots', 'map', 'bullets', 'regen', 'mute'].some((k) => (setDraft[k] ?? 0) !== (s[k] ?? 0)));
 }
 function applyDraft() {
   if (!S.host || !setDraft || !draftChanged()) return;
-  send({ t: 'settings', preset: setDraft.preset, time: setDraft.time, npc: setDraft.npc, watchers: setDraft.watchers, bots: setDraft.bots, map: setDraft.map, bullets: setDraft.bullets, regen: setDraft.regen });
+  send({ t: 'settings', preset: setDraft.preset, time: setDraft.time, npc: setDraft.npc, watchers: setDraft.watchers, bots: setDraft.bots, map: setDraft.map, bullets: setDraft.bullets, regen: setDraft.regen, mute: !!setDraft.mute });
 }
 function renderSettings() {
   const lb = S.lobby;
@@ -4787,11 +4860,13 @@ function renderSettings() {
   $('setWatchersV').textContent = `${d.watchers}人`;
   $('setBotsV').textContent = `${d.bots || 2}体`;
   $('setMapV').textContent = mapName(d.map);
+  $('setMuteV').textContent = d.mute ? 'オン' : 'オフ';
+  $('setMuteV').classList.toggle('on', !!d.mute);
   $('setBulletsV').textContent = `${d.bullets ?? RULES.bulletsMax}発`;
   $('setRegenV').textContent = `${d.regen ?? RULES.bulletRegen}秒で1発`;
   for (const el of document.querySelectorAll('#setPanel .stp')) {
     const k = el.dataset.k;
-    if (k === 'map') { el.children[0].disabled = el.children[2].disabled = !host; continue; }
+    if (k === 'map' || k === 'mute') { el.children[0].disabled = el.children[2].disabled = !host; continue; }
     const [lo, hi] = SET_LIMIT[k], v = d[k] ?? (k === 'bullets' ? RULES.bulletsMax : k === 'regen' ? RULES.bulletRegen : lo);
     el.children[0].disabled = !host || v <= lo;
     el.children[2].disabled = !host || v >= hi;
@@ -4829,6 +4904,7 @@ for (const el of document.querySelectorAll('#setPanel .stp')) el.addEventListene
     renderSettings();
     return;
   }
+  if (k === 'mute') { setDraft.mute = !setDraft.mute; renderSettings(); return; }   // ミュートモード：オン・オフを切りかえる
   if (k === 'regen') {
     // 回復の秒数は決まった段階で動く（10・15・20・23・30・40・50・60秒）
     const cur = setDraft.regen ?? RULES.bulletRegen;
@@ -4954,6 +5030,7 @@ function renderPrep() {
   $('piPlayers').textContent = inf.players ? `${inf.players}人（監視員 ${inf.watchers}人）` : '-';
   $('piNpc').textContent = inf.npc ?? '-';
   $('piTime').textContent = inf.time ? fmtTime(inf.time * 1000) : '-';
+  $('piMuteRow').classList.toggle('hidden', !S.muteMatch);
   const key = (p.choices || []).join(',');
   if (!isW && key && key !== S.prepKey) {
     S.prepKey = key; S.reelUntil = now() + 1400;
@@ -5167,6 +5244,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), cam: () => lastCam, draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

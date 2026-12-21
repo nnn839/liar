@@ -112,6 +112,14 @@
   上に「モード」（スタンダード／ソロ練習）。弾の数と回復は `G.settings.bullets`・`G.settings.regen`（はじめは `RULES.bulletsMax`＝3・`RULES.bulletRegen`＝23）。
   回復の秒数は 10・15・20・23・30・40・50・60 の段階で動く（main.js の `REGEN_STEPS`）。スマホの横画面でスクロールなしに収まるように詰めてある。
   変えた内容は下書きで、「OK」で決定・「閉じる」で取り消し（ホストだけ変えられる）。下に監視員希望と準備完了（1人なら「練習開始」）。
+- **ミュートモード**（ユーザーの希望。音が出せない時のため）：マッチ設定の左「マッチ」の「ミュートモード ＜ オン/オフ ＞」（`G.settings.mute`）。
+  試合は始まったときの値（core.js の `G.mute`）を phase の `mute` で配る。ロビーでは `S.lobby.settings.mute`、試合中は `S.muteMatch`（main.js の `muteOn()`）。
+  オンの部屋では音を鳴らさず（audio.js の `setMuted()`＝全体の音量0。タイトル画面では必ずオフ）、聞こえた音を画面のはしに出す：
+  audio.js の `play()`・`fartStart()`・`burstMusic()` が、位置のある音を `setSoundHook()` で main.js に知らせる（音を鳴らせない状態でも）→
+  main.js の `addSoundMark()`・`updateSoundMarks()`（DOM `#sndMarks`）。三角が音の方向（前＝画面の上・右＝右・うしろ＝下。画面の四角いふちにそって置く。
+  下は暴発ゲージの上）、そばに音の名前（`SND_TXT`。「プッ」「パチッ」「ゲェップ」「Fuck you!」「♪ ♪」など）。Hey! は金色。
+  大きさ（距離と壁）で濃さが変わる。自分の出した音・歩く足音・画面の音は出さない。同じ人の同じ音は1つにまとめる（10個まで）。
+  テスト：`dev/tests/mutetest.py`（3100 のサーバー。右の Hey!・うしろのげっぷ・左の拍手の位置、自分の音は出ない、ふつうの試合では出ない）。
 - スマホのボタン配置の初期値・ボタンごとの大きさ・情報の大きさは、オプションの画面で変えられる。
   配置は保菌者と監視員で別々（エディタ上の「保菌者／監視員」タブ。`OPT.layout`／`OPT.layoutW`、初期値 `DEFAULT_LAYOUT`／`DEFAULT_LAYOUT_W`、
   今どちらを使うかは `LAYROLE`）。監視員のボタンは ジャンプ・射撃・点呼（とスティック）だけ。
@@ -206,7 +214,7 @@ node dev/tests/chattest.mjs    # ロビーのチャット（長さ・回数・�
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`（`public/offline.html` を使う。
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`（`public/offline.html` を使う。
   `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）

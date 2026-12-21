@@ -832,6 +832,23 @@
   #cross::after { top: 9.25px; left: 0; height: 1.5px; width: 20px; background: linear-gradient(90deg, #fff 0 36%, transparent 36% 64%, #fff 64%); }
   /* ==== 頭の上の名前・チャットの吹き出し ==== */
   #nameTags { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+  /* ミュートモード：聞こえた音の方向（画面のはし）。外向きの三角と、音の名前 */
+  #sndMarks { position: fixed; inset: 0; pointer-events: none; z-index: 16; overflow: hidden; }   /* タッチのボタンより上（さわれない） */
+  body.titleOn #sndMarks { visibility: hidden; }
+  #sndMarks .sm { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform, opacity; }
+  #sndMarks .sm i { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; }
+  #sndMarks .sm i::before { content: ''; position: absolute; left: 4px; top: 1px; border-left: 9px solid transparent; border-right: 9px solid transparent;
+    border-bottom: 15px solid rgba(255,255,255,0.95); filter: drop-shadow(0 0 3px rgba(0,0,0,0.85)); }
+  #sndMarks .sm b { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; font: 900 15px/1.15 system-ui, -apple-system, "Hiragino Sans", sans-serif;
+    color: #fff; background: rgba(12,14,15,0.78); border-left: 3px solid var(--pRed); padding: 3px 9px 3px 7px; letter-spacing: 0.02em; }
+  #sndMarks .sm.far b { font-size: 12px; opacity: 0.85; }
+  #sndMarks .sm.hey b { background: var(--pGold); color: #111; border-left-color: #111; font-size: 19px; padding: 4px 12px 4px 10px; }
+  #sndMarks .sm.hey i::before { border-bottom-color: var(--pGold); }
+  #sndMarks .sm.pop b { animation: smPop 0.22s ease-out; }
+  @keyframes smPop { from { scale: 1.35; } to { scale: 1; } }
+  #setPanel .sHint { font-size: 11px; color: rgba(255,255,255,0.55); margin: -4px 0 6px; }
+  @media (max-height: 430px) { #setPanel .sHint { display: none; } }   /* スマホの横画面では説明を省いて、スクロールなしに収める */
+  #setMuteV.on { color: var(--pGold); }
   body.titleOn #nameTags, body.titleOn #chatBtn, body.titleOn #chatLog, body.titleOn #chatBar { visibility: hidden !important; }
   .nTag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; will-change: transform; }
   .nTag .nm { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: #f2efe8; background: rgba(12,14,15,0.72); padding: 2px 8px 2px 7px;
@@ -866,6 +883,7 @@
 <canvas id="view"></canvas>
 <!-- 頭の上の名前・チャットの吹き出し（ロビーは全員、試合中は同じ陣営の仲間だけ） -->
 <div id="nameTags"></div>
+<div id="sndMarks"></div>
 
 <div id="hud" class="hidden">
   <div id="vignette"></div><div id="vig2"></div><div id="dangerEdge"></div>
@@ -938,6 +956,8 @@
         <div class="sRow"><span>マップ</span><div class="stp" data-k="map"><button data-d="-1" aria-label="前のマップ">&lt;</button><b id="setMapV"></b><button data-d="1" aria-label="次のマップ">&gt;</button></div></div>
         <div class="sRow"><span>ラウンド時間</span><div class="stp" data-k="time"><button data-d="-1" aria-label="短く">&lt;</button><b id="setTimeV"></b><button data-d="1" aria-label="長く">&gt;</button></div></div>
         <div class="sRow"><span>NPC数</span><div class="stp" data-k="npc"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setNpcV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
+        <div class="sRow"><span>ミュートモード</span><div class="stp" data-k="mute"><button data-d="-1" aria-label="切りかえる">&lt;</button><b id="setMuteV"></b><button data-d="1" aria-label="切りかえる">&gt;</button></div></div>
+        <div class="sHint">音を出さずに遊ぶ：聞こえた音の方向を画面のはしに表示</div>
         <div class="sRow hidden" id="setBotsRow"><span>ボット数</span><div class="stp" data-k="bots"><button data-d="-1" aria-label="少なく">&lt;</button><b id="setBotsV"></b><button data-d="1" aria-label="多く">&gt;</button></div></div>
       </section>
       <section>
@@ -1031,6 +1051,7 @@
       <div class="pRow"><span>人数</span><b id="piPlayers"></b></div>
       <div class="pRow"><span>NPC</span><b id="piNpc"></b></div>
       <div class="pRow"><span>ラウンド時間</span><b id="piTime"></b></div>
+      <div class="pRow hidden" id="piMuteRow"><span>ミュートモード</span><b>オン（音の方向を表示）</b></div>
     </div>
     <div class="pMap">
       <div class="pTimerWrap"><div class="pSub">残り時間</div><div class="pTimer" id="prepTimer"></div><div class="pBar"><i id="prepBar"></i></div></div>

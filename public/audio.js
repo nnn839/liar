@@ -49,7 +49,7 @@ export function initAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     ctx = new AC();
     wake();
-    master = ctx.createGain(); master.gain.value = 0.85; master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.85; master.connect(ctx.destination);
     sfxBus = ctx.createGain(); sfxBus.connect(master);
     ambBus = ctx.createGain(); ambBus.gain.value = 0; ambBus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -66,6 +66,20 @@ export function initAudio() {
   } catch { ctx = null; }
 }
 export function setListener(x, z) { listener.x = x; listener.z = z; }
+// ミュートモード：音は出さず（全体の音量を0に）、鳴った音を main.js に知らせて、画面のはしに方向を出す
+let muted = false, soundHook = null;
+export function setMuted(on) {
+  on = !!on;
+  if (on === muted) return;
+  muted = on;
+  if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : 0.85, ctx.currentTime, 0.03);
+}
+export function isMuted() { return muted; }
+export function getListener() { return [listener.x, listener.z]; }
+export function setSoundHook(fn) { soundHook = fn; }
+// 位置のある音が「聞こえた」ときに知らせる（音を鳴らせない状態・ミュートでも知らせる）。gain は距離と壁で決まる大きさ（0〜1）
+function notify(name, x, z, gain, o) { if (soundHook && x !== undefined) { try { soundHook(name, x, z, gain, o || {}); } catch { /* 表示の失敗で音を止めない */ } } }
+export function hearGain(x, z, near, far) { return spatial(x, z, near, far).gain; }
 
 async function loadSamples() {
   if (samplesLoading) return;
@@ -255,12 +269,13 @@ const SNEEZE_AT = 1.6;
 const VOICE = { hey: 1, curse: 1, curseSoft: 1, rage: 1, sneezeS: 1, presneeze: 1, sneezeBig: 1, burp: 1, hiccup: 1 };
 
 export function play(name, x, z, opts = {}) {
-  if (!ctx) return;
   const near = opts.small ? 1.5 : opts.near || 4;
   const far = opts.small ? 9 : opts.far || 32;
   const sp = spatial(x, z, near, far);
   if (opts.minGain) sp.gain = Math.max(sp.gain, opts.minGain);
   if (sp.gain < 0.01) return;
+  notify(name, x, z, sp.gain, { ...opts, near, far, delay: (opts.delay || 0) + (name === 'sneezeBig' ? 0.2 : 0) });
+  if (!ctx) return;
   const t = ctx.currentTime + 0.01 + (opts.delay || 0);   // delay：動きに合わせて遅らせる秒数
   // くしゃみの暴発：「はっ…はっ…はぁっ」（前ぶれの声）のあと、SNEEZE_AT 秒ちょうどに「ハクション！」
   //  体が前に折れる動き・しぶき・周りが吹き飛ぶのも同じ時刻
@@ -291,6 +306,7 @@ export function play(name, x, z, opts = {}) {
 //  fart_long というファイルがあれば、それを流して離したところで止める
 const farts = new Map();
 export function fartStart(id, getPos) {
+  { const p = getPos(); notify('fartOn', p.x, p.z, spatial(p.x, p.z, 3, 26).gain, { id, getPos, near: 3, far: 26 }); }
   if (!ctx) return;
   fartStop(id, true);
   const t = ctx.currentTime + 0.01;
@@ -334,6 +350,7 @@ export function fartStart(id, getPos) {
   farts.set(id, { envG, nodes, iv, safety, t0: t, outG });
 }
 export function fartStop(id, quick = false) {
+  if (!quick && soundHook) { try { soundHook('fartOff', undefined, undefined, 0, { id }); } catch { /* */ } }
   const f = farts.get(id);
   if (!f || !ctx) return;
   farts.delete(id); clearInterval(f.iv); clearTimeout(f.safety);
@@ -354,7 +371,9 @@ const MELODIES = {
   beatbox: [0, 12, 0, 10, 0, 7, 5, 3],
 };
 export function burstMusic(sym, durMs, getPos) {
-  if (!ctx || !MUSIC_SYMS[sym]) return;
+  if (!MUSIC_SYMS[sym]) return;
+  { const p = getPos(); notify('music', p.x, p.z, spatial(p.x, p.z, 5, 34).gain, { getPos, dur: durMs / 1000, near: 5, far: 34 }); }
+  if (!ctx) return;
   const t0 = ctx.currentTime + 0.02, dur = durMs / 1000;
   const g = ctx.createGain(); g.gain.value = 0;
   const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 20000;
@@ -388,10 +407,9 @@ export function burstMusic(sym, durMs, getPos) {
 }
 // 口悪の暴発：しばらく怒鳴り続ける
 export function rageLoop(durMs, getPos) {
-  if (!ctx) return;
-  const end = ctx.currentTime + durMs / 1000;
+  const end = performance.now() + durMs;
   const next = () => {
-    if (!ctx || ctx.currentTime > end - 0.6) return;
+    if (performance.now() > end - 600) return;
     const p = getPos();
     play('rage', p.x, p.z, { near: 4, far: 30 });
     setTimeout(next, 1300 + Math.random() * 700);
@@ -431,7 +449,7 @@ export function setAmbience(level) {
 
 export function speakHey(x, z) {
   play('hey', x, z, { near: 6, far: 60, minGain: 0.35, vol: 1.3 });
-  if (hasSample('hey')) return;
+  if (hasSample('hey') || muted) return;
   try {
     if (!window.speechSynthesis) return;
     const sp = spatial(x, z, 6, 60);

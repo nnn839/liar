@@ -119,7 +119,7 @@ const players = new Map();   // token -> player
 let pidSeq = 1;
 const G = {
   phase: 'lobby',
-  settings: { preset: 'normal', time: PRESETS.normal.time, npc: PRESETS.normal.npc, watchers: 1, bots: opts.offline ? 2 : 0 },
+  settings: { preset: 'normal', time: PRESETS.normal.time, npc: PRESETS.normal.npc, watchers: 1, bots: opts.offline ? 2 : 0, mute: false },
   phaseEnd: 0, endsAt: 0, rollCdUntil: 0,
   npcs: [], seatTaken: new Map(), result: null, round: 0,
   map: 'lab',   // 今の試合のマップ（試合が始まるときに settings.map から決まる）
@@ -177,7 +177,8 @@ function broadcastLobby() { broadcast(lobbyInfo()); }
 function sendPhase(p) {
   if (!p.conn) return;
   const now = Date.now();
-  const msg = { t: 'phase', phase: G.phase, inGame: p.inGame, role: p.role, practice: !!G.practice, quit: !!p.quit, map: G.map };
+  const msg = { t: 'phase', phase: G.phase, inGame: p.inGame, role: p.role, practice: !!G.practice, quit: !!p.quit, map: G.map,
+    mute: (G.phase === 'lobby' ? G.settings.mute : G.mute) ? 1 : 0 };
   if (G.phase === 'prep' && p.inGame) {
     msg.choices = p.choices; msg.sym = p.sym; msg.block = p.spawnBlock; msg.picked = p.picked;
     msg.endsIn = G.phaseEnd - now;
@@ -318,6 +319,7 @@ function applySettings(m) {
   }
   if (Number.isFinite(m.watchers)) s.watchers = Math.max(1, Math.min(4, Math.round(m.watchers)));
   if (typeof m.map === 'string' && MAPS[m.map]) s.map = m.map;
+  if (typeof m.mute === 'boolean') s.mute = m.mute;   // ミュートモード（音を出さず、聞こえた方向を画面のはしに出す）
   if (Number.isFinite(m.bullets)) s.bullets = Math.max(1, Math.min(6, Math.round(m.bullets)));
   if (Number.isFinite(m.regen)) s.regen = Math.max(5, Math.min(60, Math.round(m.regen)));
   if (opts.offline && Number.isFinite(m.bots)) { s.bots = Math.max(1, Math.min(MAX_PLAYERS - 1, Math.round(m.bots))); syncBots(); }
@@ -682,6 +684,7 @@ function startPractice(p) {
 function startPrep(list, wFixed) {
   G.round++;
   G.map = MAPS[G.settings.map] ? G.settings.map : 'lab'; enterMap();
+  G.mute = !!G.settings.mute;   // 試合の間は、始まったときの設定のまま
   for (const p of players.values()) resetRoundState(p);
   for (const p of players.values()) p.quit = false;
   const n = list.length;

@@ -227,6 +227,7 @@ node dev/tests/mapcheck.mjs    # 席・自販機に行けるか、NPC の道（�
 node dev/tests/flykick.mjs     # 飛び蹴り（飛んでいる途中で当たる・音・待ち時間・試合中の姿）
 node dev/tests/chattest.mjs    # ロビーのチャット（長さ・回数・ロビーだけ）と、頭の上の名前の情報（cid・team）
 node dev/tests/meadowtest.mjs  # 草原（丘の高さ・丘と屋根で弾が止まる・丘のかげ・エリアの形から出発）
+node dev/tests/facetest.mjs    # 体の向き（yaw）・場所が描く体に入っているか（chars.js の root。前に地面の高さを足したとき、向きの部分を消して全員同じ向きになった）
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・

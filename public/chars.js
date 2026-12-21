@@ -816,7 +816,8 @@ export function drawChar(R, ch, time, lod = 0) {
     jz += 0.0035 * Math.sin(time * 47 + ph * 1.3) + 0.0015 * Math.sin(time * 91 + ph);
   }
 
-  const root = new Xf().t(ch.x + jx, (ch.y || 0) + (ch.gy || 0) + jy, ch.z + jz)   // gy：丘の地面の高さ（草原）.s(BODY_K).ry(ch.yaw || 0).t(P.x, P.y, P.z)
+  // gy：丘の地面の高さ（草原）
+  const root = new Xf().t(ch.x + jx, (ch.y || 0) + (ch.gy || 0) + jy, ch.z + jz).s(BODY_K).ry(ch.yaw || 0).t(P.x, P.y, P.z)
     .t(0, P.pivot, 0).ry(P.spin).rz(P.roll).rx(P.pitch).t(0, -P.pivot, 0);
 
   // 体：1枚の皮（服）と、長靴・手袋（黒）。骨の動きに合わせて曲げる

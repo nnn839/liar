@@ -816,7 +816,7 @@ export function drawChar(R, ch, time, lod = 0) {
     jz += 0.0035 * Math.sin(time * 47 + ph * 1.3) + 0.0015 * Math.sin(time * 91 + ph);
   }
 
-  const root = new Xf().t(ch.x + jx, (ch.y || 0) + jy, ch.z + jz).s(BODY_K).ry(ch.yaw || 0).t(P.x, P.y, P.z)
+  const root = new Xf().t(ch.x + jx, (ch.y || 0) + (ch.gy || 0) + jy, ch.z + jz)   // gy：丘の地面の高さ（草原）.s(BODY_K).ry(ch.yaw || 0).t(P.x, P.y, P.z)
     .t(0, P.pivot, 0).ry(P.spin).rz(P.roll).rx(P.pitch).t(0, -P.pivot, 0);
 
   // 体：1枚の皮（服）と、長靴・手袋（黒）。骨の動きに合わせて曲げる
@@ -936,5 +936,5 @@ function bodyMeshes(R) {
 // 床に落とす接地影（シャドウマップが使えないとき用）
 export function drawBlob(R, ch) {
   const s = 1.0 - Math.min(0.5, ch.y || 0);
-  R.draw('disc', new Xf().t(ch.x, 0.015, ch.z).s(s, 1, s).m, { c: [0, 0, 0], a: 0.3, u: 1 });
+  R.draw('disc', new Xf().t(ch.x, 0.015 + (ch.gy || 0), ch.z).s(s, 1, s).m, { c: [0, 0, 0], a: 0.3, u: 1 });
 }

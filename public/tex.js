@@ -1122,3 +1122,330 @@ export function labSignsTex() {
   });
   return c;
 }
+
+// ============================================================
+// 草原（屋外）の絵
+// ============================================================
+// くり返して貼るので、はしで切れないように、はみ出した分は反対側にも描く
+function wrapDraw(S, px, py, rad, fn) {
+  for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+    if (px + ox + rad < 0 || px + ox - rad > S || py + oy + rad < 0 || py + oy - rad > S) continue;
+    fn(px + ox, py + oy);
+  }
+}
+function mrnd(sd) { let s = sd; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
+// 草：上から見た短い草（6m でくり返す）。濃い所・明るい所・クローバー・小さな花
+export function grassTex() {
+  const S = 512, r = mrnd(4711);
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#6c8f3e'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 46; i++) {
+    const px = r() * S, py = r() * S, rad = 40 + r() * 120, k = r();
+    const col = k < 0.45 ? 'rgba(48,82,30,0.28)' : k < 0.8 ? 'rgba(150,170,70,0.22)' : 'rgba(120,120,60,0.2)';
+    wrapDraw(S, px, py, rad, (qx, qy) => { const g = x.createRadialGradient(qx, qy, 0, qx, qy, rad); g.addColorStop(0, col); g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); x.fillStyle = g; x.fillRect(qx - rad, qy - rad, rad * 2, rad * 2); });
+  }
+  // 草の葉（短い線）
+  x.lineCap = 'round';
+  for (let i = 0; i < 9000; i++) {
+    const px = r() * S, py = r() * S, a = r() * Math.PI * 2, l = 3 + r() * 7, k = r();
+    const g = Math.round(95 + r() * 70), rr = Math.round(g * (0.45 + 0.3 * r())), b = Math.round(g * (0.25 + 0.15 * r()));
+    x.strokeStyle = k < 0.12 ? `rgba(${rr + 60},${g + 40},${b + 20},0.55)` : `rgba(${rr},${g},${b},0.5)`;
+    x.lineWidth = 1 + r() * 1.4;
+    wrapDraw(S, px, py, l, (qx, qy) => { x.beginPath(); x.moveTo(qx, qy); x.lineTo(qx + Math.cos(a) * l, qy + Math.sin(a) * l); x.stroke(); });
+  }
+  // クローバーの小さなかたまり
+  for (let i = 0; i < 40; i++) {
+    const px = r() * S, py = r() * S;
+    for (let j = 0; j < 9; j++) {
+      const qx0 = px + (r() - 0.5) * 22, qy0 = py + (r() - 0.5) * 22;
+      wrapDraw(S, qx0, qy0, 4, (qx, qy) => { x.fillStyle = 'rgba(70,110,45,0.7)'; for (let k = 0; k < 3; k++) { const a = k * 2.1 + j; x.beginPath(); x.arc(qx + Math.cos(a) * 2.2, qy + Math.sin(a) * 2.2, 2.2, 0, 7); x.fill(); } });
+    }
+  }
+  // 小さな花（白・黄・うす紫）
+  for (let i = 0; i < 70; i++) {
+    const px = r() * S, py = r() * S, k = r();
+    x.fillStyle = k < 0.5 ? 'rgba(245,245,235,0.9)' : k < 0.8 ? 'rgba(240,210,70,0.9)' : 'rgba(190,170,230,0.9)';
+    wrapDraw(S, px, py, 3, (qx, qy) => { x.beginPath(); x.arc(qx, qy, 1.6 + r() * 1.2, 0, 7); x.fill(); });
+  }
+  noise(x, S, S, 16, false);
+  return c;
+}
+// アスファルト：細かい粒・つぎはぎ・ひび（4m でくり返す）
+export function asphaltTex() {
+  const S = 256, r = mrnd(733);
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#4b4c4e'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 10; i++) {
+    const px = r() * S, py = r() * S, w = 30 + r() * 70, h = 20 + r() * 50, v = r() < 0.5 ? 'rgba(30,30,32,0.35)' : 'rgba(110,110,108,0.18)';
+    wrapDraw(S, px, py, Math.max(w, h), (qx, qy) => { x.fillStyle = v; x.fillRect(qx, qy, w, h); });
+  }
+  for (let i = 0; i < 2600; i++) { const v = Math.round(40 + r() * 110); x.fillStyle = `rgba(${v},${v},${v - 4},0.55)`; x.fillRect(r() * S, r() * S, 1 + r() * 1.5, 1 + r() * 1.5); }
+  x.strokeStyle = 'rgba(15,15,16,0.55)'; x.lineWidth = 1;
+  for (let i = 0; i < 6; i++) {
+    let px = r() * S, py = r() * S;
+    x.beginPath(); x.moveTo(px, py);
+    for (let j = 0; j < 8; j++) { px += (r() - 0.5) * 30; py += (r() - 0.3) * 22; x.lineTo(px, py); }
+    x.stroke();
+  }
+  noise(x, S, S, 18);
+  return c;
+}
+// 砂利の小道（2.5m でくり返す）
+export function gravelTex() {
+  const S = 256, r = mrnd(919);
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#9a8f7c'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 2400; i++) {
+    const px = r() * S, py = r() * S, rad = 1 + r() * 3.2, v = Math.round(100 + r() * 110);
+    wrapDraw(S, px, py, rad, (qx, qy) => {
+      x.fillStyle = `rgba(${v + 8},${v},${v - 14},0.9)`; x.beginPath(); x.ellipse(qx, qy, rad, rad * (0.6 + r() * 0.4), r() * 3, 0, 7); x.fill();
+      x.fillStyle = 'rgba(40,34,26,0.25)'; x.beginPath(); x.ellipse(qx + 0.6, qy + 0.8, rad, rad * 0.5, 0, 0, Math.PI); x.fill();
+    });
+  }
+  noise(x, S, S, 14);
+  return c;
+}
+// 石の敷石（鐘楼の広場。4m でくり返す）
+export function paverTex() {
+  const S = 512, r = mrnd(2027);
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#6e6a63'; x.fillRect(0, 0, S, S);
+  const rows = 16, rh = S / rows;
+  for (let j = 0; j < rows; j++) {
+    const off = (j % 2) * (rh * 0.9);
+    for (let i = -1; i < 10; i++) {
+      const w = rh * 1.8, px = off + i * w, v = Math.round(150 + r() * 45), t = r() * 14 - 7;
+      x.fillStyle = `rgb(${v + t},${v - 4},${v - 12 - t})`;
+      x.fillRect(px + 2, j * rh + 2, w - 4, rh - 4);
+      x.fillStyle = 'rgba(255,255,255,0.08)'; x.fillRect(px + 2, j * rh + 2, w - 4, 3);
+      x.fillStyle = 'rgba(0,0,0,0.12)'; x.fillRect(px + 2, j * rh + rh - 5, w - 4, 3);
+    }
+  }
+  for (let i = 0; i < 30; i++) {
+    const px = r() * S, py = r() * S, rad = 20 + r() * 50;
+    wrapDraw(S, px, py, rad, (qx, qy) => { const g = x.createRadialGradient(qx, qy, 0, qx, qy, rad); g.addColorStop(0, 'rgba(60,70,40,0.16)'); g.addColorStop(1, 'rgba(60,70,40,0)'); x.fillStyle = g; x.fillRect(qx - rad, qy - rad, rad * 2, rad * 2); });
+  }
+  noise(x, S, S, 16);
+  return c;
+}
+// 家の下見板（横に重ねた板。色は素材の色で付ける。横2m・縦1.6m でくり返す）
+export function sidingTex() {
+  const S = 256, r = mrnd(55);
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#efefec'; x.fillRect(0, 0, S, S);
+  const n = 8, bh = S / n;
+  for (let j = 0; j < n; j++) {
+    const y0 = j * bh;
+    const g = x.createLinearGradient(0, y0, 0, y0 + bh);
+    g.addColorStop(0, 'rgba(255,255,255,0.0)'); g.addColorStop(0.75, 'rgba(0,0,0,0.04)'); g.addColorStop(0.92, 'rgba(0,0,0,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0.5)');
+    x.fillStyle = g; x.fillRect(0, y0, S, bh);
+    x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(0, y0, S, 1.5);
+    // 板のつなぎ目
+    const jx = r() * S;
+    x.fillStyle = 'rgba(0,0,0,0.22)'; x.fillRect(jx, y0, 1.5, bh);
+    // 木目とペンキのはがれ
+    for (let k = 0; k < 14; k++) { x.fillStyle = `rgba(0,0,0,${0.02 + r() * 0.03})`; x.fillRect(r() * S, y0 + r() * bh, 10 + r() * 40, 1); }
+    if (r() < 0.4) { x.fillStyle = 'rgba(120,110,95,0.25)'; x.fillRect(r() * S, y0 + bh * 0.3, 4 + r() * 10, 2 + r() * 3); }
+  }
+  // 下の方は雨のはね返りで少しよごれる（縦方向のくり返しは1.6m なので弱く）
+  noise(x, S, S, 8);
+  return c;
+}
+// 屋根のこけら板（アスファルトシングル。1.5m でくり返す。色は素材の色で）
+export function shingleTex() {
+  const S = 256, r = mrnd(808);
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#8a8a8a'; x.fillRect(0, 0, S, S);
+  const rows = 8, rh = S / rows;
+  for (let j = 0; j < rows; j++) {
+    const off = (j % 2) * 16;
+    for (let i = -1; i < 9; i++) {
+      const v = Math.round(120 + r() * 70), px = off + i * 32;
+      x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(px + 1, j * rh, 30, rh - 1);
+      x.fillStyle = 'rgba(0,0,0,0.45)'; x.fillRect(px + 1, j * rh + rh - 4, 30, 3);
+    }
+  }
+  for (let i = 0; i < 1500; i++) { x.fillStyle = `rgba(0,0,0,${r() * 0.25})`; x.fillRect(r() * S, r() * S, 1.5, 1.5); }
+  // こけ・よごれ
+  for (let i = 0; i < 8; i++) {
+    const px = r() * S, py = r() * S, rad = 14 + r() * 30;
+    wrapDraw(S, px, py, rad, (qx, qy) => { const g = x.createRadialGradient(qx, qy, 0, qx, qy, rad); g.addColorStop(0, 'rgba(70,80,40,0.25)'); g.addColorStop(1, 'rgba(70,80,40,0)'); x.fillStyle = g; x.fillRect(qx - rad, qy - rad, rad * 2, rad * 2); });
+  }
+  noise(x, S, S, 12);
+  return c;
+}
+// 家の中の壁紙（小さな模様。横1m・縦2.9m）
+export function wallpaperTex() {
+  const W = 256, H = 512, r = mrnd(31);
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#e7dfcc'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? 'rgba(160,130,90,0.08)' : 'rgba(255,255,255,0.12)'; x.fillRect(i * 32, 0, 16, H); }
+  for (let j = 0; j < 16; j++) for (let i = 0; i < 4; i++) {
+    const px = i * 64 + (j % 2) * 32 + 16, py = j * 32 + 16;
+    x.fillStyle = 'rgba(150,110,80,0.22)';
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; x.beginPath(); x.ellipse(px + Math.cos(a) * 4, py + Math.sin(a) * 4, 3.5, 2, a, 0, 7); x.fill(); }
+  }
+  noise(x, W, H, 7);
+  return c;
+}
+// 木の床（板の幅15cm。2m でくり返す）
+export function plankTex() {
+  const S = 256, r = mrnd(642);
+  const [c, x] = cv(S, S);
+  const n = 13, pw = S / n;
+  for (let i = 0; i < n; i++) {
+    let y = -r() * S;
+    while (y < S) {
+      const len = 70 + r() * 120, v = r();
+      x.fillStyle = `rgb(${Math.round(150 + v * 40)},${Math.round(104 + v * 30)},${Math.round(64 + v * 22)})`;
+      x.fillRect(i * pw, y, pw, len);
+      for (let k = 0; k < 6; k++) { x.fillStyle = `rgba(80,50,25,${0.08 + r() * 0.1})`; x.fillRect(i * pw + r() * pw, y, 1, len); }
+      x.fillStyle = 'rgba(40,25,12,0.6)'; x.fillRect(i * pw, y, pw, 1.5);
+      y += len;
+    }
+    x.fillStyle = 'rgba(40,25,12,0.55)'; x.fillRect(i * pw, 0, 1.2, S);
+  }
+  noise(x, S, S, 10);
+  return c;
+}
+// 外周のコンクリートの壁（横6m・縦8m）：型わくの線・セパ穴・雨のすじ・下のこけ
+export function concreteWallTex() {
+  const W = 512, H = 512, r = mrnd(4242);
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#b9b09d'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 40; i++) {
+    const px = r() * W, py = r() * H, rad = 30 + r() * 90, k = r();
+    const col = k < 0.5 ? 'rgba(90,84,70,0.12)' : 'rgba(230,225,210,0.14)';
+    wrapDraw(W, px, py, rad, (qx, qy) => { const g = x.createRadialGradient(qx, qy, 0, qx, qy, rad); g.addColorStop(0, col); g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); x.fillStyle = g; x.fillRect(qx - rad, qy - rad, rad * 2, rad * 2); });
+  }
+  noise(x, W, H, 20);
+  // 型わくの継ぎ目（横の線）と、パネルの縦の線
+  for (let j = 1; j < 4; j++) { x.fillStyle = 'rgba(70,64,52,0.35)'; x.fillRect(0, j * H / 4, W, 2); x.fillStyle = 'rgba(255,255,255,0.15)'; x.fillRect(0, j * H / 4 + 2, W, 1); }
+  x.fillStyle = 'rgba(70,64,52,0.4)'; x.fillRect(0, 0, 2, H);
+  // セパ穴
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+    const px = (i + 0.5) * W / 4, py = (j + 0.5) * H / 4;
+    x.fillStyle = 'rgba(60,55,45,0.55)'; x.beginPath(); x.arc(px, py, 4, 0, 7); x.fill();
+    x.fillStyle = 'rgba(255,255,255,0.2)'; x.beginPath(); x.arc(px + 1, py + 1, 4, 0, Math.PI); x.fill();
+  }
+  // 雨のすじ（上から）
+  for (let i = 0; i < 26; i++) {
+    const px = r() * W, l = 60 + r() * 260, w = 2 + r() * 10;
+    const g = x.createLinearGradient(0, 0, 0, l); g.addColorStop(0, 'rgba(70,62,48,0.3)'); g.addColorStop(1, 'rgba(70,62,48,0)');
+    x.fillStyle = g; x.fillRect(px, 0, w, l);
+  }
+  // 地面に近い所のよごれとこけ（テクスチャの下）
+  const g = x.createLinearGradient(0, H * 0.82, 0, H); g.addColorStop(0, 'rgba(80,90,50,0)'); g.addColorStop(1, 'rgba(70,82,40,0.45)');
+  x.fillStyle = g; x.fillRect(0, H * 0.82, W, H * 0.18);
+  return c;
+}
+// 鐘楼のレンガ（2m 四方でくり返す）
+export function brickTex() {
+  const S = 256, r = mrnd(1777);
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#b4ab9b'; x.fillRect(0, 0, S, S);
+  const rows = 26, rh = S / rows, bw = rh * 3;
+  for (let j = 0; j < rows; j++) {
+    const off = (j % 2) * bw / 2;
+    for (let i = -1; i < S / bw + 1; i++) {
+      const v = r(), px = off + i * bw;
+      x.fillStyle = `rgb(${Math.round(128 + v * 50)},${Math.round(58 + v * 26)},${Math.round(42 + v * 18)})`;
+      x.fillRect(px + 1, j * rh + 1, bw - 2, rh - 2);
+      if (r() < 0.15) { x.fillStyle = 'rgba(30,20,15,0.25)'; x.fillRect(px + 1, j * rh + 1, bw - 2, rh - 2); }
+    }
+  }
+  noise(x, S, S, 18);
+  return c;
+}
+// 空（ドームの内側に貼る）：下が地平線、上が天頂。遠くの青い丘・雲
+export function skyTex() {
+  const W = 1024, H = 512, r = mrnd(6060);
+  const [c, x] = cv(W, H);
+  let g = x.createLinearGradient(0, H, 0, 0);
+  g.addColorStop(0, '#c9d6df'); g.addColorStop(0.08, '#b9cddd'); g.addColorStop(0.3, '#8fb2d3'); g.addColorStop(0.7, '#5f8fc4'); g.addColorStop(1, '#4b7fbb');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // 雲（横に流れる白いかたまり）
+  for (let i = 0; i < 46; i++) {
+    const px = r() * W, py = H * (0.18 + r() * 0.55), sz = 20 + r() * 60, n = 6 + Math.floor(r() * 8);
+    for (let k = 0; k < n; k++) {
+      const qx0 = px + (r() - 0.5) * sz * 3, qy0 = py + (r() - 0.5) * sz * 0.5, rad = sz * (0.4 + r() * 0.6);
+      for (const ox of [-W, 0, W]) {
+        const qx = qx0 + ox; if (qx + rad < 0 || qx - rad > W) continue;
+        const cg = x.createRadialGradient(qx, qy0, 0, qx, qy0, rad);
+        cg.addColorStop(0, 'rgba(255,255,255,0.42)'); cg.addColorStop(0.6, 'rgba(248,250,252,0.2)'); cg.addColorStop(1, 'rgba(255,255,255,0)');
+        x.fillStyle = cg; x.beginPath(); x.ellipse(qx, qy0, rad, rad * 0.55, 0, 0, 7); x.fill();
+      }
+    }
+  }
+  // 遠くの丘（2段。かすんだ青緑）と、地平線のもや
+  const hills = (base, amp, col, seed) => {
+    const rr = mrnd(seed);
+    const ph = [rr() * 6, rr() * 6, rr() * 6];
+    x.fillStyle = col; x.beginPath(); x.moveTo(0, H);
+    for (let i = 0; i <= W; i += 4) {
+      const t = (i / W) * Math.PI * 2;
+      const y = base + amp * (0.55 * Math.sin(t * 2 + ph[0]) + 0.3 * Math.sin(t * 5 + ph[1]) + 0.15 * Math.sin(t * 11 + ph[2]));
+      x.lineTo(i, H - y);
+    }
+    x.lineTo(W, H); x.fill();
+  };
+  hills(H * 0.07, H * 0.035, '#93a9a3', 3);
+  hills(H * 0.045, H * 0.03, '#7d9787', 8);
+  g = x.createLinearGradient(0, H, 0, H * 0.8);
+  g.addColorStop(0, 'rgba(205,218,226,0.85)'); g.addColorStop(1, 'rgba(205,218,226,0)');
+  x.fillStyle = g; x.fillRect(0, H * 0.8, W, H * 0.2);
+  return c;
+}
+// 草原の看板をまとめた絵（4列×4段、1こま 256×128）
+//  0 LEMONADE・1 HOT DOGS・2 TACOS・3 BELL TOWER の銘板・4 急カーブ（黄色いひし形）・5 速度 25・6 PICNIC AREA・7 KEEP OUT
+//  8〜12 家の番号（12・28・34・41・57）・13 NO PARKING・14 BUS STOP・15 地図の看板
+export const MEADOW_SIGNS = ['lemonade', 'hotdog', 'tacos', 'plaque', 'curve', 'speed', 'picnic', 'keepout', 'n12', 'n28', 'n34', 'n41', 'n57', 'nopark', 'bus', 'map'];
+export function meadowSignsTex() {
+  const CW = 256, CH = 128;
+  const [c, x] = cv(CW * 4, CH * 4);
+  const cell = (k, fn) => { x.save(); x.translate((k % 4) * CW, Math.floor(k / 4) * CH); x.beginPath(); x.rect(0, 0, CW, CH); x.clip(); fn(); x.restore(); };
+  const banner = (k, bg, fg, txt, deco) => cell(k, () => {
+    x.fillStyle = bg; x.fillRect(0, 0, CW, CH);
+    x.fillStyle = 'rgba(255,255,255,0.25)'; x.fillRect(0, 8, CW, 6); x.fillRect(0, CH - 14, CW, 6);
+    x.fillStyle = fg; x.font = `900 52px ${FONT}`; x.textAlign = 'center'; x.fillText(txt, CW / 2, 84);
+    if (deco) deco();
+  });
+  banner(0, '#f3d34a', '#3a6b2a', 'LEMONADE', () => { x.fillStyle = '#3a6b2a'; x.font = `700 18px ${FONT}`; x.fillText('FRESH  •  COLD', CW / 2, 112); });
+  banner(1, '#c8342b', '#fff3d6', 'HOT DOGS', () => { x.fillStyle = '#fff3d6'; x.font = `700 18px ${FONT}`; x.fillText('SINCE 1987', CW / 2, 112); });
+  banner(2, '#1d8a7a', '#ffe08a', 'TACOS', () => { x.fillStyle = '#ffe08a'; x.font = `700 18px ${FONT}`; x.fillText('FOOD TRUCK', CW / 2, 112); });
+  cell(3, () => {
+    x.fillStyle = '#6b4a26'; x.fillRect(0, 0, CW, CH); x.fillStyle = '#c9a25a'; x.fillRect(6, 6, CW - 12, CH - 12); x.fillStyle = '#7a5a2e'; x.fillRect(12, 12, CW - 24, CH - 24);
+    x.fillStyle = '#f1d9a0'; x.textAlign = 'center'; x.font = `900 40px ${FONT}`; x.fillText('BELL TOWER', CW / 2, 66); x.font = `700 22px ${FONT}`; x.fillText('EST. 1911', CW / 2, 98);
+  });
+  cell(4, () => {
+    x.fillStyle = '#596067'; x.fillRect(0, 0, CW, CH);
+    x.save(); x.translate(CW / 2, CH / 2); x.rotate(Math.PI / 4);
+    x.fillStyle = '#111'; x.fillRect(-44, -44, 88, 88); x.fillStyle = '#f2c51b'; x.fillRect(-40, -40, 80, 80); x.restore();
+    x.strokeStyle = '#111'; x.lineWidth = 9; x.lineCap = 'round'; x.beginPath(); x.moveTo(118, 96); x.quadraticCurveTo(118, 54, 146, 48); x.stroke();
+    x.fillStyle = '#111'; x.beginPath(); x.moveTo(160, 44); x.lineTo(138, 34); x.lineTo(140, 60); x.fill();
+  });
+  cell(5, () => {
+    x.fillStyle = '#596067'; x.fillRect(0, 0, CW, CH);
+    x.fillStyle = '#fafafa'; x.fillRect(84, 6, 88, 116); x.strokeStyle = '#111'; x.lineWidth = 4; x.strokeRect(88, 10, 80, 108);
+    x.fillStyle = '#111'; x.textAlign = 'center'; x.font = `900 15px ${FONT}`; x.fillText('SPEED', CW / 2, 32); x.fillText('LIMIT', CW / 2, 50); x.font = `900 52px ${FONT}`; x.fillText('25', CW / 2, 104);
+  });
+  cell(6, () => {
+    x.fillStyle = '#5b3a1e'; x.fillRect(0, 0, CW, CH); x.strokeStyle = '#e9d8b0'; x.lineWidth = 4; x.strokeRect(8, 8, CW - 16, CH - 16);
+    x.fillStyle = '#e9d8b0'; x.textAlign = 'center'; x.font = `900 36px ${FONT}`; x.fillText('PICNIC AREA', CW / 2, 62); x.font = `700 18px ${FONT}`; x.fillText('PLEASE CLEAN UP', CW / 2, 96);
+  });
+  cell(7, () => { x.fillStyle = '#fafafa'; x.fillRect(0, 0, CW, CH); x.fillStyle = '#c8202a'; x.fillRect(0, 0, CW, 44); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = `900 30px ${FONT}`; x.fillText('DANGER', CW / 2, 33); x.fillStyle = '#111'; x.font = `900 34px ${FONT}`; x.fillText('KEEP OUT', CW / 2, 96); });
+  ['12', '28', '34', '41', '57'].forEach((n, i) => cell(8 + i, () => {
+    x.fillStyle = '#2b2b2b'; x.fillRect(0, 0, CW, CH); x.fillStyle = '#f4efe2'; x.fillRect(6, 6, CW - 12, CH - 12);
+    x.fillStyle = '#2b2b2b'; x.textAlign = 'center'; x.font = `900 64px ${FONT}`; x.fillText(n, CW / 2, 88);
+  }));
+  cell(13, () => { x.fillStyle = '#fafafa'; x.fillRect(0, 0, CW, CH); x.strokeStyle = '#c8202a'; x.lineWidth = 6; x.strokeRect(6, 6, CW - 12, CH - 12); x.fillStyle = '#c8202a'; x.textAlign = 'center'; x.font = `900 34px ${FONT}`; x.fillText('NO PARKING', CW / 2, 62); x.fillStyle = '#111'; x.font = `700 18px ${FONT}`; x.fillText('ANY TIME', CW / 2, 96); });
+  cell(14, () => { x.fillStyle = '#1f5fa8'; x.fillRect(0, 0, CW, CH); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = `900 44px ${FONT}`; x.fillText('BUS STOP', CW / 2, 78); });
+  cell(15, () => {
+    x.fillStyle = '#2f5a3a'; x.fillRect(0, 0, CW, CH); x.fillStyle = '#e8e2c8'; x.fillRect(10, 10, CW - 20, CH - 20);
+    x.strokeStyle = '#5c7a4a'; x.lineWidth = 8; x.beginPath(); x.ellipse(CW / 2, CH / 2, 70, 34, 0, 0, 7); x.stroke();
+    x.fillStyle = '#8a5a3a'; x.fillRect(CW / 2 - 6, CH / 2 - 6, 12, 12);
+    x.fillStyle = '#c8202a'; x.beginPath(); x.arc(CW / 2 + 52, CH / 2 + 18, 6, 0, 7); x.fill();
+    x.fillStyle = '#2f5a3a'; x.font = `900 14px ${FONT}`; x.textAlign = 'left'; x.fillText('YOU ARE HERE', CW / 2 + 62, CH / 2 + 24);
+  });
+  return c;
+}

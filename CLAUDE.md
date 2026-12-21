@@ -30,9 +30,15 @@
 - `public/core.js`：ゲームのルール本体 `createGame()`。サーバーとブラウザ（オフライン）で共用。
   1回呼ぶごとに独立した部屋。サーバーがルールの権限を持ち、移動だけはクライアントが決める。
 - `public/shared.js`：定数（`RULES`・`SYMPTOMS`・速度・`WALL_H`）とマップ（箱・回転した壁・円柱・弧の壁・NPC の道）。
-  **マップは2つ**：`buildLab()`（施設）と `buildHome()`（LIAR HOME）。`MAPS[id]` にまとめ、`useMap(id)` で
+  **マップは3つ**：`buildLab()`（施設）・`buildHome()`（LIAR HOME）・`buildMeadow()`（草原）。`MAPS[id]` にまとめ、`useMap(id)` で
   `BOXES`・`ZONES`・`SEATS`・`VENDING`・`DECOR` などの中身が入れかわる（ほかのファイルは同じ名前で読める）。
-  どちらも同じ広さ（x -32〜32, z -22〜22）・同じエリアの分け方（3列×2段）。`MAP_LIST` がマッチ設定の選択肢。
+  どれも同じ広さ（x -32〜32, z -22〜22）。施設と LIAR HOME はエリアが3列×2段の四角、`MAP_LIST` がマッチ設定の選択肢。
+  **草原だけ地面に高さがある**（丘）：`groundY(x,z)`（`MOUNDS` の小山。重なる所は高い方）・`hasGround()`。人の `y` は地面からの高さのまま
+  （サーバーもブラウザも）、描くとき・カメラ・弾の判定で地面の高さを足す（main.js の `gyAt()`、キャラは `ch.gy`、core.js の `onShoot`・ボットの弾）。
+  箱の `y0` は箱の真ん中の地面の高さ（`finishMap` が入れる）。`rayWallDist` は丘の地面と家の天井〜屋根（`DECOR.ceils`）でも止まる。
+  `segmentBlocked` は丘のかげも「見えない」にする。草原のエリアは四角でない（真ん中のだ円と5つの扇形）：`ZONES[k].poly`（ミニマップの多角形）と
+  名前の位置 `lx,lz`。出発の場所はエリアの形（`zoneOf`）で選ぶ。家は `house()`（壁 `hwall`・扉のすき間・`DECOR.houses`・`DECOR.ceils`）、
+  NPC の道に扉の内と外の点（`DECOR.navPts`。core.js の `buildNav` と mapcheck も使う）。
   LIAR HOME の飾り（床の通り道 `DECOR.path`・ラグ・壁の色・売り場の番号の看板・近道・通路の番号）は `DECOR` に入っている。
   `DECOR.busy` は NPC が集まりやすいエリアの重み（マーケットホール）。
 - `public/core.js`：試合が始まるとき（`startPrep`）に `G.map = settings.map`。サーバーには部屋がいくつもあるので、
@@ -43,8 +49,8 @@
   タイトルはいつも「施設」の駐車場（`SCENES.lab`・`LIGHTMAPS.lab`）。
   マップの見た目は `buildScene(id)`（共通部分＋施設だけの飾り）と、LIAR HOME の小物 `homeProp()`・飾り `buildHomeExtras()`。
   小さな形（箱・球・円柱・円すい・葉）は `makeBatcher()` で素材ごとに1つの形にまとめている（`addH`）。施設は箱と太さ0.5mまでの形だけ
-  （太い柱・ダクトはなめらかなまま）。低いポリゴンの形は `TMPL`。描く回数：施設 約440、LIAR HOME 約270。
-  頂点：施設 約26万、LIAR HOME 約38万（`__hl.draws()`・`__hl.verts()`・`__hl.topVerts(id)`）。
+  （太い柱・ダクトはなめらかなまま）。低いポリゴンの形は `TMPL`。描く回数：施設 約440、LIAR HOME 約270、草原 約165。
+  頂点：施設 約26万、LIAR HOME 約38万、草原 約30万（`__hl.draws()`・`__hl.verts()`・`__hl.topVerts(id)`）。
   **マップの細かい作り**：施設は `buildLabExtras()`、LIAR HOME は `buildHomeDetail()`（`buildHomeExtras()` のあと）。
   人がぶつかる所には置かない（壁・天井・床の上の平らなもの・もとからある家具や車の中だけ。当たり判定 `BOXES` は変えていない）。
   施設：監視カメラ（各エリア）、バックルーム＝コンセント・換気口・電線管・抜けた天井板と水じみ・床のしみ、
@@ -63,6 +69,11 @@
   LIAR HOME の飾り：つり下げランプ `homePendants()`（照明の売り場19番にたくさん）、クマ `homeBear()`・ハート `homeHeart()`、
   観葉植物 `homePlant()`（v：0 モンステラ・1 ゴムの木・2 サンスベリア・3 小鉢）、マネキン `homeMannequin()`。
   光の地図は `makeLightMap(id)`（マップごと。`R.useLightMap` で切りかえ）。
+  **草原の見た目**は `buildMeadowScene()`（`buildScene('meadow')` から。素材は `MM`）：丘の地面の網（平らな所は大きな四角）・道（`meadowRoadPts`）・
+  鐘楼・家（下見板・壁紙・窓・よろい戸・切妻屋根・えんとつ）・柱の上の小屋・鉄塔と電線・電柱・外周の壁と4つの鉄の門・壁の外の木・
+  当たり判定の箱ごとの物（`tree`・`ptable`・`stall`・`ftruck`・`statue`・`globe`・`scar`（丘にささった車）など。地面の高さに上げる `lift`）・草むらと花。
+  空は `drawSky()`（カメラといっしょに動くドーム、`skyTex`）、時計の針は `drawTowerClock()`。屋外なので `R.outdoor`（gl.js の `uOut`：写り込みが空）、
+  かすみは `MEADOW_FOG`。施設のうなり（環境音）は草原では流さない。草原の絵は tex.js の `grassTex` など（`m_*`。草原を選ぶと先に読みこむ）。
 - `public/gl.js`（WebGL1 の自前レンダラー）、`chars.js`（キャラの姿勢・アニメ）、`skel.js`、
   `bodymesh.js`（`dev/tools/bodygen.mjs` が作る。手で編集しない）、`tex.js`（看板・電光掲示板などの絵）、
   `icons.js`、`howto.js`＋`symdata.js`（遊び方の本）、`audio.js`（効果音）、`portrait.js`。
@@ -119,7 +130,8 @@
   main.js の `addSoundMark()`・`updateSoundMarks()`（DOM `#sndMarks`）。三角が音の方向（前＝画面の上・右＝右・うしろ＝下。画面の四角いふちにそって置く。
   下は暴発ゲージの上）、そばに音の名前（`SND_TXT`。「プッ」「パチッ」「ゲェップ」「Fuck you!」「♪ ♪」など）。Hey! は金色。
   大きさ（距離と壁）で濃さが変わる。自分の出した音・歩く足音・画面の音は出さない。同じ人の同じ音は1つにまとめる（10個まで）。
-  テスト：`dev/tests/mutetest.py`（3100 のサーバー。右の Hey!・うしろのげっぷ・左の拍手の位置、自分の音は出ない、ふつうの試合では出ない）。
+  **監視員の出した音は Hey! だけ出す**（ユーザーの希望。`soundByWatcher()`：銃の音、または音の場所にいちばん近い人が監視員 `type 'r'`）。
+  テスト：`dev/tests/mutetest.py`（3100 のサーバー。右の Hey!・うしろのげっぷ・左の拍手の位置、自分の音は出ない、監視員の銃・キックは出ない、ふつうの試合では出ない）。
 - スマホのボタン配置の初期値・ボタンごとの大きさ・情報の大きさは、オプションの画面で変えられる。
   配置は保菌者と監視員で別々（エディタ上の「保菌者／監視員」タブ。`OPT.layout`／`OPT.layoutW`、初期値 `DEFAULT_LAYOUT`／`DEFAULT_LAYOUT_W`、
   今どちらを使うかは `LAYROLE`）。監視員のボタンは ジャンプ・射撃・点呼（とスティック）だけ。
@@ -146,7 +158,10 @@
     `solveArm()` で手がそこへ来るように1回だけ計算する（`RIFLE_R`・`RIFLE_L`）。倒れた時・吹っ飛ぶ時は構えない。
   - 視野は横に約90度（`fpFov()`・`FP_HFOV`。縦の視野は画面の形から決める。横長のスマホで広がりすぎないように）。
   - 照準は細い十字（真ん中は少しあける）。時計は「03:56」（分:秒。真ん中の「:」は少し暗い）。
-- マップは「施設」と「LIAR HOME」。ロビーの PC のマッチ設定の「マップ ＜ ＞」でホストが選ぶ（はじめは施設）。
+- マップは「施設」「LIAR HOME」「草原」。ロビーの PC のマッチ設定の「マップ ＜ ＞」でホストが選ぶ（はじめは施設）。
+  草原（参考：OUTLIER の草原マップ）：真ん中に鐘楼、まわりの丘の上に中に入れる家が5けん、外周は高いコンクリートの壁と東西南北の大きな鉄の門、
+  起伏があって見晴らしがよい（遠くから見られやすい）。広すぎないように、ほかのマップと同じ広さ。エリアは 鐘楼（真ん中）・空の家（北東）・
+  ピクニック広場（北西）・屋台（西）・東屋（南）・銅像（東）。
   LIAR HOME は**屋内**の北欧風の大きな家具店（IKEA っぽさを強く。ただし本物の名前・ロゴは使わない。看板は自前のデザイン）。
   床の白い矢印と暗めの通り道で一方通行に1周：入口 → リビング（ソファの部屋・キッチン）→ ベッドルーム（ベッド・たんす・机）→
   レストラン → マーケットホール（棚でS字、13〜22番の売り場）→ セルフ倉庫（高い棚・通路番号）→ レジ → 出口。SHORTCUT のすき間あり。
@@ -211,6 +226,7 @@ node dev/tests/bottest.mjs     # ボット
 node dev/tests/mapcheck.mjs    # 席・自販機に行けるか、NPC の道（施設と LIAR HOME の両方）
 node dev/tests/flykick.mjs     # 飛び蹴り（飛んでいる途中で当たる・音・待ち時間・試合中の姿）
 node dev/tests/chattest.mjs    # ロビーのチャット（長さ・回数・ロビーだけ）と、頭の上の名前の情報（cid・team）
+node dev/tests/meadowtest.mjs  # 草原（丘の高さ・丘と屋根で弾が止まる・丘のかげ・エリアの形から出発）
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・

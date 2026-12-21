@@ -94,6 +94,7 @@ export const HALF_W = MAP_W / 2, HALF_D = MAP_D / 2;
 export const MAP_LIST = [
   { id: 'lab', name: '施設', en: 'FACILITY' },
   { id: 'home', name: 'LIAR HOME', en: 'LIAR HOME' },
+  { id: 'meadow', name: '草原', en: 'MEADOW' },
 ];
 // 今使っているマップの中身（useMap で入れかわる。ほかのファイルからは同じ名前で読める）
 export let ZONES, BLOCKS, BOXES, DOORS, HEADERS, ARCS, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, CEIL_LIGHTS, BENCHES, SEATS, VENDING, DECOR;
@@ -101,6 +102,9 @@ export let MAP_ID = 'lab';
 export const MAPS = {};
 let CUR = { zoneOf: () => null };
 export function zoneOf(x, z) { return CUR.zoneOf(x, z); }
+// 地面の高さ（屋外マップ「草原」の丘）。屋内のマップはいつも0。人の y は「地面からの高さ」で、描くときにこれを足す
+export function groundY(x, z) { return CUR.ground ? CUR.ground(x, z) : 0; }
+export function hasGround() { return !!CUR.ground; }
 
 // 障害物 {x,z,w,d,h,kind}（作っている最中のマップに足していく）
 const T = 0.3;
@@ -143,11 +147,11 @@ function arcWall(cx, cz, r, a0, a1, kind = 'iwall', h = WALL_H) {
 // 丸い柱
 const COL = (x, z, dia, kind, h = WALL_H) => BOXES.push({ x, z, w: dia, d: dia, h, kind, round: true });
 
-// マップを作りはじめる（zoneFn：その点がどのエリアか）
-function beginMap(zoneFn) {
+// マップを作りはじめる（zoneFn：その点がどのエリアか、ground：地面の高さ。屋内はなし＝0）
+function beginMap(zoneFn, ground = null) {
   BOXES = []; DOORS = []; HEADERS = []; ARCS = []; CEIL_LIGHTS = []; BENCHES = []; SEATS = []; VENDING = [];
   ZONES = {}; POOL = null; STAGE = null; ZONE_CUTS_X = []; ZONE_CUTS_Z = []; DECOR = {};
-  CUR = { zoneOf: zoneFn };
+  CUR = { zoneOf: zoneFn, ground };
 }
 // いす・自販機の当たり判定と座席を足して、マップを登録する
 function finishMap(id) {
@@ -171,8 +175,10 @@ function finishMap(id) {
     v.az = v.z + Math.cos(v.face) * 0.95;
   }
   // スポーン地点の選択はエリア単位
-  BLOCKS = Object.entries(ZONES).map(([zid, z]) => ({ id: zid, name: z.name, en: z.en, x0: z.x0, x1: z.x1, z0: z.z0, z1: z.z1 }));
-  MAPS[id] = { id, zoneOf: CUR.zoneOf, ZONES, BLOCKS, BOXES, DOORS, HEADERS, ARCS, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, CEIL_LIGHTS, BENCHES, SEATS, VENDING, DECOR };
+  BLOCKS = Object.entries(ZONES).map(([zid, z]) => ({ id: zid, name: z.name, en: z.en, x0: z.x0, x1: z.x1, z0: z.z0, z1: z.z1, poly: z.poly, lx: z.lx, lz: z.lz }));
+  // 丘の上の物は、その足もとの高さ（y0）から立つ（弾の当たり判定に使う）
+  if (CUR.ground) for (const b of BOXES) if (b.y0 === undefined) b.y0 = CUR.ground(b.x, b.z);
+  MAPS[id] = { id, zoneOf: CUR.zoneOf, ground: CUR.ground, ZONES, BLOCKS, BOXES, DOORS, HEADERS, ARCS, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, CEIL_LIGHTS, BENCHES, SEATS, VENDING, DECOR };
 }
 // 使うマップを切りかえる（サーバーでは部屋ごとに、処理の入口で呼ぶ）
 export function useMap(id) {
@@ -495,8 +501,227 @@ VENDING = [
 finishMap('home');
 }
 
+// ============================================================
+// マップ3「草原」（屋外。参考：OUTLIER の草原）
+//  真ん中に鐘楼（ベルタワー）。まわりの丘の上に民家（中に入って隠れられる）。外周はコンクリートの壁、東西南北に大きな鉄の門。
+//  丘の起伏があり見通しがよい（遠くから監視員に見られやすい）。広さはほかのマップと同じ（64m×44m）
+//  エリア：真ん中の楕円が「鐘楼」、まわりを角度で5つに分ける（北＝画面の上＝ -z）
+// ============================================================
+const MZ = { rx: 12.5, rz: 9.2, cuts: [25, 95, 160, 215, 295], keys: ['sky', 'picnic', 'stall', 'gazebo', 'statue'] };
+function meadowZone(x, z) {
+  if ((x / MZ.rx) ** 2 + (z / MZ.rz) ** 2 < 1) return 'tower';
+  let a = (Math.atan2(-z, x) * 180) / Math.PI;
+  if (a < MZ.cuts[0]) a += 360;
+  for (let i = MZ.cuts.length - 1; i >= 0; i--) if (a >= MZ.cuts[i]) return MZ.keys[i];
+  return MZ.keys[0];
+}
+// 丘：楕円の小山。真ん中の平らな所（p：半径の割合）から、なめらかに0まで下がる。重なる所は高い方
+const MOUNDS = [
+  { x: 19, z: -14, rx: 9.5, rz: 7.5, h: 2.6, p: 0.5 },     // 空の家の丘（いちばん高い）
+  { x: -12, z: -15.5, rx: 8.5, rz: 6.5, h: 2.0, p: 0.5 },  // ピクニック広場の丘の家
+  { x: -23, z: 14.5, rx: 8.5, rz: 7, h: 2.0, p: 0.5 },     // 屋台の南の丘の家
+  { x: -9, z: 16.5, rx: 7.5, rz: 5.5, h: 1.8, p: 0.5 },    // 東屋の西の丘の家
+  { x: 15, z: 16.5, rx: 8, rz: 5.5, h: 1.8, p: 0.5 },      // 銅像の南の丘の家
+  { x: 26, z: -6.5, rx: 5, rz: 3.8, h: 1.3, p: 0.22 },     // 車がささった小山
+  { x: 7, z: -18, rx: 4.6, rz: 3.6, h: 1.4, p: 0.3 },      // 高い小屋の小山
+  { x: -28.5, z: -5.2, rx: 3.6, rz: 2.8, h: 1.0, p: 0.2 }, // 西の小山
+];
+function meadowGround(x, z) {
+  let y = 0;
+  for (const m of MOUNDS) {
+    const q = Math.hypot((x - m.x) / m.rx, (z - m.z) / m.rz);
+    if (q >= 1) continue;
+    const u = q <= m.p ? 1 : (1 - q) / (1 - m.p);
+    const v = m.h * u * u * (3 - 2 * u);
+    if (v > y) y = v;
+  }
+  return y;
+}
+// ミニマップのエリアの形（多角形）と名前の位置
+function meadowZoneShapes() {
+  const deg = Math.PI / 180;
+  const ell = (a) => { const c = Math.cos(a * deg), s = Math.sin(a * deg), k = 1 / Math.hypot(c / MZ.rx, s / MZ.rz); return [c * k, -s * k]; };
+  const edge = (a) => { const c = Math.cos(a * deg), s = Math.sin(a * deg), k = Math.min(HALF_W / Math.max(1e-6, Math.abs(c)), HALF_D / Math.max(1e-6, Math.abs(s))); return [c * k, -s * k]; };
+  const corners = [[HALF_W, -HALF_D], [-HALF_W, -HALF_D], [-HALF_W, HALF_D], [HALF_W, HALF_D]].map(([x, z]) => [(Math.atan2(-z, x) * 180) / Math.PI, x, z]);
+  const out = {};
+  const ring = []; for (let a = 0; a < 360; a += 6) ring.push(ell(a));
+  out.tower = ring;
+  MZ.keys.forEach((k, i) => {
+    const a0 = MZ.cuts[i], a1 = i + 1 < MZ.cuts.length ? MZ.cuts[i + 1] : MZ.cuts[0] + 360;
+    const pts = [];
+    for (let a = a0; a < a1; a += 5) pts.push(ell(a));
+    pts.push(ell(a1), edge(a1));
+    const cs = corners.map(([ca, x, z]) => [ca < a0 ? ca + 360 : ca, x, z]).filter(([ca]) => ca > a0 && ca < a1).sort((p, q) => q[0] - p[0]);
+    for (const [, x, z] of cs) pts.push([x, z]);
+    pts.push(edge(a0));
+    out[k] = pts;
+  });
+  return out;
+}
+function buildMeadow() {
+beginMap(meadowZone, meadowGround);
+const SH = meadowZoneShapes();
+const lab = (a, f) => { const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180); return [c * f, -s * f]; };
+const Z = (name, en, k, a, f) => {
+  const pts = SH[k], xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+  const [lx, lz] = k === 'tower' ? [0, 5.2] : lab(a, f);
+  ZONES[k] = { name, en, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), poly: pts, lx, lz };
+};
+Z('鐘楼', 'BELL TOWER', 'tower');
+Z('空の家', 'SKY HOUSE', 'sky', 58, 20);
+Z('ピクニック広場', 'PICNIC', 'picnic', 128, 21);
+Z('屋台', 'FOOD STALL', 'stall', 187, 21);
+Z('東屋', 'GAZEBO', 'gazebo', 255, 15.5);
+Z('銅像', 'STATUE', 'statue', 340, 21);
+const G = meadowGround;
+DECOR = { mounds: MOUNDS, houses: [], ceils: [], roads: [], lamps: [], poles: [], fences: [], trees: [], grassSeed: 7, gates: [], signs: [], navPts: [] };
+
+// ---- 真ん中：鐘楼と石の広場 ----
+O(0, 0, 4.4, 4.4, 15, 'tower');
+for (const [x, z, f] of [[-4.6, -6.9, 0], [4.6, -6.9, 0], [-4.6, 6.9, Math.PI], [4.6, 6.9, Math.PI]]) BENCHES.push({ x, z, w: 2.1, d: 0.6, face: f, style: 'park' });
+O(-7.4, -2.6, 0.55, 0.55, 1.0, 'mbin'); O(7.4, 2.6, 0.55, 0.55, 1.0, 'mbin');
+
+// ---- 道：鐘楼のまわりの環状の道と、東西の門へのアスファルト。南北は砂利の小道 ----
+{
+  const ring = []; for (let a = 0; a <= 360; a += 6) ring.push([Math.cos(a * Math.PI / 180) * 14.5, Math.sin(a * Math.PI / 180) * 10.5]);
+  DECOR.roads.push({ pts: ring, w: 3.6, kind: 'asphalt', loop: true });
+  DECOR.roads.push({ pts: [[14.3, 0], [20, 0.6], [26, -0.4], [32.5, 0]], w: 3.6, kind: 'asphalt' });
+  DECOR.roads.push({ pts: [[-14.3, 0], [-20, -0.6], [-26, 0.4], [-32.5, 0]], w: 3.6, kind: 'asphalt' });
+  DECOR.roads.push({ pts: [[0, -10.3], [0.4, -16], [0, -22.5]], w: 2.2, kind: 'gravel' });
+  DECOR.roads.push({ pts: [[0, 10.3], [-0.4, 16], [0, 22.5]], w: 2.2, kind: 'gravel' });
+}
+
+// ---- 丘の上の民家（中に入れる）：壁は扉のすき間を空けて並べ、天井の高さを覚える（カメラが屋根を抜けないように）----
+// doors：[辺, 辺の真ん中からのずれ]（N＝-z の辺、S＝+z、W＝-x、E＝+x）
+function house(id, cx, cz, w, d, doors, opt = {}) {
+  const y0 = G(cx, cz), h = opt.h || 2.9, th = 0.2;
+  const gap = (side) => doors.filter((q) => q[0] === side).map((q) => [q[1], 1.4]);
+  const line = (axis, at, from, to, gaps) => {
+    const cuts = gaps.map(([c, gw]) => [c - gw / 2, c + gw / 2]).sort((a, b) => a[0] - b[0]);
+    let a = from;
+    for (const [g0, g1] of [...cuts, [to, to]]) {
+      if (g0 - a > 0.15) {
+        const mid = (a + g0) / 2, len = g0 - a;
+        BOXES.push(axis === 'x' ? { x: mid, z: at, w: len, d: th, h, kind: 'hwall', y0, house: id } : { x: at, z: mid, w: th, d: len, h, kind: 'hwall', y0, house: id });
+      }
+      a = g1;
+    }
+    for (const [c] of gaps) {   // c はもう世界の座標。NPC の道：扉の真ん中と、その内と外（まっすぐ通れるように）
+      DOORS.push(axis === 'x' ? { x: c, z: at } : { x: at, z: c });
+      for (const o of [-0.95, 0.95]) DECOR.navPts.push(axis === 'x' ? { x: c, z: at + o } : { x: at + o, z: c });
+    }
+  };
+  const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2;
+  line('x', z0, x0, x1, gap('N').map(([c, gw]) => [cx + c, gw]));
+  line('x', z1, x0, x1, gap('S').map(([c, gw]) => [cx + c, gw]));
+  line('z', x0, z0 + th / 2, z1 - th / 2, gap('W').map(([c, gw]) => [cz + c, gw]));
+  line('z', x1, z0 + th / 2, z1 - th / 2, gap('E').map(([c, gw]) => [cz + c, gw]));
+  // 屋根：棟（てっぺんの線）は長い辺にそう（roofYaw があれば向きを変える）。見た目の壁の高さ wallTop と屋根の高さ rise
+  const ridgeX = (w >= d) !== !!opt.roofYaw, span = ridgeX ? d : w, wallTop = y0 + (opt.tall ? 5.6 : h), rise = 0.5 * (span / 2 + 0.4);
+  DECOR.houses.push({ id, x: cx, z: cz, w, d, y: y0, h, doors, color: opt.color || 0, tall: !!opt.tall, ridgeX, wallTop, rise });
+  // 天井から屋根のてっぺんまで：カメラはここに入らない・弾もここで止まる
+  DECOR.ceils.push({ x0, x1, z0, z1, y: y0 + 2.75, top: wallTop + rise + 0.3 });
+  return { x0, x1, z0, z1, y0 };
+}
+// 家の中の物（当たり判定あり）
+const inside = (k, x, z, w, d, h, extra = {}) => O(x, z, w, d, h, k, { y0: G(x, z), ...extra });
+{
+  // 空の家（北東のいちばん高い丘・2階建ての見た目。中は1階だけ）
+  const H = house('sky', 19, -14, 7.0, 5.6, [['W', 0.6], ['E', -0.9]], { color: 0, tall: true, h: 2.9 });
+  inside('htable', 20.4, -14.3, 1.3, 0.8, 0.76); inside('hshelf', 21.2, -16.4, 1.8, 0.42, 1.9); inside('hshelf', 16.2, -16.4, 1.2, 0.42, 1.2, { tint: 1 });
+  BENCHES.push({ x: 18.3, z: -11.66, w: 2.1, d: 0.6, face: Math.PI, style: 'sofa', tint: 2 });
+  O(16.4, -10.6, 0.3, 0.3, 1.15, 'mailbox', { face: Math.PI / 2 });
+  // ピクニック広場の丘の家
+  house('picnic', -12, -15.5, 6.4, 5.2, [['S', 0.5], ['W', -0.6]], { color: 1 });
+  inside('htable', -11.4, -15.0, 1.2, 0.8, 0.76); inside('hshelf', -10.0, -17.75, 1.6, 0.42, 1.9, { tint: 2 });
+  BENCHES.push({ x: -13.0, z: -17.66, w: 2.1, d: 0.6, face: 0, style: 'sofa', tint: 4 });
+  O(-10.2, -12.3, 0.3, 0.3, 1.15, 'mailbox', { face: Math.PI });
+  // 屋台の南の丘の家
+  house('stallh', -23, 14.5, 6.4, 5.2, [['E', -0.4], ['W', 0.7]], { color: 2, roofYaw: Math.PI / 2 });
+  inside('htable', -22.4, 15.2, 1.2, 0.8, 0.76); inside('hshelf', -23.2, 16.75, 1.8, 0.42, 1.9);
+  BENCHES.push({ x: -24.4, z: 12.36, w: 2.1, d: 0.6, face: 0, style: 'sofa', tint: 1 });
+  O(-19.1, 12.6, 0.3, 0.3, 1.15, 'mailbox', { face: Math.PI / 2 });
+  // 東屋の西の丘の家
+  house('gazh', -9, 16.5, 6.0, 4.8, [['N', 0.4], ['W', 0.3]], { color: 3 });
+  inside('htable', -9.0, 16.3, 1.2, 0.8, 0.76); inside('hshelf', -7.0, 18.55, 1.4, 0.42, 1.9, { tint: 1 });
+  BENCHES.push({ x: -10.6, z: 18.44, w: 2.1, d: 0.6, face: Math.PI, style: 'sofa', tint: 3 });
+  O(-7.2, 13.6, 0.3, 0.3, 1.15, 'mailbox', { face: Math.PI });
+  // 銅像の南の丘の家
+  house('stath', 15, 16.5, 6.0, 4.8, [['N', -0.5], ['E', 0.4]], { color: 4 });
+  inside('htable', 15.0, 16.2, 1.2, 0.8, 0.76); inside('hshelf', 16.0, 18.55, 1.6, 0.42, 1.9, { tint: 2 });
+  BENCHES.push({ x: 13.3, z: 18.44, w: 2.1, d: 0.6, face: Math.PI, style: 'sofa', tint: 0 });
+  O(12.6, 13.6, 0.3, 0.3, 1.15, 'mailbox', { face: Math.PI });
+}
+
+// ---- 空の家：高い柱の上の小屋（見た目と柱だけ。上には登れない）・送電の鉄塔 ----
+for (const [x, z] of [[5.6, -19.2], [8.4, -19.2], [5.6, -16.6], [8.4, -16.6]]) COL(x, z, 0.24, 'stilt', 5.2);
+DECOR.stiltHouse = { x: 7, z: -17.9, w: 3.4, d: 3.0, y: G(7, -17.9) + 5.2 };
+O(27.8, -17.5, 3.0, 3.0, 16, 'pylon');
+
+// ---- ピクニック広場（北西）：テーブル・木・バーベキュー・敷物 ----
+for (const [x, z, r] of [[-25.5, -15.2, 0.2], [-21.6, -10.8, -0.3], [-27.2, -9.6, 0.5]]) O(x, z, 2.0, 1.7, 0.78, 'ptable', { rot: r });
+for (const [x, z] of [[-30.2, -19.6], [-19.8, -20.4], [-30.4, -13.4], [-17.6, -7.6]]) COL(x, z, 0.55, 'tree', 6.5);
+O(-28.6, -16.8, 0.9, 0.6, 1.0, 'bbq');
+BENCHES.push({ x: -23.2, z: -19.4, w: 2.1, d: 0.6, face: 0, style: 'park' });
+
+// ---- 屋台（西）：道ぞいの屋台とキッチンカー・テーブル ----
+O(-25.2, 5.4, 3.0, 2.0, 2.6, 'stall', { face: Math.PI, tint: 0 });
+O(-20.4, 5.4, 3.0, 2.0, 2.6, 'stall', { face: Math.PI, tint: 1 });
+O(-18.4, -5.0, 4.6, 2.1, 2.7, 'ftruck', { face: 0 });
+for (const [x, z] of [[-22.8, 8.8], [-18.2, 9.4], [-27.4, 8.6]]) COL(x, z, 0.8, 'ftable', 1.05);
+O(-14.6, -7.4, 1.0, 0.8, 1.3, 'ybox'); O(-29.6, 2.9, 0.55, 0.55, 1.0, 'mbin');
+
+// ---- 東屋（南）：木の東屋（柱・手すり・中にベンチ）と白い柵 ----
+{
+  const gx = 5, gz = 15.2, R = 2.5;
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; COL(gx + Math.cos(a) * R, gz + Math.sin(a) * R, 0.28, 'gpost', 3.0); }
+  for (let i = 0; i < 6; i++) {
+    if (i === 4 || i === 1) continue;   // 北と南の入口（柱のあいだがまっすぐ空く）
+    const a0 = (i / 6) * Math.PI * 2, a1 = a0 + Math.PI / 3;
+    segWall(gx + Math.cos(a0) * R, gz + Math.sin(a0) * R, gx + Math.cos(a1) * R, gz + Math.sin(a1) * R, 'grail', { h: 0.9 });
+  }
+  // ベンチは西と東の手すりに背中をつける（うしろにすき間を作らない）
+  BENCHES.push({ x: gx - 1.5, z: gz, w: 0.6, d: 1.6, face: Math.PI / 2, style: 'park' });
+  BENCHES.push({ x: gx + 1.5, z: gz, w: 0.6, d: 1.6, face: -Math.PI / 2, style: 'park' });
+  DECOR.gazebo = { x: gx, z: gz, r: R };
+}
+for (const [x0, z0, x1, z1] of [[-7.4, 21.2, -4.4, 21.2], [8.6, 21.0, 9.8, 18.6], [-19.0, 19.8, -16.0, 21.2]]) segWall(x0, z0, x1, z1, 'pfence', { h: 0.95 });
+
+// ---- 銅像（東）：台の上の銅像・天球儀・ベンチ・車がささった小山 ----
+O(24.5, 7.2, 2.2, 2.2, 1.3, 'statue');
+COL(20.6, 4.2, 0.7, 'globe', 2.8);
+BENCHES.push({ x: 24.5, z: 10.4, w: 2.1, d: 0.6, face: Math.PI, style: 'park' });
+O(26.0, -6.8, 1.9, 1.7, 2.6, 'scar');
+O(28.6, 16.2, 3.0, 3.0, 16, 'pylon');
+
+// ---- 街灯・電柱・道路標識・ごみ箱・黄色い箱 ----
+for (const [x, z] of [[11.2, -6.6], [-11.2, 6.6], [16.6, 2.6], [-16.6, -2.6], [26, 2.6], [-26, -2.6], [2.4, -13.4], [-2.4, 13.4]]) { COL(x, z, 0.2, 'lamp', 4.6); DECOR.lamps.push({ x, z }); }
+{
+  const ps = [];
+  for (let a = 20; a < 360; a += 52) ps.push([Math.cos(a * Math.PI / 180) * 17.6, Math.sin(a * Math.PI / 180) * 12.9]);
+  for (const [x, z] of ps) COL(x, z, 0.3, 'ppole', 7.4);
+  DECOR.poles = ps;
+}
+for (const [x, z, r] of [[11.6, 6.2, -0.6], [-11.6, -6.2, 2.5], [29.6, 2.8, 3.14]]) { COL(x, z, 0.12, 'rsign', 2.4); BOXES[BOXES.length - 1].face = r; }
+for (const [x, z] of [[9.8, -8.6], [-27.2, 19.6], [21.2, -2.8], [-6.4, -12.4]]) O(x, z, 1.0, 0.8, 1.3, 'ybox');
+
+// 自販機（各エリアに1台）
+VENDING = [
+  { x: -6.9, z: -4.0, face: Math.PI / 2 },
+  { x: 31.55, z: -10.6, face: -Math.PI / 2 },
+  { x: -31.55, z: -17.4, face: Math.PI / 2 },
+  { x: -31.55, z: 5.6, face: Math.PI / 2 },
+  { x: -2.6, z: 21.55, face: Math.PI },
+  { x: 31.55, z: 11.4, face: -Math.PI / 2 },
+];
+// 外周の門（飾り。開かない）
+DECOR.gates = [{ side: 'N', pos: 0 }, { side: 'S', pos: 0 }, { side: 'W', pos: 0 }, { side: 'E', pos: 0 }];
+finishMap('meadow');
+}
+
 buildLab();
 buildHome();
+buildMeadow();
 useMap('lab');
 
 // ---- ロビー（試合前の部屋：x -9〜9, z -6.5〜6.5。バックルーム風）----
@@ -601,6 +826,11 @@ export function segmentBlocked(x1, z1, x2, z2, minH = 1.7, pad = 0) {
     if (b.h < minH) continue;
     if (segBox(x1, z1, x2, z2, b, pad)) return true;
   }
+  // 丘（草原）：目の高さどうしを結んだ線が、とちゅうの地面の下に入ったら見えない
+  if (CUR.ground) {
+    const g = CUR.ground, ya = g(x1, z1) + 1.5, yb = g(x2, z2) + 1.5, L = Math.hypot(x2 - x1, z2 - z1), n = Math.ceil(L / 0.6);
+    for (let i = 1; i < n; i++) { const t = i / n; if (g(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t) > ya + (yb - ya) * t - 0.15) return true; }
+  }
   return false;
 }
 
@@ -654,9 +884,10 @@ export function rayWallDist(ox, oy, oz, dx, dy, dz, maxT) {
       const disc = B * B - 4 * A * C;
       if (disc < 0) continue;
       const t = (-B - Math.sqrt(disc)) / (2 * A);
-      if (t >= 0 && t < best) { const y = oy + dy * t; if (y >= 0 && y <= b.h) best = t; }
+      if (t >= 0 && t < best) { const y = oy + dy * t, y0 = b.y0 || 0; if (y >= y0 && y <= y0 + b.h) best = t; }
       continue;
     }
+    const y0 = b.y0 || 0;
     if (b.rot) {
       // ローカルに直したレイで調べる
       const c = Math.cos(b.rot), s = Math.sin(b.rot);
@@ -664,14 +895,23 @@ export function rayWallDist(ox, oy, oz, dx, dy, dz, maxT) {
       const ldx = c * dx - s * dz, ldz = s * dx + c * dz;
       const sv = [ox, oz, dx, dz];
       ox = lox; oz = loz; dx = ldx; dz = ldz;
-      test(-b.w / 2, b.w / 2, 0, b.h, -b.d / 2, b.d / 2);
+      test(-b.w / 2, b.w / 2, y0, y0 + b.h, -b.d / 2, b.d / 2);
       [ox, oz, dx, dz] = sv;
       continue;
     }
-    test(b.x - b.w / 2, b.x + b.w / 2, 0, b.h, b.z - b.d / 2, b.z + b.d / 2);
+    test(b.x - b.w / 2, b.x + b.w / 2, y0, y0 + b.h, b.z - b.d / 2, b.z + b.d / 2);
   }
-  // 床
-  if (dy < 0) { const t = -oy / dy; if (t >= 0 && t < best) best = t; }
+  // 家の天井と屋根（草原）：屋根の上から撃っても中の人には当たらない
+  if (CUR.ground && DECOR && DECOR.ceils) for (const c of DECOR.ceils) test(c.x0, c.x1, c.y, c.top || c.y + 2, c.z0, c.z1);
+  // 床（屋外のマップは丘の地面：少しずつ進んで、地面より下に入ったところ）
+  if (CUR.ground) {
+    let prev = 0;
+    for (let t = 0.25; t < best; t += 0.25) {
+      const x = ox + dx * t, z = oz + dz * t;
+      if (oy + dy * t < CUR.ground(x, z)) { best = Math.max(prev, t - 0.25); break; }
+      prev = t;
+    }
+  } else if (dy < 0) { const t = -oy / dy; if (t >= 0 && t < best) best = t; }
   return best;
 }
 

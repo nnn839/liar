@@ -9,6 +9,7 @@ import {
   poolFloorTex, poolWallTex, parkFloorTex, parkWallTex, atriumFloorTex,
   homeFloorTex, wareFloorTex, homeLogoTex, sectionSignTex, aisleSignTex, laneTex, homeSignTex, menuBoardTex, artTex, floorArrowTex,
   homeBoardsTex, priceTagsTex, artAtlasTex, labDecalTex, labSignsTex,
+  grassTex, asphaltTex, gravelTex, paverTex, sidingTex, shingleTex, wallpaperTex, plankTex, concreteWallTex, brickTex, skyTex, meadowSignsTex,
 } from './tex.js';
 import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic, setSoundHook, hearGain, getListener, isMuted } from './audio.js';
 import { ICONS } from './icons.js';
@@ -19,7 +20,7 @@ import {
   WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, PRESETS, BOXES, VENDING, BLOCKS, HALF_W, HALF_D, WALL_H, NPC_MIN, NPC_MAX,
   collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, ZONES, zoneOf,
   drunkAmount, drunkLurch, sweepCollide, rayWallDist, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
-  MAP_LIST, MAPS, useMap, DECOR, FLYK, segmentBlocked,
+  MAP_LIST, MAPS, useMap, DECOR, FLYK, segmentBlocked, groundY, hasGround,
 } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,6 +29,8 @@ const isTouch = params.has('touch') || matchMedia('(pointer: coarse)').matches;
 const OFFLINE = params.has('offline') || !!window.HL_OFFLINE;
 let reconnectTimer = null, connShowTimer = null, localGame = null;
 const now = () => performance.now();
+// 地面の高さ（草原の丘）。ロビーの部屋はいつも0（ロビーは別の場所）
+const gyAt = (x, z) => (S.phase === 'lobby' || !hasGround() ? 0 : groundY(x, z));
 // 押している最中のタッチボタンの「離した」処理（指を離した知らせが来なかった時に、まとめて離すため。タッチの所で使う）
 const heldUps = new Set();
 if (isTouch) document.body.classList.add('touch');
@@ -219,11 +222,18 @@ function loadTextures() {
     ...[0, 1, 2].map((k) => ['h_art' + k, () => R.texture(artTex(k))]),
     ['h_boards', () => R.texture(homeBoardsTex())], ['h_tags', () => R.texture(priceTagsTex())], ['h_arts', () => R.texture(artAtlasTex())],
     ...['lobby', 'setting', 'howto', 'tolab', 'bio', 'disinfect', 'exit', 'staff', 'wash', 'records'].map((k) => ['sign:' + k, () => R.texture(signTex(k))]),
+    // 草原
+    ['m_sky', () => R.texture(skyTex())], ['m_grass', () => R.texture(grassTex(), rep)], ['m_asphalt', () => R.texture(asphaltTex(), rep)], ['m_gravel', () => R.texture(gravelTex(), rep)],
+    ['m_paver', () => R.texture(paverTex(), rep)], ['m_siding', () => R.texture(sidingTex(), rep)], ['m_shingle', () => R.texture(shingleTex(), rep)], ['m_wallpaper', () => R.texture(wallpaperTex(), rep)],
+    ['m_plank', () => R.texture(plankTex(), rep)], ['m_concrete', () => R.texture(concreteWallTex(), rep)], ['m_brick', () => R.texture(brickTex(), rep)], ['m_signs', () => R.texture(meadowSignsTex())],
+    ...Object.entries(MAPS.meadow.ZONES).map(([k, z]) => ['zs_' + k, () => R.texture(zoneSignTex(z.name, z.en, '#24452f', 'MEADOW PARK', '#e9c46a', '#f3efe2'))]),
   ];
-  let i = 0;
   const step = () => {
-    if (i >= jobs.length) return;
-    const [key, make] = jobs[i++];
+    if (!jobs.length) return;
+    // 今のマップの絵を先に（草原は最後に並んでいるので、選ばれたら前へ）
+    let j = 0;
+    if (S.mapId === 'meadow') { const k = jobs.findIndex(([key]) => key.startsWith('m_') || MAPS.meadow.ZONES[key.slice(3)]); if (k >= 0) j = k; }
+    const [key, make] = jobs.splice(j, 1)[0];
     const t = make();
     if (key.startsWith('sign:')) SIGN[key.slice(5)] = t; else TEX[key] = t;
     for (const [mat, k] of texUsers) if (k === key) mat.tex = t;
@@ -2018,7 +2028,930 @@ function buildHomeDetail(B, custom, customD) {
   ART.flush(custom, 'hx_arts');
   DEC.flush(customD, 'hx_decals'); WET.flush(customD, 'hx_wet');
 }
+// ============================================================
+// 草原（屋外のマップ）：丘・鐘楼・丘の上の家・外周のコンクリートの壁と鉄の門
+// 地面は丘の高さ（groundY）。人も物もその上に立つ
+// ============================================================
+const MM = (() => {
+  const m = (c, s = 0.2, h = 20, extra = {}) => ({ c, s, h, ...extra });
+  return {
+    grass: useTex({ c: [1, 1, 1], s: 0.06, h: 8, tm: 2, ts: [1 / 6, 1 / 6], ns: 1 }, 'm_grass'),
+    asphalt: useTex({ c: [1, 1, 1], s: 0.18, h: 20, tm: 2, ts: [1 / 4, 1 / 4], ns: 1 }, 'm_asphalt'),
+    gravel: useTex({ c: [1, 1, 1], s: 0.05, h: 8, tm: 2, ts: [1 / 2.5, 1 / 2.5], ns: 1 }, 'm_gravel'),
+    paver: useTex({ c: [1, 1, 1], s: 0.25, h: 28, tm: 2, ts: [1 / 4, 1 / 4], ns: 1 }, 'm_paver'),
+    plank: useTex({ c: [1, 1, 1], s: 0.35, h: 40, r: 0.12, tm: 2, ts: [1 / 2, 1 / 2] }, 'm_plank'),
+    deck: useTex({ c: [0.86, 0.8, 0.72], s: 0.2, h: 20, tm: 2, ts: [1 / 2, 1 / 2] }, 'm_plank'),
+    wallpaper: useTex({ c: [1, 1, 1], s: 0.06, h: 10, tm: 3, ts: [1, 1 / 2.9] }, 'm_wallpaper'),
+    concrete: useTex({ c: [1, 1, 1], s: 0.05, h: 10, tm: 3, ts: [1 / 6, 1 / 8] }, 'm_concrete'),
+    brick: useTex({ c: [1, 1, 1], s: 0.08, h: 12, tm: 3, ts: [1 / 2, 1 / 2] }, 'm_brick'),
+    sky: useTex({ c: [1, 1, 1], u: 1, ns: 1 }, 'm_sky'),
+    signs: useTex({ c: [1, 1, 1], s: 0.3, h: 30, ns: 1 }, 'm_signs'),
+    clock: useTex({ c: [1, 1, 1], s: 0.4, h: 60, r: 0.2, ns: 1 }, 'clock'),
+    // 家の下見板の色（うすい緑・クリーム・白・うすい青・うすい黄）と屋根の色・よろい戸の色
+    siding: [[0.72, 0.84, 0.7], [0.95, 0.89, 0.74], [0.94, 0.94, 0.92], [0.72, 0.81, 0.9], [0.96, 0.88, 0.62]]
+      .map((c) => useTex({ c, s: 0.12, h: 18, tm: 3, ts: [1 / 2, 1 / 1.6] }, 'm_siding')),
+    roof: [[0.42, 0.43, 0.46], [0.5, 0.34, 0.27], [0.3, 0.42, 0.34], [0.27, 0.27, 0.3], [0.58, 0.3, 0.24]]
+      .map((c) => useTex({ c, s: 0.15, h: 16, tm: 4, ts: [1 / 1.5, 1 / 1.5] }, 'm_shingle')),
+    shutter: [m([0.2, 0.32, 0.26], 0.4, 40), m([0.32, 0.22, 0.16], 0.4, 40), m([0.18, 0.26, 0.4], 0.4, 40), m([0.5, 0.18, 0.16], 0.4, 40), m([0.24, 0.3, 0.22], 0.4, 40)],
+    trim: m([0.93, 0.93, 0.9], 0.3, 30),
+    trimGrey: m([0.7, 0.71, 0.7], 0.3, 30),
+    ceil: m([0.9, 0.89, 0.86], 0.05, 8, { e: [0.36, 0.35, 0.32] }),   // 天井は下からの光が弱いので少し明るく
+    glass: m([0.07, 0.09, 0.11], 1.4, 140, { r: 0.85 }),
+    glassIn: m([0.55, 0.65, 0.7], 0.8, 80, { r: 0.3, e: [0.2, 0.24, 0.26] }),
+    wood: m([0.55, 0.4, 0.26], 0.25, 24),
+    woodDark: m([0.33, 0.23, 0.15], 0.25, 24),
+    woodGrey: m([0.58, 0.54, 0.48], 0.12, 14),
+    pole: m([0.34, 0.27, 0.2], 0.1, 12, { b: 0.3 }),
+    iron: m([0.1, 0.1, 0.11], 0.6, 50, { r: 0.2 }),
+    rust: m([0.38, 0.22, 0.13], 0.3, 20),
+    stone: m([0.7, 0.67, 0.61], 0.15, 16),
+    stoneDark: m([0.5, 0.48, 0.45], 0.12, 14),
+    bronze: m([0.45, 0.33, 0.18], 1.0, 70, { r: 0.4 }),
+    patina: m([0.38, 0.55, 0.48], 0.4, 30, { r: 0.15 }),
+    copper: m([0.4, 0.58, 0.5], 0.35, 30, { r: 0.12 }),
+    yellow: m([0.95, 0.74, 0.1], 0.5, 40, { r: 0.1 }),
+    green: m([0.13, 0.27, 0.19], 0.6, 50, { r: 0.2 }),
+    galv: m([0.6, 0.62, 0.63], 0.8, 60, { r: 0.3 }),
+    insul: m([0.72, 0.76, 0.78], 1.0, 80, { r: 0.35 }),
+    wire: m([0.05, 0.05, 0.05], 0.3, 20),
+    black: m([0.07, 0.07, 0.08], 0.5, 40, { r: 0.15 }),
+    red: m([0.72, 0.12, 0.1], 0.6, 50, { r: 0.2 }),
+    white: m([0.92, 0.92, 0.9], 0.3, 30),
+    carPaint: m([0.45, 0.1, 0.08], 0.6, 60, { r: 0.12 }),
+    dirt: m([0.36, 0.28, 0.19], 0.05, 8, { b: 0.4 }),
+    bark: m([0.3, 0.23, 0.17], 0.08, 10, { b: 0.5 }),
+    leaf: [m([0.2, 0.37, 0.14], 0.15, 12, { b: 0.6 }), m([0.27, 0.45, 0.17], 0.15, 12, { b: 0.6 }), m([0.15, 0.29, 0.11], 0.15, 12, { b: 0.6 })],
+    blade: [m([0.33, 0.48, 0.18], 0.08, 10, { ns: 1 }), m([0.43, 0.55, 0.22], 0.08, 10, { ns: 1 }), m([0.6, 0.6, 0.3], 0.08, 10, { ns: 1 })],
+    flower: [m([0.95, 0.95, 0.9], 0.1, 10, { ns: 1 }), m([0.96, 0.8, 0.2], 0.1, 10, { ns: 1 }), m([0.62, 0.48, 0.82], 0.1, 10, { ns: 1 })],
+    lineY: m([0.95, 0.74, 0.12], 0.3, 30, { ns: 1 }),
+    lineW: m([0.9, 0.9, 0.88], 0.3, 30, { ns: 1 }),
+    curb: m([0.62, 0.6, 0.56], 0.1, 12, { ns: 1 }),
+    shoulder: m([0.42, 0.36, 0.27], 0.04, 6, { ns: 1 }),
+    lampOff: m([0.95, 0.93, 0.85], 1.0, 80, { e: [0.25, 0.23, 0.18] }),
+    porch: m([1, 0.93, 0.75], 0.6, 60, { e: [0.55, 0.48, 0.32] }),
+    awning: [m([0.86, 0.2, 0.16], 0.15, 12), m([0.16, 0.5, 0.3], 0.15, 12), m([0.94, 0.94, 0.9], 0.15, 12)],
+    truck: m([0.9, 0.9, 0.86], 0.8, 70, { r: 0.3 }),
+    truckTeal: m([0.12, 0.52, 0.48], 0.8, 70, { r: 0.3 }),
+  };
+})();
+// 空のドーム（カメラといっしょに動く。いちばん先に、奥行きを書かずに描く）
+let SKY_MESH = false;
+function drawSky(cam) {
+  if (!SKY_MESH) {
+    const g = newGeo(), NL = 40, NA = 12;
+    const P = (i, j) => { const az = (i / NL) * Math.PI * 2, el = -0.35 + (j / NA) * (Math.PI / 2 + 0.35); return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az), i / NL, Math.max(0, Math.sin(Math.max(0, el)) ** 0.8)]; };
+    for (let i = 0; i < NL; i++) for (let j = 0; j < NA; j++) {
+      const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1);
+      const n = (p) => [-p[0], -p[1], -p[2]];
+      quadPush(g, a.slice(0, 3), b.slice(0, 3), c.slice(0, 3), d.slice(0, 3), n(a), n(b), n(c), n(d), [a[3], a[4]], [b[3], b[4]], [c[3], c[4]], [d[3], d[4]]);
+    }
+    R.addMesh('meadow:sky', g); SKY_MESH = true;
+  }
+  if (!MM.sky.tex) return;
+  R.blend(true);
+  R.draw('meadow:sky', new Xf().t(cam.pos[0], cam.pos[1] - 2, cam.pos[2]).s(70, 70, 70).m, MM.sky);
+  R.blend(false);
+}
+// 鐘楼の時計の針（4面）
+function drawTowerClock() {
+  const d = new Date();
+  const h = ((d.getHours() % 12) + d.getMinutes() / 60) / 12 * Math.PI * 2, m = d.getMinutes() / 60 * Math.PI * 2;
+  for (let k = 0; k < 4; k++) {
+    const base = () => new Xf().t(0, 7.75, 0).ry(k * Math.PI / 2).t(0, 0, 2.36);
+    R.draw('box', base().rz(-h).t(0, 0.2, 0).s(0.07, 0.42, 0.02).m, MM.black);
+    R.draw('box', base().rz(-m).t(0, 0.3, 0).s(0.05, 0.62, 0.02).m, MM.black);
+  }
+}
+// 草原の道を細かい点の列にする（曲がった所はなめらかに）
+function meadowRoadPts(rd) {
+  const P = rd.pts, out = [];
+  const n = rd.loop ? P.length - 1 : P.length - 1;
+  for (let i = 0; i < n; i++) {
+    const p0 = P[rd.loop ? (i - 1 + n) % n : Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[rd.loop ? (i + 2) % n : Math.min(P.length - 1, i + 2)];
+    const segs = Math.max(1, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 0.8));
+    for (let k = 0; k < segs; k++) {
+      const t = k / segs, t2 = t * t, t3 = t2 * t;
+      const cr = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([cr(p0[0], p1[0], p2[0], p3[0]), cr(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  out.push(rd.loop ? out[0].slice() : P[P.length - 1].slice());
+  return out;
+}
+function buildMeadowScene() {
+  const id = 'meadow';
+  useMap(id);
+  const draws = [];
+  const add = (mesh, xf, mat) => draws.push([mesh, xf.m, mat]);
+  const decals = draws.decals = [];
+  const custom = (name, g, mat) => { name = id + ':' + name; if (R) R.addMesh(name, g); add(name, new Xf(), mat); };
+  const customD = (name, g, mat) => { name = id + ':' + name; if (R) R.addMesh(name, g); decals.push([name, new Xf().m, mat]); };
+  const G = groundY;
+  let sd = 9091;
+  const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+  // 小さな形は素材ごとにまとめる（B）。絵のある箱は TB に（座標で絵を貼る素材）。自分で作る形は GEO
+  const bat = makeBatcher(), TB = makeBatcher();
+  const B = (mesh, xf, mat) => { if (bat.ok(mat)) { if (mesh === 'box') return bat.box(xf, mat); if (TMPL[mesh]) return bat.geo(mesh, xf, mat); } add(mesh, xf, mat); };
+  const T = (xf, mat) => TB.box(xf, mat);
+  const lift = (fn, y) => (mesh, xf, mat) => { xf.m[13] += y; fn(mesh, xf, mat); };
+  const geos = new Map();
+  const GEO = (mat) => { let g = geos.get(mat); if (!g) geos.set(mat, g = newGeo()); return g; };
+  const stick = (x0, y0, z0, x1, y1, z1, r, mat) => homeStick(B, x0, y0, z0, x1, y1, z1, r, mat);
+  const SG = makeAtlas(MM.signs, 4, 4), DEC = makeAtlas(LX.decal, 4, 4), WET = makeAtlas(LX.wet, 4, 4), ART = makeAtlas(HM.arts, 3, 2);
+  const sign = (xf, cell, both = false) => SG.quad(xf, cell, both);
+  // 垂れ下がった線（電線）：a から b へ、真ん中が sag だけ下がる
+  const wire = (a, b, sag, r = 0.012, mat = MM.wire, n = 8) => {
+    let p = a;
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
+      stick(p[0], p[1], p[2], q[0], q[1], q[2], r, mat); p = q;
+    }
+  };
+
+  // ---- 地面：丘の形の網（平らな所は大きな四角でまとめる）と、壁の外の平らな草地 ----
+  {
+    const g = newGeo(), st = 0.5, x0 = -34, z0 = -24, nx = 136, nz = 96, BLK = 4;
+    const H = (i, j) => G(x0 + i * st, z0 + j * st);
+    const nrm = (x, z) => { const e = 0.12, dx = (G(x + e, z) - G(x - e, z)) / (2 * e), dz = (G(x, z + e) - G(x, z - e)) / (2 * e), l = Math.hypot(dx, 1, dz); return [-dx / l, 1 / l, -dz / l]; };
+    const UP = [0, 1, 0], uv = [0, 0];
+    for (let bj = 0; bj < nz; bj += BLK) for (let bi = 0; bi < nx; bi += BLK) {
+      let flat = true;
+      for (let j = bj; j <= bj + BLK && flat; j++) for (let i = bi; i <= bi + BLK; i++) if (H(i, j) > 1e-4) { flat = false; break; }
+      if (flat) {
+        const xa = x0 + bi * st, xb = x0 + (bi + BLK) * st, za = z0 + bj * st, zb = z0 + (bj + BLK) * st;
+        quadPush(g, [xa, 0, za], [xb, 0, za], [xb, 0, zb], [xa, 0, zb], UP, UP, UP, UP, uv, uv, uv, uv);
+        continue;
+      }
+      for (let j = bj; j < bj + BLK; j++) for (let i = bi; i < bi + BLK; i++) {
+        const xa = x0 + i * st, xb = xa + st, za = z0 + j * st, zb = za + st;
+        const A = [xa, H(i, j), za], Bv = [xb, H(i + 1, j), za], C = [xb, H(i + 1, j + 1), zb], D = [xa, H(i, j + 1), zb];
+        quadPush(g, A, Bv, C, D, nrm(xa, za), nrm(xb, za), nrm(xb, zb), nrm(xa, zb), uv, uv, uv, uv);
+      }
+    }
+    // 壁の外（門のすき間から見える）
+    for (const [xa, xb, za, zb] of [[-90, 90, -90, -24], [-90, 90, 24, 90], [-90, -34, -24, 24], [34, 90, -24, 24]]) quadPush(g, [xa, -0.01, za], [xb, -0.01, za], [xb, -0.01, zb], [xa, -0.01, zb], UP, UP, UP, UP, uv, uv, uv, uv);
+    custom('ground', g, MM.grass);
+  }
+
+  // ---- 道：アスファルト（黄色い2本線・白いふちの線）と砂利の小道。道のはしは土 ----
+  const roadPts = [];
+  {
+    const ribbon = (pts, w, off, dy, mat, keep = () => true) => {
+      const g = GEO(mat), UP = [0, 1, 0], uv = [0, 0];
+      const side = (i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; };
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (!keep(pts[i]) || !keep(pts[i + 1])) continue;
+        const s0 = side(i), s1 = side(i + 1), p0 = pts[i], p1 = pts[i + 1];
+        const P = (p, s, o) => { const x = p[0] + s[0] * o, z = p[1] + s[1] * o; return [x, G(x, z) + dy, z]; };
+        quadPush(g, P(p0, s0, off - w / 2), P(p1, s1, off - w / 2), P(p1, s1, off + w / 2), P(p0, s0, off + w / 2), UP, UP, UP, UP, uv, uv, uv, uv);
+      }
+    };
+    for (const rd of DECOR.roads) {
+      const pts = meadowRoadPts(rd);
+      roadPts.push({ pts, w: rd.w, kind: rd.kind });
+      ribbon(pts, rd.w + 0.7, 0, 0.018, MM.shoulder);
+      ribbon(pts, rd.w, 0, 0.03, rd.kind === 'asphalt' ? MM.asphalt : MM.gravel);
+      if (rd.kind !== 'asphalt') continue;
+      // 線は、ほかの道と重なる所と横断歩道の所では引かない
+      const keep = rd.loop ? (p) => Math.abs(p[0]) > 2.2 && !(Math.abs(p[1]) < 3 && Math.abs(p[0]) > 12.5) : (p) => Math.abs(p[0]) > 17.2;
+      for (const o of [-0.09, 0.09]) ribbon(pts, 0.1, o, 0.038, MM.lineY, keep);
+      for (const o of [-1, 1]) ribbon(pts, 0.1, o * (rd.w / 2 - 0.2), 0.038, MM.lineW, keep);
+    }
+    // 横断歩道（環状の道と南北の小道が交わる所）
+    for (const sz of [-1, 1]) {
+      const zc = sz * 10.5;
+      for (let i = -3; i <= 3; i++) B('box', new Xf().t(i * 0.5, G(i * 0.5, zc) + 0.035, zc).s(0.3, 0.012, 3.0), MM.lineW);
+    }
+  }
+  const onRoad = (x, z, pad) => roadPts.some((r) => { for (let i = 0; i < r.pts.length - 1; i += 1) { const a = r.pts[i]; if (Math.abs(a[0] - x) < r.w / 2 + pad + 0.8 && Math.abs(a[1] - z) < r.w / 2 + pad + 0.8 && Math.hypot(a[0] - x, a[1] - z) < r.w / 2 + pad) return true; } return false; });
+
+  // ---- 鐘楼の広場：石の敷石（だ円）とふちの石 ----
+  const PLZ = { rx: 9.0, rz: 8.1 };
+  {
+    const g = GEO(MM.paver), e = GEO(MM.curb), UP = [0, 1, 0], uv = [0, 0], N = 72;
+    for (let i = 0; i < N; i++) {
+      const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
+      const P = (a, k) => { const x = Math.cos(a) * PLZ.rx * k, z = Math.sin(a) * PLZ.rz * k; return [x, G(x, z) + 0.026, z]; };
+      triPush(g, [0, 0.026, 0], P(a0, 1), P(a1, 1), UP, UP, UP, uv, uv, uv);
+      const Q = (a, k, dy) => { const p = P(a, k); p[1] += dy; return p; };
+      quadPush(e, Q(a0, 1, 0.004), Q(a1, 1, 0.004), Q(a1, 1.045, 0.004), Q(a0, 1.045, 0.004), UP, UP, UP, UP, uv, uv, uv, uv);
+    }
+  }
+
+  // ---- 鐘楼 ----
+  {
+    const BT = 4.4, h0 = 0.45, h1 = 9.2, h2 = 12.5;
+    T(new Xf().t(0, h0 / 2 - 0.2, 0).s(5.2, h0 + 0.4, 5.2), MM.stone);
+    B('box', new Xf().t(0, h0 + 0.02, 0).s(4.7, 0.06, 4.7), MM.stoneDark);
+    T(new Xf().t(0, (h0 + h1) / 2, 0).s(BT, h1 - h0, BT), MM.brick);
+    // 角の石（交互に長い・短い）と帯の石
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) for (let i = 0; i < 26; i++) {
+      const y = h0 + 0.17 + i * 0.335, long = i % 2 === 0;
+      B('box', new Xf().t(sx * (BT / 2 - (long ? 0.2 : 0.14) + 0.02), y, sz * (BT / 2 - (long ? 0.14 : 0.2) + 0.02)).s(long ? 0.44 : 0.32, 0.3, long ? 0.32 : 0.44), MM.stone);
+    }
+    for (const y of [3.4, 6.55]) B('box', new Xf().t(0, y, 0).s(BT + 0.14, 0.2, BT + 0.14), MM.stone);
+    B('box', new Xf().t(0, h1 + 0.05, 0).s(BT + 0.3, 0.3, BT + 0.3), MM.stone);
+    for (let k = 0; k < 4; k++) {
+      const f = new Xf().ry(k * Math.PI / 2);   // ローカル +z の面
+      const at = (x, y, z) => f.clone().t(x, y, z);
+      // 細長い窓（上が半円）
+      B('box', at(0, 5.0, BT / 2 + 0.005).s(0.62, 1.3, 0.02), MM.glass);
+      for (let i = 0; i <= 8; i++) { const a = Math.PI * i / 8; B('box', at(Math.cos(a) * 0.38, 5.65 + Math.sin(a) * 0.38, BT / 2 + 0.03).rz(a).s(0.12, 0.2, 0.06), MM.stone); }
+      B('box', at(0, 4.3, BT / 2 + 0.05).s(0.9, 0.08, 0.12), MM.stone);
+      // 時計（石の輪と文字盤）
+      add('cyl', at(0, 7.75, BT / 2).rx(Math.PI / 2).s(1.95, 0.12, 1.95), MM.stone);
+      add('quad', at(0, 7.75, BT / 2 + 0.125).s(1.62, 1.62, 1), MM.clock);
+      B('cyl', at(0, 7.75, BT / 2 + 0.13).rx(Math.PI / 2).s(0.12, 0.03, 0.12), MM.black);
+      // 鐘のある階：角の柱と、そのあいだのアーチ・手すり
+      for (const sx of [-1, 1]) T(at(sx * (BT / 2 - 0.5), (h1 + h2) / 2, BT / 2 - 0.5).s(1.0, h2 - h1, 1.0), MM.brick);
+      T(at(0, h2 - 0.35, BT / 2 - 0.3).s(BT - 2, 0.7, 0.6), MM.brick);
+      for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10; B('box', at(Math.cos(a) * 1.15, h2 - 1.4 + Math.sin(a) * 0.75, BT / 2 - 0.02).rz(a).s(0.16, 0.25, 0.14), MM.stone); }
+      B('box', at(0, h1 + 0.95, BT / 2 - 0.25).s(BT - 2, 0.1, 0.22), MM.stone);
+      for (let i = 0; i < 7; i++) B('cyl', at(-1.05 + i * 0.35, h1 + 0.2, BT / 2 - 0.25).s(0.11, 0.72, 0.11), MM.stone);
+    }
+    // 鐘（はり・ゆれる鐘・中の舌）
+    B('box', new Xf().t(0, h2 - 0.75, 0).s(3.2, 0.24, 0.24), MM.woodDark);
+    for (const sx of [-1, 1]) B('box', new Xf().t(sx * 1.4, h1 + 1.2, 0).s(0.2, 2.3, 0.2), MM.woodDark);
+    B('sphere', new Xf().t(0, h2 - 1.05, 0).s(0.78, 0.5, 0.78), MM.bronze);
+    B('limb2', new Xf().t(0, h2 - 1.05, 0).s(1.3, -1.1, 1.3), MM.bronze);
+    B('cyl', new Xf().t(0, h2 - 2.2, 0).s(1.38, 0.1, 1.38), MM.bronze);
+    B('sphere', new Xf().t(0, h2 - 2.05, 0).s(0.22), MM.iron);
+    B('box', new Xf().t(0, h1 + 0.05, 0).s(BT - 0.4, 0.1, BT - 0.4), MM.woodDark);
+    // 軒と、緑青の四角すいの屋根・てっぺんの風見
+    B('box', new Xf().t(0, h2 + 0.12, 0).s(BT + 0.5, 0.25, BT + 0.5), MM.stone);
+    B('box', new Xf().t(0, h2 + 0.3, 0).s(BT + 0.3, 0.12, BT + 0.3), MM.stone);
+    {
+      const g = GEO(MM.copper), y0 = h2 + 0.36, top = 16.8, r = BT / 2 + 0.35, uv = [0, 0];
+      const cs = [[-r, -r], [r, -r], [r, r], [-r, r]];
+      for (let i = 0; i < 4; i++) {
+        const a = cs[i], b = cs[(i + 1) % 4], mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, l = Math.hypot(mx, mz), k = (top - y0) / r;
+        const n = [mx / l, 1 / k, mz / l], nl = Math.hypot(...n); const nn = n.map((v) => v / nl);
+        triPush(g, [a[0], y0, a[1]], [b[0], y0, b[1]], [0, top, 0], nn, nn, nn, uv, uv, uv);
+      }
+    }
+    B('sphere', new Xf().t(0, 16.9, 0).s(0.3), MM.bronze);
+    stick(0, 16.8, 0, 0, 18.1, 0, 0.03, MM.iron);
+    B('box', new Xf().t(0, 17.6, 0).s(1.0, 0.03, 0.03), MM.iron); B('box', new Xf().t(0, 17.6, 0).s(0.03, 0.03, 1.0), MM.iron);
+    B('box', new Xf().t(0, 17.95, 0).ry(0.6).s(0.9, 0.18, 0.02), MM.iron);
+    // 南の扉・石段・銘板
+    B('box', new Xf().t(0, 1.35, BT / 2 + 0.01).s(1.7, 2.7, 0.06), MM.stone);
+    B('box', new Xf().t(0, 1.25, BT / 2 + 0.04).s(1.4, 2.4, 0.04), MM.woodDark);
+    for (const sx of [-0.35, 0.35]) for (const y of [0.7, 1.75]) B('box', new Xf().t(sx, y, BT / 2 + 0.065).s(0.5, 0.8, 0.02), MM.wood);
+    for (const sx of [-0.12, 0.12]) B('sphere', new Xf().t(sx, 1.25, BT / 2 + 0.09).s(0.06), MM.iron);
+    for (let i = 0; i <= 8; i++) { const a = Math.PI * i / 8; B('box', new Xf().t(Math.cos(a) * 0.85, 2.7 + Math.sin(a) * 0.55, BT / 2 + 0.05).rz(a).s(0.14, 0.26, 0.1), MM.stone); }
+    B('box', new Xf().t(0, 0.04, BT / 2 + 0.2).s(2.0, 0.08, 0.4), MM.stone);
+    sign(new Xf().t(0, 3.45, BT / 2 + 0.03).s(1.3, 0.65, 1), 3, false);
+  }
+
+  // ---- 丘の上の家 ----
+  for (const h of DECOR.houses) {
+    const sid = MM.siding[h.color % 5], roof = MM.roof[h.color % 5], shut = MM.shutter[h.color % 5];
+    const y0 = h.y, x0 = h.x - h.w / 2, x1 = h.x + h.w / 2, z0 = h.z - h.d / 2, z1 = h.z + h.d / 2, top = h.wallTop;
+    // 土台・床・天井
+    B('box', new Xf().t(h.x, y0 - 0.6, h.z).s(h.w + 0.16, 1.26, h.d + 0.16), MM.stoneDark);
+    T(new Xf().t(h.x, y0 + 0.02, h.z).s(h.w - 0.2, 0.045, h.d - 0.2), MM.plank);
+    B('box', new Xf().t(h.x, y0 + 2.78, h.z).s(h.w - 0.1, 0.06, h.d - 0.1), MM.ceil);
+    B('cyl', new Xf().t(h.x, y0 + 2.62, h.z).s(0.36, 0.14, 0.36), MM.glassIn);
+    B('cyl', new Xf().t(h.x, y0 + 2.74, h.z).s(0.12, 0.04, 0.12), MM.trimGrey);
+    // ラグ
+    B('box', new Xf().t(h.x + (h.w > h.d ? -0.6 : 0), y0 + 0.05, h.z + (h.w > h.d ? 0 : -0.5)).s(Math.min(2.6, h.w - 2), 0.012, Math.min(1.8, h.d - 2)), HM.rug[h.color % HM.rug.length]);
+    // 4つの辺：扉のすき間・窓
+    const sides = [
+      { s: 'N', fx: 0, fz: -1, a: x0, b: x1, at: z0, len: h.w, c: h.x },
+      { s: 'S', fx: 0, fz: 1, a: x0, b: x1, at: z1, len: h.w, c: h.x },
+      { s: 'W', fx: -1, fz: 0, a: z0, b: z1, at: x0, len: h.d, c: h.z },
+      { s: 'E', fx: 1, fz: 0, a: z0, b: z1, at: x1, len: h.d, c: h.z },
+    ];
+    for (const sd0 of sides) {
+      const alongX = sd0.fz !== 0;
+      // 外向きの枠：ローカル x が辺にそう向き、+z が外
+      const yaw = Math.atan2(sd0.fx, sd0.fz);
+      const F = (u, y, out) => { const x = alongX ? u : sd0.at + sd0.fx * out, z = alongX ? sd0.at + sd0.fz * out : u; return new Xf().t(x, y, z).ry(yaw); };
+      const gaps = h.doors.filter((q) => q[0] === sd0.s).map((q) => sd0.c + q[1]);
+      // 壁：外は下見板、中は壁紙（当たり判定の壁は厚さ0.2。外側の半分・内側の半分）
+      const pts = [sd0.a - 0.1, ...gaps.flatMap((g) => [g - 0.7, g + 0.7]), sd0.b + 0.1];
+      for (let i = 0; i < pts.length; i += 2) {
+        const u0 = pts[i], u1 = pts[i + 1], len = u1 - u0, mid = (u0 + u1) / 2;
+        if (len < 0.05) continue;
+        T(F(mid, (y0 + top) / 2 + 0.015, 0.05).s(len, top - y0 - 0.03, 0.1), sid);
+        // 中の壁紙は、角の所だけ短くする（直角の壁の中に入らないように）
+        const v0 = i === 0 ? u0 + 0.2 : u0, v1 = i + 2 >= pts.length ? u1 - 0.2 : u1;
+        if (v1 - v0 > 0.05) {
+          T(F((v0 + v1) / 2, y0 + 1.39, -0.05).s(v1 - v0, 2.76, 0.1), MM.wallpaper);
+          B('box', F((v0 + v1) / 2, y0 + 0.11, -0.105).s(v1 - v0, 0.14, 0.015), MM.trim);   // 幅木
+        }
+        B('box', F(mid, y0 + 0.13, 0.105).s(len, 0.2, 0.02), MM.trim);   // 外の下の板
+      }
+      for (const g of gaps) {
+        // 扉の上の壁・枠・しきい・ポーチの屋根・灯り
+        T(F(g, (y0 + 2.2 + top) / 2, 0.05).s(1.4, top - y0 - 2.2, 0.1), sid);
+        T(F(g, y0 + 2.475, -0.05).s(1.4, 0.55, 0.1), MM.wallpaper);
+        for (const o of [-0.74, 0.74]) B('box', F(g + o, y0 + 1.1, 0).s(0.1, 2.2, 0.26), MM.trim);
+        B('box', F(g, y0 + 2.24, 0).s(1.6, 0.1, 0.26), MM.trim);
+        B('box', F(g, y0 + 0.03, 0).s(1.4, 0.03, 0.24), MM.wood);
+        B('box', F(g, y0 + 0.02, 0.55).s(1.0, 0.015, 0.6), MM.dirt);
+        B('box', F(g, y0 + 2.62, 0.5).rx(0.32).s(2.0, 0.06, 1.0), roof);
+        for (const o of [-0.85, 0.85]) B('box', F(g + o, y0 + 2.42, 0.32).rx(-0.7).s(0.06, 0.5, 0.06), MM.trim);
+        B('box', F(g + 0.95, y0 + 1.95, 0.12).s(0.14, 0.22, 0.1), MM.black);
+        B('sphere', F(g + 0.95, y0 + 1.95, 0.2).s(0.12, 0.16, 0.12), MM.porch);
+        const hn = DECOR.houses.indexOf(h);
+        sign(F(g, y0 + 2.45, 0.105).s(0.34, 0.17, 1), 8 + (hn % 5), false);   // 番地（扉の上）
+      }
+      // 窓：壁の長さに合わせて並べる（扉のすき間・角はさける）
+      const solid = [];
+      let a = sd0.a + 0.3;
+      for (const g of [...gaps].sort((p, q) => p - q)) { if (g - 1.05 - a >= 1.8) solid.push([a, g - 1.05]); a = g + 1.05; }
+      if (sd0.b - 0.3 - a >= 1.8) solid.push([a, sd0.b - 0.3]);
+      const floors = h.tall ? [y0 + 1.5, y0 + 4.25] : [y0 + 1.5];
+      for (const [s0, s1] of solid) {
+        const n = Math.max(1, Math.floor((s1 - s0) / 2.1));
+        for (let i = 0; i < n; i++) {
+          const u = s0 + (s1 - s0) * (i + 0.5) / n;
+          for (const wy of floors) {
+            const upper = wy > y0 + 3;
+            B('box', F(u, wy, 0.105).s(0.86, 1.06, 0.02), MM.glass);
+            for (const o of [-0.47, 0.47]) B('box', F(u + o, wy, 0.12).s(0.08, 1.2, 0.05), MM.trim);
+            B('box', F(u, wy + 0.57, 0.12).s(1.02, 0.1, 0.06), MM.trim);
+            B('box', F(u, wy - 0.57, 0.16).s(1.08, 0.06, 0.14), MM.trim);
+            B('box', F(u, wy + 0.04, 0.122).s(0.86, 0.04, 0.02), MM.trim);
+            B('box', F(u, wy, 0.122).s(0.04, 1.06, 0.02), MM.trim);
+            for (const o of [-0.72, 0.72]) B('box', F(u + o, wy, 0.125).s(0.36, 1.18, 0.03), shut);
+            if (upper) continue;
+            // 内側：ガラス・枠・カーテン
+            B('box', F(u, wy, -0.105).s(0.86, 1.06, 0.02), MM.glassIn);
+            B('box', F(u, wy - 0.56, -0.15).s(1.0, 0.05, 0.12), MM.trim);
+            B('box', F(u, wy + 0.72, -0.14).s(1.4, 0.03, 0.03), MM.iron);
+            for (const o of [-0.55, 0.55]) B('box', F(u + o, wy + 0.05, -0.14).s(0.34, 1.35, 0.05), HM.fabric[(h.color + 2) % HM.fabric.length]);
+          }
+        }
+        // 壁の絵（内側。窓のあいだ）
+        if (s1 - s0 > 3.0 && sd0.s !== 'E') ART.quad(F((s0 + s1) / 2, y0 + 1.6, -0.115).ry(Math.PI).s(0.5, 0.62, 1), (h.color + sides.indexOf(sd0)) % 6, false);
+      }
+      // 外の角の板
+      B('box', F(sd0.a - 0.02, (y0 + top) / 2, 0.08).s(0.16, top - y0, 0.08), MM.trim);
+      // 屋根の下の帯
+      B('box', F(sd0.c, top - 0.12, 0.115).s(sd0.len + 0.24, 0.24, 0.03), MM.trim);
+    }
+    // 屋根：切妻（棟は長い辺にそう）
+    {
+      const RX = h.ridgeX, L = RX ? h.w : h.d, S = RX ? h.d : h.w, cx = h.x, cz = h.z, k = 0.5, e = 0.42, rk = 0.32;
+      const ridgeY = top + k * S / 2, eaveY = top - k * e;
+      // ローカル（u：棟の向き、v：横）→ 世界
+      const W = (u, v, y) => (RX ? [cx + u, y, cz + v] : [cx + v, y, cz + u]);
+      const g = GEO(roof), sf = GEO(MM.trim), slope = Math.hypot(S / 2 + e, ridgeY - eaveY);
+      for (const sv of [-1, 1]) {
+        const nn0 = [0, 1, sv * k], nl = Math.hypot(...nn0), nl3 = nn0.map((v) => v / nl), n = RX ? nl3 : [nl3[2], nl3[1], 0];
+        const A = W(-L / 2 - rk, sv * (S / 2 + e), eaveY), Bp = W(L / 2 + rk, sv * (S / 2 + e), eaveY), C = W(L / 2 + rk, 0, ridgeY), D = W(-L / 2 - rk, 0, ridgeY);
+        quadPush(g, A, Bp, C, D, n, n, n, n, [0, 0], [L + 2 * rk, 0], [L + 2 * rk, slope], [0, slope]);
+        const dn = n.map((v) => -v), lo = (p) => [p[0], p[1] - 0.12, p[2]];
+        quadPush(sf, lo(A), lo(Bp), lo(C), lo(D), dn, dn, dn, dn, [0, 0], [0, 0], [0, 0], [0, 0]);
+        // 鼻かくしの板・雨どい
+        const ex = W(0, sv * (S / 2 + e), eaveY - 0.06);
+        B('box', new Xf().t(ex[0], ex[1], ex[2]).ry(RX ? 0 : Math.PI / 2).s(L + 2 * rk, 0.16, 0.05), MM.trim);
+        const gt = W(0, sv * (S / 2 + e + 0.06), eaveY - 0.12);
+        B('box', new Xf().t(gt[0], gt[1], gt[2]).ry(RX ? 0 : Math.PI / 2).s(L + 2 * rk, 0.1, 0.1), MM.trimGrey);
+      }
+      // 妻（三角の壁）と、はしの板
+      for (const su of [-1, 1]) {
+        const n = RX ? [su, 0, 0] : [0, 0, su], gs = GEO(sid);
+        const P = (v, y) => W(su * (L / 2 + 0.1), v, y);
+        triPush(gs, P(-S / 2 - 0.1, top - 0.06), P(S / 2 + 0.1, top - 0.06), P(0, ridgeY + 0.01), n, n, n, [0, 0], [0, 0], [0, 0]);
+        for (const sv of [-1, 1]) {
+          const a = W(su * (L / 2 + rk), sv * (S / 2 + e) / 2, (eaveY + ridgeY) / 2 - 0.08);
+          const ang = Math.atan2(ridgeY - eaveY, S / 2 + e);
+          const f = new Xf().t(a[0], a[1], a[2]).ry(RX ? Math.PI / 2 : 0).rz((RX ? sv : -sv) * ang);
+          B('box', f.s(slope + 0.05, 0.16, 0.05), MM.trim);
+        }
+        // 屋根裏の小さな丸窓
+        const wv = W(su * (L / 2 + 0.13), 0, top + (ridgeY - top) * 0.42);
+        B('cyl', new Xf().t(wv[0], wv[1], wv[2]).ry(RX ? Math.PI / 2 : 0).rx(Math.PI / 2).s(0.46, 0.05, 0.46), MM.trim);
+        B('cyl', new Xf().t(wv[0], wv[1], wv[2]).ry(RX ? Math.PI / 2 : 0).rx(Math.PI / 2).s(0.36, 0.06, 0.36), MM.glass);
+      }
+      const rg = W(0, 0, ridgeY + 0.04);
+      B('box', new Xf().t(rg[0], rg[1], rg[2]).ry(RX ? 0 : Math.PI / 2).s(L + 2 * rk + 0.05, 0.1, 0.24), MM.stoneDark);
+      // えんとつ（家によって）
+      if (h.color % 2 === 0) {
+        const c = W(L * 0.28, -S * 0.18, 0);
+        T(new Xf().t(c[0], ridgeY - 0.3, c[2]).s(0.6, 1.9, 0.6), MM.brick);
+        B('box', new Xf().t(c[0], ridgeY + 0.68, c[2]).s(0.72, 0.1, 0.72), MM.stoneDark);
+      }
+      // たて樋（角の外）
+      const dp = W(L / 2 - 0.15, S / 2 + 0.15, 0);
+      B('box', new Xf().t(dp[0], (G(dp[0], dp[2]) + eaveY) / 2, dp[2]).s(0.07, eaveY - G(dp[0], dp[2]), 0.07), MM.trimGrey);
+    }
+  }
+
+  // ---- 高い柱の上の小屋（空の家） ----
+  if (DECOR.stiltHouse) {
+    const s = DECOR.stiltHouse, y = s.y;
+    for (const b of BOXES) if (b.kind === 'stilt') {
+      B('cyl', new Xf().t(b.x, b.y0 - 0.3, b.z).s(b.w, y - b.y0 + 0.3, b.w), MM.pole);
+      B('box', new Xf().t(b.x, b.y0 + 0.1, b.z).s(0.45, 0.25, 0.45), MM.stoneDark);
+    }
+    const st = BOXES.filter((b) => b.kind === 'stilt');
+    for (const [i, j] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
+      const a = st[i], b = st[j];
+      stick(a.x, y - 2.6, a.z, b.x, y - 0.1, b.z, 0.05, MM.woodDark);
+      stick(b.x, y - 2.6, b.z, a.x, y - 0.1, a.z, 0.05, MM.woodDark);
+    }
+    B('box', new Xf().t(s.x, y + 0.08, s.z).s(s.w + 0.4, 0.16, s.d + 0.4), MM.woodGrey);
+    T(new Xf().t(s.x, y + 1.35, s.z - 0.2).s(2.6, 2.4, 2.0), MM.siding[2]);
+    B('box', new Xf().t(s.x, y + 2.7, s.z - 0.2).rx(0.18).s(3.0, 0.1, 2.6), MM.rust);
+    B('box', new Xf().t(s.x - 0.5, y + 1.15, s.z + 0.81).s(0.8, 1.9, 0.03), MM.woodDark);
+    B('box', new Xf().t(s.x + 0.65, y + 1.6, s.z + 0.81).s(0.6, 0.6, 0.03), MM.glass);
+    for (const [px, pz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B('box', new Xf().t(s.x + px * (s.w / 2 + 0.12), y + 0.6, s.z + pz * (s.d / 2 + 0.12)).s(0.08, 1.0, 0.08), MM.woodGrey);
+    for (const sz of [-1, 1]) B('box', new Xf().t(s.x, y + 1.05, s.z + sz * (s.d / 2 + 0.12)).s(s.w + 0.3, 0.06, 0.06), MM.woodGrey);
+    for (const sx of [-1, 1]) B('box', new Xf().t(s.x + sx * (s.w / 2 + 0.12), y + 1.05, s.z).s(0.06, 0.06, s.d + 0.3), MM.woodGrey);
+    // はしご（東の柱にそって）
+    const lx = s.x + s.w / 2 + 0.32, g0 = G(lx, s.z);
+    for (const o of [-0.22, 0.22]) stick(lx, g0, s.z + o, lx - 0.15, y + 1.0, s.z + o, 0.025, MM.galv);
+    for (let yy = g0 + 0.3; yy < y + 0.9; yy += 0.32) { const t = (yy - g0) / (y + 1.0 - g0); B('box', new Xf().t(lx - 0.15 * t, yy, s.z).s(0.04, 0.04, 0.44), MM.galv); }
+    sign(new Xf().t(lx + 0.03, g0 + 1.7, s.z).ry(Math.PI / 2).s(0.6, 0.3, 1), 7, false);
+  }
+
+  // ---- 送電の鉄塔（北東・南東）と電線 ----
+  {
+    const pyl = BOXES.filter((b) => b.kind === 'pylon');
+    const tips = [];
+    for (const b of pyl) {
+      const y0 = b.y0, lv = [0, 3, 6, 8.6, 10.9, 13.2], wd = (yy) => 1.45 - (1.45 - 0.42) * Math.min(1, yy / 13.2);
+      const cn = (yy, sx, sz) => [b.x + sx * wd(yy), y0 + yy, b.z + sz * wd(yy)];
+      const C4 = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      for (const [sx, sz] of C4) { const a = cn(0, sx, sz), c = cn(13.2, sx, sz); stick(a[0], a[1] - 0.3, a[2], c[0], c[1], c[2], 0.06, MM.galv); }
+      for (let i = 0; i < lv.length - 1; i++) {
+        for (let k = 0; k < 4; k++) {
+          const [ax, az] = C4[k], [bx, bz] = C4[(k + 1) % 4];
+          const p = cn(lv[i], ax, az), q = cn(lv[i + 1], bx, bz), r = cn(lv[i], bx, bz), s = cn(lv[i + 1], ax, az);
+          stick(p[0], p[1], p[2], q[0], q[1], q[2], 0.03, MM.galv);
+          stick(r[0], r[1], r[2], s[0], s[1], s[2], 0.03, MM.galv);
+          const u = cn(lv[i + 1], ax, az), v = cn(lv[i + 1], bx, bz);
+          stick(u[0], u[1], u[2], v[0], v[1], v[2], 0.035, MM.galv);
+        }
+      }
+      // 頭（細くなっててっぺん）
+      for (const [sx, sz] of C4) { const a = cn(13.2, sx, sz); stick(a[0], a[1], a[2], b.x, y0 + 16, b.z, 0.04, MM.galv); }
+      // 腕と、がいし（下に垂れる）
+      for (const [ay, len] of [[10.9, 3.4], [13.2, 2.6]]) for (const sx of [-1, 1]) {
+        const root = wd(ay);
+        for (const sz of [-1, 1]) stick(b.x + sx * root, y0 + ay, b.z + sz * root, b.x + sx * len, y0 + ay, b.z, 0.035, MM.galv);
+        stick(b.x + sx * root, y0 + ay + 1.0, b.z, b.x + sx * len, y0 + ay, b.z, 0.03, MM.galv);
+        for (let i = 0; i < 6; i++) B('cyl', new Xf().t(b.x + sx * (len - 0.1), y0 + ay - 0.15 - i * 0.12, b.z).s(0.2, 0.05, 0.2), MM.insul);
+        tips.push({ b, x: b.x + sx * (len - 0.1), y: y0 + ay - 0.85, z: b.z, k: `${ay}:${sx}` });
+      }
+      B('box', new Xf().t(b.x, y0 + 2.6, b.z - 1.25).s(0.5, 0.35, 0.02), MM.white);
+    }
+    if (pyl.length === 2) {
+      const [a, b] = pyl;
+      for (const ta of tips.filter((t) => t.b === a)) {
+        const tb = tips.find((t) => t.b === b && t.k === ta.k);
+        if (tb) wire([ta.x, ta.y, ta.z], [tb.x, tb.y, tb.z], 2.2, 0.016, MM.wire, 14);
+        // 壁の外へ
+        wire([ta.x, ta.y, ta.z], [ta.x + 2, ta.y - 1, ta.z - 34], 1.6, 0.016, MM.wire, 10);
+        if (tb) wire([tb.x, tb.y, tb.z], [tb.x + 2, tb.y - 1, tb.z + 34], 1.6, 0.016, MM.wire, 10);
+      }
+    }
+  }
+
+  // ---- 電柱（環状）と電線 ----
+  {
+    const ps = DECOR.poles || [];
+    const tops = ps.map(([x, z], i) => {
+      const y0 = G(x, z), n = ps.length, p0 = ps[(i - 1 + n) % n], p1 = ps[(i + 1) % n];
+      const ang = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
+      B('cyl', new Xf().t(x, y0 - 0.3, z).s(0.28, 7.7, 0.28), MM.pole);
+      const f = new Xf().t(x, y0 + 6.9, z).ry(ang);   // 腕木は電線と直角
+      B('box', f.clone().s(2.1, 0.11, 0.11), MM.pole);
+      for (const o of [-0.85, 0, 0.85]) { B('cyl', f.clone().t(o, 0.05, 0).s(0.09, 0.18, 0.09), MM.insul); }
+      { const m = f.clone().t(0.6, -0.02, 0).m; stick(x, y0 + 6.5, z, m[12], m[13], m[14], 0.025, MM.galv); }
+      if (i % 3 === 1) {   // 変圧器
+        B('cyl', new Xf().t(x + Math.sin(ang) * 0.32, y0 + 5.2, z + Math.cos(ang) * 0.32).s(0.5, 0.9, 0.5), MM.galv);
+        B('cyl', new Xf().t(x + Math.sin(ang) * 0.32, y0 + 6.1, z + Math.cos(ang) * 0.32).s(0.54, 0.06, 0.54), MM.galv);
+      }
+      B('box', new Xf().t(x, y0 + 2.2, z).ry(ang).t(0, 0, 0.145).s(0.12, 0.2, 0.01), MM.yellow);
+      return [-0.85, 0, 0.85].map((o) => { const m = f.clone().t(o, 0.15, 0).m; return [m[12], m[13], m[14]]; });
+    });
+    for (let i = 0; i < tops.length; i++) {
+      const a = tops[i], b = tops[(i + 1) % tops.length];
+      for (let k = 0; k < 3; k++) {
+        // 並びの向きがずれないように、近い方どうしをつなぐ
+        const bk = Math.hypot(a[0][0] - b[0][0], a[0][2] - b[0][2]) < Math.hypot(a[0][0] - b[2][0], a[0][2] - b[2][2]) ? k : 2 - k;
+        wire(a[k], b[bk], 0.45, 0.012, MM.wire, 8);
+      }
+    }
+  }
+
+  // ---- 外周のコンクリートの壁と、東西南北の大きな鉄の門 ----
+  {
+    const WH = 7.2, TH = 0.7, GW = 4.6;   // 門のすき間は ±GW
+    const segs = [];
+    for (const [side, along, at, len] of [['N', 'x', -HALF_D - TH / 2, HALF_W + TH], ['S', 'x', HALF_D + TH / 2, HALF_W + TH], ['W', 'z', -HALF_W - TH / 2, HALF_D], ['E', 'z', HALF_W + TH / 2, HALF_D]]) {
+      for (const [u0, u1] of [[-len, -GW - 0.7], [GW + 0.7, len]]) {
+        const mid = (u0 + u1) / 2, L = u1 - u0;
+        if (along === 'x') T(new Xf().t(mid, WH / 2 - 0.8, at).s(L, WH + 1.6, TH), MM.concrete);
+        else T(new Xf().t(at, WH / 2 - 0.8, mid).s(TH, WH + 1.6, L), MM.concrete);
+        segs.push({ side, along, at, u0, u1 });
+      }
+    }
+    // 壁の上のかさ石・内側の柱・鉄条網
+    for (const s of segs) {
+      const inw = s.side === 'N' ? 1 : s.side === 'S' ? -1 : s.side === 'W' ? 1 : -1;
+      const P = (u, y, o) => (s.along === 'x' ? new Xf().t(u, y, s.at + inw * o) : new Xf().t(s.at + inw * o, y, u).ry(Math.PI / 2));
+      const mid = (s.u0 + s.u1) / 2, L = s.u1 - s.u0;
+      B('box', P(mid, WH + 0.1, 0).s(L, 0.2, TH + 0.24), MM.stoneDark);
+      for (let u = Math.ceil(s.u0 / 6) * 6; u <= s.u1 - 0.4; u += 6) if (u >= s.u0 + 0.4) {
+        T(P(u, WH / 2, TH / 2 + 0.06).s(0.6, WH, 0.12), MM.concrete);
+        // ブラケットと3本の線
+        B('box', P(u, WH + 0.6, 0.1).rx(inw * 0.4).s(0.05, 1.0, 0.05), MM.iron);
+      }
+      for (const [yy, o] of [[WH + 0.55, -0.05], [WH + 0.8, -0.16], [WH + 1.05, -0.27]]) B('box', P(mid, yy, inw > 0 ? -o : -o).s(L, 0.015, 0.015), MM.iron);
+    }
+    // 投光器（壁の上）
+    for (const [x, z, yaw] of [[-20, -HALF_D, 0], [20, -HALF_D, 0], [-20, HALF_D, Math.PI], [20, HALF_D, Math.PI], [-HALF_W, -12, Math.PI / 2], [-HALF_W, 12, Math.PI / 2], [HALF_W, -12, -Math.PI / 2], [HALF_W, 12, -Math.PI / 2]]) {
+      const f = new Xf().t(x, WH - 0.4, z).ry(yaw);
+      B('box', f.clone().t(0, 0, 0.25).s(0.08, 0.08, 0.5), MM.iron);
+      B('box', f.clone().t(0, -0.1, 0.55).rx(0.5).s(0.5, 0.32, 0.18), MM.black);
+      B('box', f.clone().t(0, -0.17, 0.62).rx(0.5).s(0.42, 0.24, 0.02), MM.lampOff);
+    }
+    // 門：両側の大きな柱と、2枚の鉄の扉（縦の棒・横の桟・ななめの筋かい・槍の先）
+    for (const side of ['N', 'S', 'W', 'E']) {
+      const at = side === 'N' ? -HALF_D - TH / 2 : side === 'S' ? HALF_D + TH / 2 : side === 'W' ? -HALF_W - TH / 2 : HALF_W + TH / 2;
+      const F = (u, y, o = 0) => (side === 'N' || side === 'S' ? new Xf().t(u, y, at + o) : new Xf().t(at + o, y, u).ry(Math.PI / 2));
+      for (const su of [-1, 1]) {
+        T(F(su * (GW + 0.35), 4.3 - 0.8, 0).s(1.4, 8.6 + 1.6, 1.4), MM.concrete);
+        B('box', F(su * (GW + 0.35), 8.75, 0).s(1.7, 0.3, 1.7), MM.stoneDark);
+        B('sphere', F(su * (GW + 0.35), 9.2, 0).s(0.7), MM.stoneDark);
+        for (const y of [1.2, 5.2]) for (const o of [-0.08, 0.08]) B('box', F(su * (GW - 0.32), y, o * 4).s(0.12, 0.35, 0.12), MM.iron);   // ちょうつがい
+      }
+      for (const su of [-1, 1]) {
+        const u0 = su * GW * 0.01, u1 = su * (GW - 0.3), mid = (u0 + u1) / 2, L = Math.abs(u1 - u0);
+        for (const y of [0.25, 3.3, 6.3]) B('box', F(mid, y, 0).s(L, 0.14, 0.1), MM.iron);
+        for (const u of [u0, u1]) B('box', F(u, 3.3, 0).s(0.14, 6.6, 0.12), MM.iron);
+        for (let u = Math.min(u0, u1) + 0.16; u < Math.max(u0, u1) - 0.08; u += 0.17) {
+          B('box', F(u, 3.45, 0).s(0.035, 6.7, 0.035), MM.iron);
+          B('cone', F(u, 6.8, 0).s(0.08, 0.22, 0.08), MM.iron);
+        }
+        const ang = Math.atan2(3.0, L);
+        B('box', F(mid, 1.8, 0.04).rz(su * ang).s(Math.hypot(L, 3.0), 0.1, 0.04), MM.rust);
+        B('box', F(mid, 4.8, 0.04).rz(-su * ang).s(Math.hypot(L, 3.0) * 0.98, 0.1, 0.04), MM.rust);
+        for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI; B('box', F(mid + Math.cos(a) * 0.6, 4.6 + Math.sin(a) * 0.6, 0).rz(a).s(0.04, 0.3, 0.04), MM.iron); }
+      }
+      B('box', F(0, 3.3, 0.1).s(0.3, 0.45, 0.16), MM.rust);
+      for (let i = 0; i < 6; i++) B('box', F(0, 2.9 + i * 0.13, 0.08).rz(i % 2 ? 0.6 : -0.6).s(0.1, 0.05, 0.05), MM.galv);
+      // 門の外：道の続きと、看板
+      const inw = side === 'N' || side === 'W' ? 1 : -1;
+      sign(F(-(GW + 0.35), 2.4, inw * 0.71).ry(inw > 0 ? 0 : Math.PI).s(0.9, 0.45, 1), 7, false);
+    }
+    // 壁の外の木（壁の上から見える）
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + rnd() * 0.15, x = Math.cos(a) * (HALF_W + 6 + rnd() * 5), z = Math.sin(a) * (HALF_D + 6 + rnd() * 5);
+      const hh = 8 + rnd() * 3;
+      B('cyl', new Xf().t(x, 0, z).s(0.6, hh * 0.5, 0.6), MM.bark);
+      for (let k = 0; k < 4; k++) B('sphereLo', new Xf().t(x + (rnd() - 0.5) * 2.2, hh * (0.55 + rnd() * 0.3), z + (rnd() - 0.5) * 2.2).s(3 + rnd() * 1.6, 2.6 + rnd() * 1.4, 3 + rnd() * 1.6), MM.leaf[k % 3]);
+    }
+  }
+
+  // ---- 物（当たり判定の箱ごと）。丘の上の物は、その地面の高さに置く ----
+  for (const b of BOXES) {
+    const y0 = b.y0 || 0, A = lift(B, y0);
+    const k = b.kind;
+    if (k === 'hwall' || k === 'tower' || k === 'stilt' || k === 'pylon') continue;
+    if (k === 'bench') {
+      if (b.style !== 'park') { homeProp(A, b); continue; }
+      const [L] = homeDims(b), f = new Xf().t(b.x, 0, b.z).ry(b.face);
+      for (let i = 0; i < 4; i++) A('box', f.clone().t(0, 0.44, -0.2 + i * 0.13).s(L, 0.035, 0.1), MM.wood);
+      for (let i = 0; i < 3; i++) A('box', f.clone().t(0, 0.62 + i * 0.13, -0.3 - i * 0.03).rx(-0.2).s(L, 0.1, 0.035), MM.wood);
+      for (const sx of [-1, 1]) {
+        const g = f.clone().t(sx * (L / 2 - 0.15), 0, 0);
+        A('box', g.clone().t(0, 0.21, 0.12).s(0.06, 0.42, 0.06), MM.iron);
+        A('box', g.clone().t(0, 0.5, -0.27).rx(-0.2).s(0.06, 1.0, 0.06), MM.iron);
+        A('box', g.clone().t(0, 0.41, -0.05).s(0.06, 0.05, 0.5), MM.iron);
+        A('box', g.clone().t(0, 0.62, 0.05).s(0.05, 0.04, 0.3), MM.iron);
+      }
+      continue;
+    }
+    if (k === 'vending') { propBox(A, b); continue; }
+    const f = new Xf().t(b.x, 0, b.z).ry(b.rot || b.face || 0);
+    if (k === 'tree') {
+      const hh = b.h, s = 0.9 + (Math.abs(b.x * 3 + b.z) % 1) * 0.3;
+      A('cyl', new Xf().t(b.x, -0.2, b.z).s(0.5, 3.6 * s, 0.5), MM.bark);
+      A('sphereLo', new Xf().t(b.x, 0.05, b.z).s(0.8, 0.4, 0.8), MM.bark);
+      for (let i = 0; i < 4; i++) { const a = i * 1.7 + b.x; stick(b.x, y0 + 2.4, b.z, b.x + Math.sin(a) * 1.3, y0 + 3.6 + (i % 2) * 0.5, b.z + Math.cos(a) * 1.3, 0.08, MM.bark); }
+      for (let i = 0; i < 10; i++) {
+        const a = i * 2.39 + b.z, r = i === 0 ? 0 : 0.9 + (i % 3) * 0.55, y = 4.1 + (i % 4) * 0.55 + (i === 0 ? 1.2 : 0);
+        A('sphereMd', new Xf().t(b.x + Math.sin(a) * r, y * (hh / 6.5), b.z + Math.cos(a) * r).s(2.1 + (i % 3) * 0.4, 1.7 + (i % 2) * 0.4, 2.1 + (i % 3) * 0.4), MM.leaf[i % 3]);
+      }
+      // 根もとの落ち葉
+      DEC.quad(new Xf().t(b.x, y0 + 0.05, b.z).rx(-Math.PI / 2).s(2.6, 2.6, 1), DC.leaves, false);
+    } else if (k === 'ptable') {
+      for (let i = 0; i < 5; i++) A('box', f.clone().t(0, 0.75, -0.32 + i * 0.16).s(2.0, 0.045, 0.14), MM.wood);
+      for (const sz of [-1, 1]) for (let i = 0; i < 2; i++) A('box', f.clone().t(0, 0.45, sz * (0.62 + i * 0.12) - sz * 0.06).s(2.0, 0.045, 0.11), MM.wood);
+      for (const sx of [-0.72, 0.72]) {
+        for (const sz of [-1, 1]) A('box', f.clone().t(sx, 0.37, sz * 0.32).rx(sz * 0.62).s(0.07, 0.9, 0.09), MM.woodDark);
+        A('box', f.clone().t(sx, 0.4, 0).s(0.07, 0.07, 1.62), MM.woodDark);
+      }
+      DEC.quad(new Xf().t(b.x, y0 + 0.05, b.z).rx(-Math.PI / 2).s(2.8, 2.8, 1), DC.dirt, false);
+    } else if (k === 'bbq') {
+      A('sphere', f.clone().t(0, 0.8, 0).s(0.62, 0.5, 0.62), MM.black);
+      A('cyl', f.clone().t(0, 0.8, 0).s(0.64, 0.04, 0.64), MM.iron);
+      A('box', f.clone().t(0, 1.08, 0).s(0.18, 0.05, 0.04), MM.woodDark);
+      for (let i = 0; i < 3; i++) { const a = i * 2.09; stick(b.x, y0 + 0.65, b.z, b.x + Math.sin(a) * 0.32, y0, b.z + Math.cos(a) * 0.32, 0.018, MM.iron); }
+      A('cyl', f.clone().t(0, 0.25, 0).s(0.36, 0.02, 0.36), MM.galv);
+      A('box', f.clone().t(0.45, 0.7, 0).s(0.3, 0.03, 0.4), MM.wood);
+    } else if (k === 'stall') {
+      const tint = b.tint || 0, aw = MM.awning[tint % 2];
+      A('box', f.clone().t(0, 0.52, 0.72).s(3.0, 1.04, 0.5), MM.wood);
+      A('box', f.clone().t(0, 0.52, 0.98).s(2.9, 0.9, 0.02), tint ? MM.red : MM.yellow);
+      A('box', f.clone().t(0, 1.06, 0.75).s(3.1, 0.05, 0.6), MM.woodDark);
+      A('box', f.clone().t(0, 0.6, -0.8).s(2.8, 1.2, 0.36), MM.woodDark);
+      for (const [sx, sz] of [[-1.45, 0.95], [1.45, 0.95], [-1.45, -0.95], [1.45, -0.95]]) A('box', f.clone().t(sx, 1.25, sz).s(0.09, 2.5, 0.09), MM.wood);
+      // しまもようのひさし
+      for (let i = 0; i < 8; i++) A('box', f.clone().t(-1.5 + 0.1875 + i * 0.375, 2.4, 0.1).rx(0.22).s(0.375, 0.04, 2.35), i % 2 ? MM.awning[2] : aw);
+      for (let i = 0; i < 8; i++) A('box', f.clone().t(-1.5 + 0.1875 + i * 0.375, 2.08, 1.24).s(0.36, 0.2, 0.02), i % 2 ? MM.awning[2] : aw);
+      sign(new Xf().t(...loc3(f, 0, 2.85 + y0, 1.05)).ry(b.face || 0).s(1.6, 0.8, 1), tint ? 1 : 0, true);
+      // 台の上の品物
+      for (let i = 0; i < 5; i++) {
+        if (tint) A('cyl', f.clone().t(-1.1 + i * 0.5, 1.09, 0.7).s(0.09, 0.18, 0.09), i % 2 ? MM.red : MM.yellow);
+        else A('cyl', f.clone().t(-1.1 + i * 0.5, 1.09, 0.7).s(0.2, 0.36, 0.2), HM.glass);
+      }
+      if (tint) A('box', f.clone().t(0.4, 1.2, 0.55).s(0.7, 0.22, 0.4), MM.galv);
+    } else if (k === 'ftruck') {
+      A('box', f.clone().t(0, 0.55, 0).s(4.4, 0.4, 1.9), MM.black);
+      A('box', f.clone().t(-0.45, 1.6, 0).s(3.4, 1.9, 2.05), MM.truck);
+      A('box', f.clone().t(-0.45, 1.05, 0).s(3.42, 0.5, 2.07), MM.truckTeal);
+      A('box', f.clone().t(1.75, 1.2, 0).s(1.0, 1.1, 2.0), MM.truck);
+      A('box', f.clone().t(2.15, 1.55, 0).rz(-0.35).s(0.5, 0.55, 1.9), MM.glass);
+      A('box', f.clone().t(1.75, 1.6, 1.005).s(0.7, 0.45, 0.02), MM.glass);
+      A('box', f.clone().t(1.75, 1.6, -1.005).s(0.7, 0.45, 0.02), MM.glass);
+      for (const sz of [-0.7, 0.7]) A('box', f.clone().t(2.26, 0.95, sz).s(0.02, 0.16, 0.26), XM.headlight);
+      A('box', f.clone().t(2.27, 0.6, 0).s(0.08, 0.16, 2.0), MM.galv);
+      for (const [sx, sz] of [[1.5, 1], [1.5, -1], [-1.4, 1], [-1.4, -1]]) A('cyl', f.clone().t(sx, 0.38, sz * 0.92).rx(Math.PI / 2).s(0.76, 0.24, 0.76).t(0, -0.5, 0), XM.tire);
+      // 売り場の窓とひさし・看板
+      A('box', f.clone().t(-0.6, 1.7, 1.03).s(1.9, 0.9, 0.02), MM.black);
+      A('box', f.clone().t(-0.6, 1.22, 1.2).s(2.0, 0.05, 0.36), MM.galv);
+      A('box', f.clone().t(-0.6, 2.32, 1.42).rx(-0.75).s(2.0, 0.04, 0.95), MM.truckTeal);
+      for (const sx of [-1.5, 0.3]) stick(...loc3(f, sx, 1.25 + y0, 1.15), ...loc3(f, sx, 1.95 + y0, 1.78), 0.015, MM.galv);
+      sign(new Xf().t(...loc3(f, -0.45, 2.85 + y0, 0)).ry(b.face || 0).s(1.7, 0.85, 1), 2, true);
+      A('box', f.clone().t(-0.45, 2.62, 0).s(1.8, 0.06, 0.1), MM.galv);
+      DEC.quad(new Xf().t(b.x - 0.5, y0 + 0.05, b.z + 0.2).rx(-Math.PI / 2).s(2.2, 2.2, 1), DC.oil, false);
+    } else if (k === 'ftable') {
+      A('cyl', f.clone().s(0.5, 0.04, 0.5), MM.iron);
+      A('cyl', f.clone().s(0.07, 2.45, 0.07), MM.galv);
+      A('cyl', f.clone().t(0, 1.02, 0).s(0.78, 0.04, 0.78), MM.white);
+      A('cone', f.clone().t(0, 2.05, 0).s(2.2, 0.55, 2.2), MM.awning[Math.abs(Math.round(b.x)) % 2]);
+      A('cyl', f.clone().t(0, 2.03, 0).s(2.2, 0.03, 2.2), MM.awning[2]);
+    } else if (k === 'gpost') {
+      A('box', f.clone().t(0, 0.1, 0).s(0.3, 0.2, 0.3), MM.stoneDark);
+      A('box', f.clone().t(0, 1.5, 0).s(0.18, 3.0, 0.18), MM.white);
+    } else if (k === 'grail') {
+      A('box', f.clone().t(0, 0.9, 0).s(b.w, 0.07, 0.12), MM.white);
+      A('box', f.clone().t(0, 0.12, 0).s(b.w, 0.06, 0.08), MM.white);
+      for (let u = -b.w / 2 + 0.2; u < b.w / 2 - 0.1; u += 0.16) A('box', f.clone().t(u, 0.5, 0).s(0.04, 0.78, 0.04), MM.white);
+    } else if (k === 'pfence') {
+      A('box', f.clone().t(0, 0.28, 0).s(b.w, 0.07, 0.03), MM.white);
+      A('box', f.clone().t(0, 0.72, 0).s(b.w, 0.07, 0.03), MM.white);
+      for (let u = -b.w / 2 + 0.06; u <= b.w / 2 - 0.05; u += 0.13) { A('box', f.clone().t(u, 0.45, 0.025).s(0.07, 0.86, 0.02), MM.white); A('box', f.clone().t(u, 0.88, 0.025).rz(Math.PI / 4).s(0.05, 0.05, 0.02), MM.white); }
+      for (const u of [-b.w / 2, b.w / 2]) A('box', f.clone().t(u, 0.5, 0).s(0.09, 1.0, 0.09), MM.white);
+    } else if (k === 'statue') {
+      A('box', f.clone().t(0, 0.15, 0).s(2.2, 0.3, 2.2), MM.stoneDark);
+      A('box', f.clone().t(0, 0.75, 0).s(1.7, 0.9, 1.7), MM.stone);
+      A('box', f.clone().t(0, 1.24, 0).s(1.9, 0.12, 1.9), MM.stone);
+      // 防護服の人の像（片手で鐘をかかげる）。広場の方を向く
+      const yaw = Math.atan2(-b.x, -b.z), s = new Xf().t(b.x, 1.3, b.z).ry(yaw);
+      A('box', s.clone().t(0, 0.05, 0).s(0.9, 0.1, 0.7), MM.bronze);
+      for (const sx of [-1, 1]) {
+        A('limb', s.clone().t(sx * 0.13, 0.1, sx * 0.04).s(0.24, 0.82, 0.26), MM.bronze);
+        A('sphere', s.clone().t(sx * 0.13, 0.1, 0.08 + sx * 0.04).s(0.2, 0.16, 0.34), MM.bronze);
+      }
+      A('limb', s.clone().t(0, 0.85, 0).s(0.5, 0.62, 0.34), MM.bronze);
+      A('sphere', s.clone().t(0, 1.42, 0).s(0.58, 0.32, 0.4), MM.bronze);
+      A('sphere', s.clone().t(0, 1.78, 0).s(0.42, 0.46, 0.42), MM.patina);
+      A('sphere', s.clone().t(0, 1.76, 0.12).s(0.3, 0.24, 0.2), MM.bronze);
+      A('limb2', s.clone().t(-0.31, 0.8, 0.02).rz(-0.12).s(0.15, 0.62, 0.16), MM.bronze);
+      A('limb2', s.clone().t(0.29, 1.45, 0).rz(-2.75).s(0.15, 0.68, 0.16), MM.bronze);
+      A('sphere', s.clone().t(0.47, 2.14, 0.02).s(0.13), MM.bronze);
+      A('limb2', s.clone().t(0.5, 2.22, 0.02).s(0.3, -0.26, 0.3).t(0, -1, 0), MM.patina);
+      A('box', f.clone().t(0, 0.8, 0).ry(yaw).t(0, 0, 0.86).s(0.7, 0.35, 0.03), MM.bronze);
+    } else if (k === 'globe') {
+      A('cyl', f.clone().s(0.7, 0.12, 0.7), MM.stoneDark);
+      A('cyl', f.clone().s(0.45, 1.15, 0.45), MM.stone);
+      A('cyl', f.clone().t(0, 1.15, 0).s(0.6, 0.1, 0.6), MM.stone);
+      const cy = 1.95, rr = 0.72;
+      for (const [rx, rz, mat] of [[0.41, 0, MM.bronze], [Math.PI / 2, 0, MM.bronze], [Math.PI / 2, Math.PI / 2, MM.patina]]) {
+        const ring = f.clone().t(0, cy, 0).rz(rz).rx(rx);
+        for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; A('box', ring.clone().t(Math.cos(a) * rr, 0, Math.sin(a) * rr).ry(-a).s(0.05, 0.035, 0.17), mat); }
+      }
+      A('stem', f.clone().t(0, cy, 0).rz(0.41).t(0, -0.95, 0).s(0.04, 1.9, 0.04), MM.bronze);
+      A('sphere', f.clone().t(0, cy, 0).s(0.2), MM.bronze);
+      A('box', f.clone().t(0, 1.3, 0).s(0.12, 0.3, 0.12), MM.bronze);
+    } else if (k === 'scar') {
+      // 丘にささった車（鼻先から斜めに）
+      const c = new Xf().t(b.x - 0.15, 1.15, b.z).ry(Math.PI).rz(-1.2);   // 鼻先は西（広場から屋根とガラスが見える）
+      A('box', c.clone().t(0, 0, 0).s(4.4, 0.75, 1.76), MM.carPaint);
+      A('box', c.clone().t(-0.25, 0.62, 0).s(2.2, 0.55, 1.6), MM.carPaint);
+      A('box', c.clone().t(-0.25, 0.62, 0).s(2.0, 0.45, 1.62), MM.glass);
+      A('box', c.clone().t(-0.25, 0.92, 0).s(2.0, 0.06, 1.5), MM.carPaint);
+      for (const [sx, sz] of [[1.35, 1], [1.35, -1], [-1.4, 1], [-1.4, -1]]) A('cyl', c.clone().t(sx, -0.35, sz * 0.8).rx(Math.PI / 2).s(0.66, 0.24, 0.66).t(0, -0.5, 0), XM.tire);
+      for (const sz of [-0.62, 0.62]) { A('box', c.clone().t(-2.2, 0.08, sz).s(0.03, 0.14, 0.3), XM.taillight); }
+      A('box', c.clone().t(-2.22, -0.25, 0).s(0.06, 0.16, 1.7), MM.galv);
+      for (let i = 0; i < 7; i++) { const a = i * 0.9; A('sphereLo', new Xf().t(b.x - 0.9 + Math.cos(a) * 0.9, 0.05, b.z + Math.sin(a) * 0.9).s(0.5 + (i % 3) * 0.2, 0.3, 0.5), MM.dirt); }
+    } else if (k === 'mailbox') {
+      A('box', f.clone().t(0, 0.5, 0).s(0.1, 1.0, 0.1), MM.wood);
+      A('box', f.clone().t(0, 1.06, 0).s(0.26, 0.2, 0.46), MM.galv);
+      A('cyl', f.clone().t(0, 1.16, -0.23).rx(Math.PI / 2).s(0.26, 0.46, 0.26), MM.galv);
+      A('box', f.clone().t(0.15, 1.24, -0.05).s(0.02, 0.24, 0.04), MM.red);
+      A('box', f.clone().t(0.15, 1.33, 0.02).s(0.02, 0.08, 0.16), MM.red);
+    } else if (k === 'mbin') {
+      A('cyl', f.clone().s(0.54, 0.9, 0.54), MM.green);
+      A('cyl', f.clone().t(0, 0.9, 0).s(0.58, 0.06, 0.58), MM.green);
+      A('sphereLo', f.clone().t(0, 0.96, 0).s(0.5, 0.14, 0.5), MM.green);
+      for (const y of [0.2, 0.7]) A('cyl', f.clone().t(0, y, 0).s(0.56, 0.04, 0.56), MM.black);
+    } else if (k === 'ybox') {
+      A('box', f.clone().t(0, 0.05, 0).s(b.w + 0.18, 0.1, b.d + 0.18), MM.stoneDark);
+      A('box', f.clone().t(0, b.h / 2 + 0.05, 0).s(b.w, b.h - 0.1, b.d), MM.yellow);
+      A('box', f.clone().t(0, b.h + 0.02, 0).s(b.w + 0.06, 0.06, b.d + 0.06), MM.yellow);
+      for (const sz of [-1, 1]) {
+        A('box', f.clone().t(0, b.h / 2 + 0.05, sz * (b.d / 2 + 0.005)).s(0.015, b.h - 0.3, 0.01), MM.black);
+        A('box', f.clone().t(0.08, b.h / 2, sz * (b.d / 2 + 0.012)).s(0.03, 0.12, 0.02), MM.iron);
+        for (let i = 0; i < 4; i++) A('box', f.clone().t(-0.25, b.h - 0.3 - i * 0.06, sz * (b.d / 2 + 0.006)).s(0.3, 0.02, 0.01), MM.black);
+        A('box', f.clone().t(0.27, b.h - 0.35, sz * (b.d / 2 + 0.006)).rz(Math.PI / 4).s(0.16, 0.16, 0.01), MM.black);
+      }
+    } else if (k === 'lamp') {
+      // 道の方へ腕をのばした街灯
+      let best = null;
+      for (const r of roadPts) for (const p of r.pts) { const d = Math.hypot(p[0] - b.x, p[1] - b.z); if (!best || d < best.d) best = { d, p }; }
+      const yaw = best ? Math.atan2(best.p[0] - b.x, best.p[1] - b.z) : 0, g = new Xf().t(b.x, 0, b.z).ry(yaw);
+      A('cyl', g.clone().s(0.32, 0.5, 0.32), MM.green);
+      A('cyl', g.clone().s(0.15, 4.5, 0.15), MM.green);
+      A('box', g.clone().t(0, 4.45, 0.55).rx(-0.12).s(0.07, 0.07, 1.15), MM.green);
+      A('box', g.clone().t(0, 4.5, 1.15).s(0.34, 0.12, 0.6), MM.green);
+      A('box', g.clone().t(0, 4.42, 1.15).s(0.26, 0.03, 0.48), MM.lampOff);
+      A('box', g.clone().t(0, 2.6, 0.08).s(0.12, 0.2, 0.04), MM.white);
+    } else if (k === 'ppole') {
+      continue;   // 電柱は上で描いた
+    } else if (k === 'rsign') {
+      // 黄色いひし形の急カーブの標識
+      const g = new Xf().t(b.x, 0, b.z).ry(b.face || 0);
+      A('cyl', g.clone().s(0.07, 2.5, 0.07), MM.galv);
+      A('box', g.clone().t(0, 2.05, 0.05).rz(Math.PI / 4).s(0.62, 0.62, 0.025), MM.black);
+      A('box', g.clone().t(0, 2.05, 0.064).rz(Math.PI / 4).s(0.57, 0.57, 0.012), MM.yellow);
+      A('box', g.clone().t(-0.06, 1.95, 0.074).rz(0.1).s(0.07, 0.3, 0.01), MM.black);
+      A('box', g.clone().t(0.03, 2.13, 0.074).rz(-0.9).s(0.07, 0.24, 0.01), MM.black);
+      A('box', g.clone().t(0.13, 2.18, 0.074).rz(Math.PI / 4).s(0.12, 0.12, 0.01), MM.black);
+    } else if (k === 'htable') {
+      A('box', f.clone().t(0, 0.74, 0).s(b.w, 0.05, b.d), HM.oak);
+      for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) A('box', f.clone().t(sx * (b.w / 2 - 0.07), 0.36, sz * (b.d / 2 - 0.07)).s(0.06, 0.72, 0.06), HM.oak);
+      A('box', f.clone().t(0, 0.772, 0).s(b.w * 0.92, 0.012, b.d + 0.1), MM.white);
+      for (const sz of [-1, 1]) A('box', f.clone().t(0, 0.62, sz * (b.d / 2 + 0.05)).s(b.w * 0.92, 0.3, 0.01), MM.white);
+      A('cyl', f.clone().t(0, 0.78, 0).s(0.12, 0.22, 0.12), HM.terracotta);
+      for (let i = 0; i < 5; i++) A('sphereLo', f.clone().t(Math.sin(i * 1.3) * 0.08, 1.04 + (i % 2) * 0.05, Math.cos(i * 1.3) * 0.08).s(0.09), MM.flower[i % 3]);
+      for (const sx of [-0.35, 0.35]) A('cyl', f.clone().t(sx, 0.78, 0.12).s(0.24, 0.015, 0.24), MM.white);
+    } else if (k === 'hshelf') {
+      const L = b.w, D = b.d, H = b.h, wd = b.tint === 1 ? HM.white : b.tint === 2 ? HM.birch : HM.oak;
+      const front = b.z < (DECOR.houses.find((q) => Math.abs(q.x - b.x) < q.w / 2 + 0.2 && Math.abs(q.z - b.z) < q.d / 2 + 0.2) || { z: b.z }).z ? 1 : -1;
+      const g = new Xf().t(b.x, 0, b.z).ry(front > 0 ? 0 : Math.PI);
+      A('box', g.clone().t(0, H / 2, -D / 2 + 0.02).s(L, H, 0.03), wd);
+      for (const sx of [-1, 1]) A('box', g.clone().t(sx * (L / 2 - 0.02), H / 2, 0).s(0.04, H, D), wd);
+      A('box', g.clone().t(0, H - 0.02, 0).s(L, 0.04, D), wd);
+      const lv = [0.05, 0.45, 0.85, 1.25, 1.62].filter((y) => y < H - 0.2);
+      for (const y of lv) {
+        A('box', g.clone().t(0, y, 0).s(L - 0.04, 0.03, D - 0.02), wd);
+        let u = -L / 2 + 0.08;
+        while (u < L / 2 - 0.12) {
+          const bw = 0.04 + hrand(u, y, b.x) * 0.05, bh = 0.2 + hrand(y, u) * 0.12;
+          A('box', g.clone().t(u + bw / 2, y + 0.015 + bh / 2, 0.02).rz(hrand(u, b.z) < 0.1 ? 0.25 : 0).s(bw, bh, D * 0.7), HM.goods[Math.floor(hrand(u * 7, y * 3, b.x) * 97) % HM.goods.length]);
+          u += bw + 0.005;
+          if (hrand(u, y * 5) < 0.08) u += 0.18;
+        }
+      }
+      if (H > 1.5) { A('cyl', g.clone().t(L / 4, H, 0).s(0.14, 0.24, 0.14), HM.terracotta); A('sphereLo', g.clone().t(L / 4, H + 0.32, 0).s(0.3, 0.22, 0.3), MM.leaf[1]); }
+    }
+  }
+  // 東屋：六角形の床と屋根・てっぺんの小さな屋根
+  if (DECOR.gazebo) {
+    const { x: gx, z: gz, r } = DECOR.gazebo, gy = G(gx, gz), N = 6;
+    const fl = GEO(MM.deck), UP = [0, 1, 0], uv = [0, 0];
+    const P = (i, rr, y) => { const a = (i / N) * Math.PI * 2; return [gx + Math.cos(a) * rr, y, gz + Math.sin(a) * rr]; };
+    for (let i = 0; i < N; i++) {
+      triPush(fl, [gx, gy + 0.05, gz], P(i, r + 0.25, gy + 0.05), P(i + 1, r + 0.25, gy + 0.05), UP, UP, UP, uv, uv, uv);
+      const o0 = P(i, r + 0.25, gy + 0.05), o1 = P(i + 1, r + 0.25, gy + 0.05), d0 = P(i, r + 0.25, gy - 0.3), d1 = P(i + 1, r + 0.25, gy - 0.3), a = ((i + 0.5) / N) * Math.PI * 2, n = [Math.cos(a), 0, Math.sin(a)];
+      quadPush(fl, d0, d1, o1, o0, n, n, n, n, uv, uv, uv, uv);
+    }
+    const rf = GEO(MM.roof[1]), sf = GEO(MM.woodGrey), y1 = gy + 3.0, y2 = gy + 4.6, R2 = r + 0.6;
+    for (let i = 0; i < N; i++) {
+      const a = P(i, R2, y1), b = P(i + 1, R2, y1), am = ((i + 0.5) / N) * Math.PI * 2, k = (y2 - y1) / R2;
+      const n0 = [Math.cos(am), 1 / k, Math.sin(am)], nl = Math.hypot(...n0), n = n0.map((v) => v / nl), dn = n.map((v) => -v);
+      const sl = Math.hypot(R2, y2 - y1);
+      triPush(rf, a, b, [gx, y2, gz], n, n, n, [0, 0], [2 * R2 * Math.sin(Math.PI / N), 0], [R2 * Math.sin(Math.PI / N), sl], );
+      triPush(sf, [a[0], a[1] - 0.08, a[2]], [b[0], b[1] - 0.08, b[2]], [gx, y2 - 0.08, gz], dn, dn, dn, uv, uv, uv);
+      const m = [(a[0] + b[0]) / 2, y1 - 0.08, (a[2] + b[2]) / 2];
+      B('box', new Xf().t(m[0], m[1], m[2]).ry(-am + Math.PI / 2).s(Math.hypot(b[0] - a[0], b[2] - a[2]) + 0.04, 0.16, 0.05), MM.white);
+      const pa = P(i, r, y1 - 0.12), pb = P(i + 1, r, y1 - 0.12);
+      stick(pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], 0.06, MM.white);
+    }
+    B('cyl', new Xf().t(gx, y2 - 0.05, gz).s(0.6, 0.5, 0.6), MM.white);
+    B('cone', new Xf().t(gx, y2 + 0.42, gz).s(0.9, 0.55, 0.9), MM.roof[1]);
+    B('sphere', new Xf().t(gx, y2 + 1.02, gz).s(0.12), MM.bronze);
+    stick(gx, y2 - 0.1, gz, gx, y1 - 0.6, gz, 0.01, MM.iron);
+    B('box', new Xf().t(gx, y1 - 0.75, gz).s(0.24, 0.32, 0.24), MM.iron);
+    B('box', new Xf().t(gx, y1 - 0.75, gz).s(0.18, 0.26, 0.26), MM.porch);
+  }
+  // 自販機の前の面（地面の高さに上げる）
+  for (const v of VENDING) {
+    const A = lift(add, G(v.x, v.z));
+    A('quad', new Xf().t(v.x, 1.0, v.z).ry(v.face).t(0, 0, 0.405).s(0.72, 1.6, 1), MAT.vendFront);
+    A('box', new Xf().t(v.x, 1.86, v.z).ry(v.face).t(0, 0, 0.3).s(0.7, 0.05, 0.25), MAT.vendTop);
+    A('box', new Xf().t(v.x, 0.95, v.z).ry(v.face).t(0.38, 0, 0.405).s(0.04, 1.8, 0.02), MAT.vendTrim);
+    A('box', new Xf().t(v.x, 0.95, v.z).ry(v.face).t(-0.38, 0, 0.405).s(0.04, 1.8, 0.02), MAT.vendTrim);
+  }
+  // 外周の壁のエリアの看板・ほかの看板
+  {
+    const zs = (k) => useTex({ c: [1, 1, 1], s: 0.3, h: 40, ns: 1 }, 'zs_' + k);
+    const onW = (side, pos, y, w, h, mat) => {
+      const d = 0.015;
+      const xf = side === 'N' ? new Xf().t(pos, y, -HALF_D + d) : side === 'S' ? new Xf().t(pos, y, HALF_D - d).ry(Math.PI)
+        : side === 'W' ? new Xf().t(-HALF_W + d, y, pos).ry(Math.PI / 2) : new Xf().t(HALF_W - d, y, pos).ry(-Math.PI / 2);
+      add('quad', xf.s(w, h, 1), mat);
+    };
+    onW('N', 18, 3.2, 2.6, 0.65, zs('sky'));
+    onW('N', -14, 3.2, 2.6, 0.65, zs('picnic'));
+    onW('W', 9, 3.2, 2.6, 0.65, zs('stall'));
+    onW('S', -2, 3.2, 2.6, 0.65, zs('gazebo'));
+    onW('E', 3, 3.2, 2.6, 0.65, zs('statue'));
+    add('quad', new Xf().t(0, 4.2, -2.2 - 0.02).ry(Math.PI).s(2.2, 0.55, 1), zs('tower'));
+    sign(new Xf().t(-23.2, G(-23.2, -19.4) + 1.6, -HALF_D + 0.02).s(1.4, 0.7, 1), 6, false);
+    sign(new Xf().t(-HALF_W + 0.02, 1.7, -2.6).ry(Math.PI / 2).s(1.2, 0.6, 1), 13, false);
+    sign(new Xf().t(HALF_W - 0.02, 1.7, 5.4).ry(-Math.PI / 2).s(1.2, 0.6, 1), 14, false);
+    sign(new Xf().t(8.0, 2.0, -HALF_D + 0.02).s(1.6, 0.8, 1), 15, false);
+  }
+
+  // ---- 背の高い草むら・野の花（人が通る道・家・物の上には生やさない）----
+  {
+    const g = [newGeo(), newGeo(), newGeo()], fl = [newGeo(), newGeo(), newGeo()];
+    const blocked = (x, z) => {
+      if (Math.abs(x) > HALF_W - 0.4 || Math.abs(z) > HALF_D - 0.4) return true;
+      if ((x / (PLZ.rx + 0.3)) ** 2 + (z / (PLZ.rz + 0.3)) ** 2 < 1) return true;
+      if (DECOR.houses.some((h) => Math.abs(x - h.x) < h.w / 2 + 0.5 && Math.abs(z - h.z) < h.d / 2 + 0.5)) return true;
+      if (DECOR.gazebo && Math.hypot(x - DECOR.gazebo.x, z - DECOR.gazebo.z) < DECOR.gazebo.r + 0.7) return true;
+      if (BOXES.some((b) => b.kind !== 'ppole' && inBox(x, z, b, 0.25))) return true;
+      return onRoad(x, z, 0.35);
+    };
+    let n = 0;
+    for (let tries = 0; tries < 9000 && n < 1300; tries++) {
+      // 丘のふち・壁ぎわ・木の下に多め
+      let x = (rnd() * 2 - 1) * HALF_W, z = (rnd() * 2 - 1) * HALF_D;
+      if (rnd() < 0.35) { const s = rnd() < 0.5 ? 1 : -1; if (rnd() < 0.5) x = s * (HALF_W - 0.6 - rnd() * 2.5); else z = s * (HALF_D - 0.6 - rnd() * 2.5); }
+      if (blocked(x, z)) continue;
+      n++;
+      const y = G(x, z), kind = rnd() < 0.18 ? 2 : rnd() < 0.5 ? 1 : 0, cnt = 5 + Math.floor(rnd() * 4), tall = 0.22 + rnd() * 0.35;
+      for (let i = 0; i < cnt; i++) {
+        const a = rnd() * Math.PI * 2, r0 = rnd() * 0.12, bx = x + Math.cos(a) * r0, bz = z + Math.sin(a) * r0;
+        const lean = rnd() * 0.6, la = rnd() * Math.PI * 2, hh = tall * (0.6 + rnd() * 0.5), w = 0.022 + rnd() * 0.015, ya = rnd() * Math.PI;
+        const ox = Math.cos(ya) * w, oz = Math.sin(ya) * w;
+        const A = [bx - ox, y - 0.02, bz - oz], Bq = [bx + ox, y - 0.02, bz + oz], C = [bx + Math.cos(la) * lean * hh * 0.5, y + hh, bz + Math.sin(la) * lean * hh * 0.5];
+        const nn = [Math.cos(ya + Math.PI / 2) * 0.35, 0.94, Math.sin(ya + Math.PI / 2) * 0.35];
+        const q = g[kind];
+        q.p.push(...A, ...Bq, ...C, ...A, ...C, ...Bq); q.n.push(...nn, ...nn, ...nn, ...nn, ...nn, ...nn); q.uv.push(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+      }
+      if (rnd() < 0.16) {
+        const fk = Math.floor(rnd() * 3), q = fl[fk];
+        for (let i = 0; i < 3; i++) {
+          // 花：小さな四角を45度まわした頭と、細い茎（三角1枚を両面）
+          const fx = x + (rnd() - 0.5) * 0.3, fz = z + (rnd() - 0.5) * 0.3, fy = y + 0.25 + rnd() * 0.2;
+          bat.box(new Xf().t(fx, fy, fz).ry(rnd() * 3).rx(0.3).rz(Math.PI / 4).s(0.06, 0.06, 0.03), MM.flower[fk]);
+          const sq = g[0], nn = [0, 1, 0], A = [fx - 0.008, y, fz], Bq = [fx + 0.008, y, fz], C = [fx, fy, fz];
+          sq.p.push(...A, ...Bq, ...C, ...A, ...C, ...Bq); sq.n.push(...nn, ...nn, ...nn, ...nn, ...nn, ...nn); sq.uv.push(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+      }
+    }
+    g.forEach((q, i) => { if (q.p.length) custom('grass' + i, q, MM.blade[i]); });
+  }
+
+  // ---- 道のしみ・ひび・水たまり ----
+  for (let i = 0; i < 18; i++) {
+    const r = roadPts[i % 3], p = r.pts[Math.floor(rnd() * (r.pts.length - 1))];
+    const cell = [DC.oil, DC.crack, DC.tire, DC.dirt, DC.stain][i % 5];
+    DEC.quad(new Xf().t(p[0] + (rnd() - 0.5) * r.w * 0.5, G(p[0], p[1]) + 0.045, p[1] + (rnd() - 0.5) * r.w * 0.5).ry(rnd() * 6).rx(-Math.PI / 2).s(1.2 + rnd() * 1.4, 1.2 + rnd() * 1.4, 1), cell, false);
+  }
+  for (let i = 0; i < 4; i++) {
+    const r = roadPts[3 + (i % 2)], p = r.pts[Math.floor(rnd() * (r.pts.length - 1))];
+    WET.quad(new Xf().t(p[0], G(p[0], p[1]) + 0.046, p[1]).ry(rnd() * 6).rx(-Math.PI / 2).s(1.4, 1.1, 1), DC.puddle, false);
+  }
+
+  bat.flush(custom);
+  TB.flush((name, g, mat) => custom('t' + name, g, mat));
+  let gi = 0;
+  for (const [mat, g] of geos) if (g.p.length) custom('geo' + (gi++), g, mat);
+  SG.flush(custom, 'signs');
+  ART.flush(custom, 'arts');
+  DEC.flush(customD, 'decals');
+  WET.flush(customD, 'wet');
+  return draws;
+}
+// 枠 f のローカル (lx, ly, lz) → 世界の [x, y, z]
+const loc3 = (f, lx, ly, lz) => { const m = f.m; return [m[0] * lx + m[4] * ly + m[8] * lz + m[12], ly, m[2] * lx + m[6] * ly + m[10] * lz + m[14]]; };
+
 function buildScene(id) {
+  if (id === 'meadow') return buildMeadowScene();
   useMap(id);
   const draws = [];
   const add = (mesh, xf, mat) => draws.push([mesh, xf.m, mat]);
@@ -2274,7 +3207,19 @@ function makeLightMap(id) {
     living: [0.36, 0.34, 0.31], bed: [0.35, 0.33, 0.3], food: [0.34, 0.31, 0.27],
     exit: [0.38, 0.38, 0.37], ware: [0.27, 0.28, 0.3], market: [0.39, 0.39, 0.38],
   };
-  for (const [k, z] of Object.entries(ZONES)) {
+  if (id === 'meadow') {
+    // 屋外：日なたの明るさ。ところどころ色の薄い所・濃い所（草の色むら）、家の中は少し暗い
+    x.fillStyle = col(0.56, 0.56, 0.55); x.fillRect(0, 0, W, H);
+    let sd = 321; const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    for (let i = 0; i < 60; i++) {
+      const [px, py] = toPx(-HALF_W + r() * MAP_W, -HALF_D + r() * MAP_D), rr = (3 + r() * 7) * PX, k = r() < 0.5;
+      const g = x.createRadialGradient(px, py, 0, px, py, rr);
+      g.addColorStop(0, k ? 'rgba(160,150,110,0.25)' : 'rgba(110,135,110,0.25)'); g.addColorStop(1, 'rgba(140,140,140,0)');
+      x.fillStyle = g; x.fillRect(px - rr, py - rr, rr * 2, rr * 2);
+    }
+    for (const h of DECOR.houses) { const [px0, py1] = toPx(h.x - h.w / 2, h.z - h.d / 2), [px1, py0] = toPx(h.x + h.w / 2, h.z + h.d / 2); x.fillStyle = col(0.47, 0.46, 0.45); x.fillRect(px0, py0, px1 - px0, py1 - py0); }
+  }
+  else for (const [k, z] of Object.entries(ZONES)) {
     const [px0, py1] = toPx(z.x0, z.z0), [px1, py0] = toPx(z.x1, z.z1);
     x.fillStyle = col(...base[k]); x.fillRect(px0, py0, px1 - px0, py1 - py0);
   }
@@ -2284,7 +3229,7 @@ function makeLightMap(id) {
     g.addColorStop(0, col(...rgb, a)); g.addColorStop(1, col(...rgb, 0));
     x.fillStyle = g; x.beginPath(); x.arc(px, py, r * PX, 0, 7); x.fill();
   };
-  if (id === 'home') {
+  if (id === 'meadow') { /* 屋外は光のたまりなし */ } else if (id === 'home') {
     // スポットライトの下・ランプの下・蛍光灯の下が少し明るい
     for (const l of CEIL_LIGHTS) {
       if (l.kind === 'spot') pool(l.x, l.z, 2.4, [0.08, 0.07, 0.05]);
@@ -2450,6 +3395,18 @@ function updateMonitor() {
 
 // ---- 暴発の照明（音楽系だけ。症状ごとに光り方と位置が違う） ----
 const MUSIC = { dance: 1, moonwalk: 1, breakdance: 1, beatbox: 1 };
+// 丘の上の人の暴発の光：いつもの光を作ってから、地面の高さだけ上げる
+function stageFxG(c, sym, ts, lights, fx, cam) {
+  const gy = c.gy || 0, n = [fx.balls.length, fx.beams.length, fx.spots.length, fx.rings.length, fx.cans.length, lights.length];
+  stageFx(c, sym, ts, lights, fx, cam);
+  if (!gy) return;
+  for (let i = n[0]; i < fx.balls.length; i++) fx.balls[i].y += gy;
+  for (let i = n[1]; i < fx.beams.length; i++) { const b = fx.beams[i]; b.from = [b.from[0], b.from[1] + gy, b.from[2]]; b.to = [b.to[0], b.to[1] + gy, b.to[2]]; }
+  for (let i = n[2]; i < fx.spots.length; i++) fx.spots[i].y = gy;
+  for (let i = n[3]; i < fx.rings.length; i++) fx.rings[i].y = gy;
+  for (let i = n[4]; i < fx.cans.length; i++) { const k = fx.cans[i]; k.y += gy; k.aim = [k.aim[0], k.aim[1] + gy, k.aim[2]]; }
+  for (let i = n[5]; i < lights.length; i++) lights[i].y += gy;
+}
 function stageFx(c, sym, ts, lights, fx, cam) {
   const fxX = Math.sin(c.yaw), fzZ = Math.cos(c.yaw);
   const d = Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]);
@@ -2499,7 +3456,7 @@ function stageFx(c, sym, ts, lights, fx, cam) {
 const CAN_MAT = { c: [0.08, 0.08, 0.09], s: 0.8, h: 60, r: 0.4, ns: 1 };
 function drawStageFx(fx, camPos) {
   for (const b of fx.balls) {
-    R.draw('cyl', new Xf().t(b.x, b.y + 0.2, b.z).s(0.02, WALL_H - b.y - 0.2, 0.02).m, MAT.dark);
+    R.draw('cyl', new Xf().t(b.x, b.y + 0.2, b.z).s(0.02, Math.max(0.6, (hasGround() ? b.y + 1.4 : WALL_H) - b.y - 0.2), 0.02).m, MAT.dark);
     const sp = HSV((b.t * 0.3) % 1, 0.25, 1);
     R.draw('sphere', new Xf().t(b.x, b.y, b.z).ry(b.t * 2).s(0.42).m, { c: [0.7, 0.72, 0.76], s: 2.0, h: 200, r: 1.6, e: sp.map((v) => v * (0.2 + 0.15 * Math.sin(b.t * 9))) });
   }
@@ -2523,12 +3480,13 @@ function drawStageFx(fx, camPos) {
     R.draw('cone', f.clone().s(b.r * 2, len, b.r * 2).m, { c: b.c.map((v) => v * b.a * 0.55), u: 1, a: 1 });
     R.draw('cone', f.clone().s(b.r * 1.1, len, b.r * 1.1).m, { c: b.c.map((v) => v * b.a * 0.7), u: 1, a: 1 });
   }
-  for (const s of fx.spots) R.draw('disc', new Xf().t(s.x, 0.03, s.z).s(s.r * 2, 1, s.r * 2).m, { c: s.c.map((v) => v * s.a), u: 1, a: 1 });
-  for (const g of fx.rings) R.draw('ring', new Xf().t(g.x, 0.035, g.z).s(g.r * 2, 1, g.r * 2).m, { c: g.c.map((v) => v * g.a), u: 1, a: 1 });
+  for (const s of fx.spots) R.draw('disc', new Xf().t(s.x, 0.03 + (s.y || 0), s.z).s(s.r * 2, 1, s.r * 2).m, { c: s.c.map((v) => v * s.a), u: 1, a: 1 });
+  for (const g of fx.rings) R.draw('ring', new Xf().t(g.x, 0.035 + (g.y || 0), g.z).s(g.r * 2, 1, g.r * 2).m, { c: g.c.map((v) => v * g.a), u: 1, a: 1 });
   R.cull(true); R.blend(false);
 }
 
 // 時計の針（実時間で動く）
+const MEADOW_FOG = [0.74, 0.79, 0.84];   // 草原の遠くのかすみ（空の地平線の色に合わせる）
 function drawClockHands() {
   const d = new Date();
   const h = ((d.getHours() % 12) + d.getMinutes() / 60) / 12 * Math.PI * 2, m = d.getMinutes() / 60 * Math.PI * 2;
@@ -2545,7 +3503,8 @@ const PCOL = { gas: [0.55, 0.75, 0.25], spray: [0.92, 0.96, 1], dust: [0.6, 0.57
 function emit(kind, x, y, z, n = 1, o = {}) {
   for (let i = 0; i < n && parts.length < 600; i++) {
     const a = Math.random() * Math.PI * 2, sp = (o.speed || 1) * (0.4 + Math.random() * 0.6);
-    const p = { kind, x: x + (Math.random() - 0.5) * (o.spread || 0.2), y: y + (Math.random() - 0.5) * (o.spread || 0.2), z: z + (Math.random() - 0.5) * (o.spread || 0.2),
+    const fl = gyAt(x, z);   // 丘の上では、その地面から（abs：y がもう世界の高さのとき。弾の火花）
+    const p = { kind, fl, x: x + (Math.random() - 0.5) * (o.spread || 0.2), y: (o.abs ? 0 : fl) + y + (Math.random() - 0.5) * (o.spread || 0.2), z: z + (Math.random() - 0.5) * (o.spread || 0.2),
       vx: Math.cos(a) * sp + (o.vx || 0), vy: (o.vy || 0) + (Math.random() - 0.3) * sp * 0.6, vz: Math.sin(a) * sp + (o.vz || 0),
       life: 0, max: (o.life || 1.2) * (0.7 + Math.random() * 0.6), size: o.size || 0.2, grow: o.grow || 0, g: o.g || 0, spin: Math.random() * 6 };
     if (kind === 'confetti') p.col = HSV(Math.random(), 0.8, 1);
@@ -2557,13 +3516,13 @@ function updateParts(dt) {
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i];
     p.life += dt;
-    if (p.life >= p.max || p.y < -0.2) { parts.splice(i, 1); continue; }
+    if (p.life >= p.max || p.y < (p.fl || 0) - 0.2) { parts.splice(i, 1); continue; }
     p.vy -= p.g * dt;
     const drag = p.kind === 'gas' || p.kind === 'dust' ? 1.8 : p.kind === 'confetti' ? 1.2 : 0.4;
     p.vx -= p.vx * drag * dt; p.vz -= p.vz * drag * dt;
     if (p.kind === 'confetti') p.vy = Math.max(p.vy, -0.9);
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-    if (p.y < 0.02 && p.kind === 'confetti') { p.y = 0.02; p.vx = p.vz = p.vy = 0; }
+    if (p.y < (p.fl || 0) + 0.02 && p.kind === 'confetti') { p.y = (p.fl || 0) + 0.02; p.vx = p.vz = p.vy = 0; }
     p.spin += dt * 8;
   }
 }
@@ -2822,8 +3781,8 @@ function onEvent(m) {
       if (mine) gunKick = 1;
       const o = mine ? L.muzzle : [m.ox, m.oy, m.oz];
       S.tracers.push({ o, e: [m.ex, m.ey, m.ez], until: t + 160 });
-      emit('spark', o[0], o[1], o[2], 8, { speed: 1.5, life: 0.18, size: mine ? 0.04 : 0.07, col: [1, 0.75, 0.3] });
-      emit('dust', m.ex, m.ey, m.ez, 4, { speed: 0.8, life: 0.6, size: 0.06, grow: 2 });
+      emit('spark', o[0], o[1], o[2], 8, { speed: 1.5, life: 0.18, size: mine ? 0.04 : 0.07, col: [1, 0.75, 0.3], abs: 1 });
+      emit('dust', m.ex, m.ey, m.ez, 4, { speed: 0.8, life: 0.6, size: 0.06, grow: 2, abs: 1 });
       play('gun', m.ox, m.oz, { near: 8, far: 60, minGain: 0.3 });
       break;
     }
@@ -3817,10 +4776,10 @@ function finaleCam(t) {
   const fx0 = ch ? ch.x : F.x, fz0 = ch ? ch.z : F.z;
   // 体の真ん中（あおむけに倒れると、頭は飛んだ向きの先。足が元の位置）
   const lie = clamp(e / 700, 0, 1) * 0.8;
-  const bx = fx0 + F.ux * lie, bz = fz0 + F.uz * lie;
+  const bx = fx0 + F.ux * lie, bz = fz0 + F.uz * lie, fg = gyAt(bx, bz);
   const cut = Math.min(2, Math.floor(e / FINALE_CUT)), k = clamp((e - cut * FINALE_CUT) / FINALE_CUT, 0, 1);
   const flyYaw = Math.atan2(F.ux, F.uz);   // 体が飛ぶ向き
-  const CAM_TOP = Math.min(2.5, WALL_H - 0.4);
+  const CAM_TOP = Math.min(2.5, WALL_H - 0.4) + (hasGround() ? fg + 1.5 : 0);
   // 体のまわりの角度・高さ・距離からカメラを置く（壁の向こうや天井より上に出ないよう、手前まで寄せる）
   const place = (tgt, az, el, dist) => {
     const f = [Math.sin(az) * Math.cos(el), -Math.sin(el), Math.cos(az) * Math.cos(el)];
@@ -3843,17 +4802,17 @@ function finaleCam(t) {
   let c;
   if (cut === 0) {
     // 1カット目：撃った側から、吹っ飛ぶ体へぐっとズームイン
-    const tgt = [bx, 0.9 - 0.5 * ease(k), bz];
+    const tgt = [bx, fg + 0.9 - 0.5 * ease(k), bz];
     c = best(tgt, flyYaw, 0.14, 4.8 - 0.8 * ease(k));
     c.fov = lerp(0.95, 0.5, ease(clamp(k * 1.3, 0, 1)));
   } else if (cut === 1) {
     // 2カット目：真横の低いところから、床に倒れた体を
-    const tgt = [bx, 0.38, bz];
+    const tgt = [bx, fg + 0.38, bz];
     c = best(tgt, flyYaw + Math.PI / 2, 0.1, 2.9 - 0.3 * k);
     c.fov = 0.8;
   } else {
     // 3カット目：頭の先の上から見下ろして、ゆっくり引く（締め）
-    const tgt = [bx, 0.3, bz];
+    const tgt = [bx, fg + 0.3, bz];
     c = best(tgt, flyYaw + Math.PI + 0.35 * k, 0.75 + 0.1 * k, 2.4 + 0.8 * ease(k));
     c.fov = 0.85;
   }
@@ -3872,8 +4831,10 @@ function cameraFor(px, py, pz, yaw, pitch, lobby = false, state = null) {
     let d = 0.3;
     for (; d < dist; d += 0.08) {
       const x = tgt[0] - f[0] * d, y = tgt[1] - f[1] * d, z = tgt[2] - f[2] * d;
-      if (y < 0.2 || y > WALL_H - 0.3 || Math.abs(x) > hw - 0.15 || Math.abs(z) > hd - 0.15) break;
-      if (boxes.some((b) => b.h > y - 0.1 && inBox(x, z, b, 0.12))) break;
+      const g = lobby ? 0 : gyAt(x, z);
+      if (y < g + 0.2 || y > (lobby || !hasGround() ? WALL_H - 0.3 : 40) || Math.abs(x) > hw - 0.15 || Math.abs(z) > hd - 0.15) break;
+      if (!lobby && hasGround() && DECOR.ceils && DECOR.ceils.some((c) => x > c.x0 - 0.3 && x < c.x1 + 0.3 && z > c.z0 - 0.3 && z < c.z1 + 0.3 && y > c.y - 0.25 && y < c.top)) break;   // 家の天井・屋根
+      if (boxes.some((b) => (b.y0 || 0) + b.h > y - 0.1 && inBox(x, z, b, 0.12))) break;
     }
     return Math.max(0.3, d - 0.1);
   };
@@ -3901,7 +4862,7 @@ function fpFov() {
 function fpCamera() {
   const cp = Math.cos(L.camPitch), sp = Math.sin(L.camPitch);
   const f = [Math.sin(L.camYaw) * cp, -sp, Math.cos(L.camYaw) * cp];
-  const pos = [L.x, L.y + 1.62, L.z];
+  const pos = [L.x, L.y + 1.62 + gyAt(L.x, L.z), L.z];
   return { pos, f, tgt: [pos[0] + f[0], pos[1] + f[1], pos[2] + f[2]], d: 0, fov: fpFov() };
 }
 // 一人称の銃（chars.js の drawTranqGun。ほかの人から見た手の銃と同じ形）
@@ -3963,7 +4924,7 @@ function frame() {
       S.specIdx = ((S.specIdx % list.length) + list.length) % list.length;
       specTarget = list[S.specIdx];
       const ch = S.chars.get(specTarget.charId);
-      if (ch) cam = cameraFor(ch.x, ch.y, ch.z, ch.yaw, 0.4);
+      if (ch) cam = cameraFor(ch.x, (ch.y || 0) + gyAt(ch.x, ch.z), ch.z, ch.yaw, 0.4);
     }
   }
   // カメラが追う位置はなめらかに（瞬間移動したときはそのまま）
@@ -3977,14 +4938,16 @@ function frame() {
     // カウントダウンの間に、自分の正面から背中側へカメラが回り込む（スタートの時には後ろにいる）
     const intro = S.phase === 'countdown' && S.inGame ? clamp((t - (L.introStart || t)) / ((RULES.countdownLead + RULES.countdown) * 1000 - 300), 0, 1) : 1;
     const off = intro < 1 ? Math.PI * (1 - ease(intro)) : 0;
-    cam = cameraFor(L.sx, L.y, L.sz, L.camYaw + off, L.camPitch - 0.25 * (1 - intro), S.phase === 'lobby', L);
+    if (L.sgy === undefined) L.sgy = gyAt(L.sx, L.sz);
+    L.sgy += (gyAt(L.sx, L.sz) - L.sgy) * Math.min(1, dt * 10);   // 坂の上り下りでカメラが跳ねないように
+    cam = cameraFor(L.sx, L.y + (S.phase === 'lobby' ? 0 : L.sgy), L.sz, L.camYaw + off, L.camPitch - 0.25 * (1 - intro), S.phase === 'lobby', L);
   }
   const finaleOn = finaleActive();
   if (finaleOn) cam = finaleCam(t) || cam;
   lastCam = cam;
   // 施設の空気の音：施設の中（カウントダウン・ゲーム中）だけ流す。ロード画面・ロビー・結果では止める
   {
-    const want = S.inGame && (S.phase === 'countdown' || S.phase === 'game') && $('loadScreen').classList.contains('hidden') ? 1 : 0;
+    const want = S.inGame && (S.phase === 'countdown' || S.phase === 'game') && S.mapId !== 'meadow' && $('loadScreen').classList.contains('hidden') ? 1 : 0;   // 屋外（草原）では施設のうなりを流さない
     if (want !== S.ambLevel && setAmbience(want)) S.ambLevel = want;
   }
   setListener(specTarget && S.chars.get(specTarget.charId) ? S.chars.get(specTarget.charId).x : L.x,
@@ -4029,7 +4992,8 @@ function frame() {
         if (clapAt.has(ch.id)) c = Object.assign({}, ch, { animT: c.animT, clapAge: (t - clapAt.get(ch.id)) / 1000 });
       }
       // ふらつきなどに使う時計（自分は移動のよろけと合わせる）
-      c.clock = t / 1000 + (ch.id === S.myId ? 0 : (idNum(ch.id) % 13) * 0.37);   // id は文字なので数にしてから（NaN だと酔っぱらいの人が消えていた）
+      c.clock = t / 1000 + (ch.id === S.myId ? 0 : (idNum(ch.id) % 13) * 0.37);
+      c.gy = gyAt(c.x, c.z);   // 丘の上の人は、その地面の高さに描く（人の y は地面からの高さ）。id は文字なので数にしてから（NaN だと酔っぱらいの人が消えていた）
       // 前の動きから次の動きへなめらかにつなぐ
       const st = c === ch ? (ch.ps || (ch.ps = {})) : (L.ps || (L.ps = {}));
       // 歩いた距離で足を運ぶ（足が地面の上で滑らないように）
@@ -4065,9 +5029,9 @@ function frame() {
       c.pose = blendPose(st, poseFor(c.anim || 'idle', c.animT || 0, c), c.anim || 'idle', dt);
       drawList.push(c);
       const bsym = c.anim && c.anim.startsWith('burst:') ? c.anim.slice(6) : null;
-      if (bsym && MUSIC[bsym]) stageFx(c, bsym, t / 1000, lights, fx, cam);
+      if (bsym && MUSIC[bsym]) stageFxG(c, bsym, t / 1000, lights, fx, cam);
       else if (c.glow > 0.45) {
-        lights.push({ x: c.x, y: 1.4, z: c.z, r: 2 + 3 * c.glow, c: [1.0 * c.glow, 0.9 * c.glow, 0.5 * c.glow], d: Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]) });
+        lights.push({ x: c.x, y: (c.gy || 0) + 1.4, z: c.z, r: 2 + 3 * c.glow, c: [1.0 * c.glow, 0.9 * c.glow, 0.5 * c.glow], d: Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]) });
       }
     }
     lights.sort((a, b) => a.d - b.d);
@@ -4094,7 +5058,10 @@ function frame() {
     R.endShadow();
   }
   R.lightMapOn = !inLobby;
-  R.begin(vp, cam.pos, lights);
+  const outdoor = !inLobby && S.mapId === 'meadow';
+  R.outdoor = outdoor;
+  if (outdoor) { R.begin(vp, cam.pos, lights, MEADOW_FOG, [30, 120]); drawSky(cam); }
+  else R.begin(vp, cam.pos, lights);
   for (const [mesh, m, mat] of statics) R.draw(mesh, m, mat);
   if (statics.decals && statics.decals.length) { R.blend(true); for (const [mesh, m, mat] of statics.decals) if (mat.tex) R.draw(mesh, m, mat); R.blend(false); }
   if (inLobby) {
@@ -4105,7 +5072,7 @@ function frame() {
     R.draw('disc', new Xf().t(LOBBY_BOOK.ax, 0.02, LOBBY_BOOK.az).s(1.3 * pulse, 1, 1.3 * pulse).m, LMAT.marker);
     R.draw('disc', new Xf().t(LOBBY_TABLET.ax, 0.02, LOBBY_TABLET.az).s(1.2 * pulse, 1, 1.2 * pulse).m, LMAT.marker);
     R.blend(false);
-  } else drawClockHands();
+  } else if (outdoor) drawTowerClock(); else drawClockHands();
   if (showWorld) {
     if (!R.shadowOk) { R.blend(true); for (const c of near) drawBlob(R, c); R.blend(false); }
     for (const c of near) {
@@ -4209,6 +5176,7 @@ function drawTitle(t, dt) {
   }
   frameNo++;
   R.lightMapOn = true;
+  R.outdoor = false;
   R.begin(vp, eye, [], cfg.fog, cfg.fogR);
   for (const [mesh, m, mat] of tDraws) R.draw(mesh, m, mat);
   if (tDraws.decals && tDraws.decals.length) { R.blend(true); for (const [mesh, m, mat] of tDraws.decals) if (mat.tex) R.draw(mesh, m, mat); R.blend(false); }
@@ -4234,6 +5202,13 @@ const sndTxt = (name, o) => name === 'fart' ? (o.big ? 'ブリブリッ!!' : '�
 const SMARKS = [];   // { el, key, x, z, getPos, born, until, gain, near, far }
 function muteOn() { return S.phase === 'lobby' ? !!(S.lobby && S.lobby.settings && S.lobby.settings.mute) : S.muteMatch; }
 const hearPos = () => getListener();   // 音を聞く場所（自分。観戦中はその人）
+// その音を出したのが監視員か（銃の音・音の場所にいちばん近い人が監視員）
+function soundByWatcher(name, x, z, o) {
+  if (name === 'gun') return true;
+  let best = o.id !== undefined ? S.chars.get(o.id) : null, bd = 1.0;
+  if (!best) for (const c of S.chars.values()) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
+  return !!best && best.type === 'r';
+}
 function addSoundMark(name, x, z, gain, o) {
   if (name === 'fartOff') { for (const m of SMARKS) if (m.key === 'fart:' + o.id) m.until = Math.min(m.until, now() + 500); return; }
   if (!muteOn() || S.phase === 'result') return;
@@ -4242,6 +5217,7 @@ function addSoundMark(name, x, z, gain, o) {
   if ((name === 'stepTile' || name === 'stepCarpet') && (o.far || 0) < 14) return;   // 足音は走っている音だけ
   const [hx, hz] = hearPos();
   if (Math.hypot(x - hx, z - hz) < 0.7) return;   // 自分の音
+  if (name !== 'hey' && soundByWatcher(name, x, z, o)) return;   // 監視員の音は Hey! だけ出す（ユーザーの希望）
   const t = now() + (o.delay || 0) * 1000;
   const life = name === 'sneezeBig' ? 2800 : name === 'hey' ? 2600 : name === 'music' ? (o.dur || 5) * 1000 : name === 'fartOn' ? 4000 : 2000;
   // 同じ人の同じ種類の音は1つの印にまとめる（拍手の連打・足音など）
@@ -4338,7 +5314,7 @@ function updateNameTags(vp, cam, t) {
     if (!ch) continue;
     const me = w.id === S.myId;
     if (me && fpMode()) continue;
-    const x = me ? L.x : ch.x, y = me ? L.y : (ch.y || 0), z = me ? L.z : ch.z;
+    const x = me ? L.x : ch.x, z = me ? L.z : ch.z, y = (me ? L.y : (ch.y || 0)) + (game ? gyAt(x, z) : 0);
     if (game) {
       if (ch.anim === 'down') continue;
       const dx = x - cam.pos[0], dz = z - cam.pos[2];
@@ -5065,10 +6041,16 @@ function renderMiniMap() {
   let h = '';
   for (const b of BLOCKS) {
     const sel = p && p.block === b.id;
-    h += `<rect x="${b.x0 + 0.25}" y="${b.z0 + 0.25}" width="${b.x1 - b.x0 - 0.5}" height="${b.z1 - b.z0 - 0.5}" fill="${sel ? 'rgba(111,214,208,0.22)' : 'rgba(255,255,255,0.035)'}" stroke="${sel ? '#6fd6d0' : 'rgba(255,255,255,0.18)'}" stroke-width="${sel ? 0.3 : 0.15}" data-b="${b.id}" style="cursor:pointer"/>`;
+    const st = `fill="${sel ? 'rgba(111,214,208,0.22)' : 'rgba(255,255,255,0.035)'}" stroke="${sel ? '#6fd6d0' : 'rgba(255,255,255,0.18)'}" stroke-width="${sel ? 0.3 : 0.15}" data-b="${b.id}" style="cursor:pointer"`;
+    // 草原のエリアは四角でない（多角形）
+    if (b.poly) h += `<polygon points="${b.poly.map(([x, z]) => x.toFixed(2) + ',' + z.toFixed(2)).join(' ')}" ${st}/>`;
+    else h += `<rect x="${b.x0 + 0.25}" y="${b.z0 + 0.25}" width="${b.x1 - b.x0 - 0.5}" height="${b.z1 - b.z0 - 0.5}" ${st}/>`;
   }
+  // 草原：丘と道
+  if (DECOR && DECOR.mounds) for (const m of DECOR.mounds) h += `<ellipse cx="${m.x}" cy="${m.z}" rx="${m.rx * 0.8}" ry="${m.rz * 0.8}" fill="rgba(140,200,120,0.12)" pointer-events="none"/>`;
+  if (DECOR && DECOR.roads) for (const r of DECOR.roads) h += `<polyline points="${r.pts.map(([x, z]) => x + ',' + z).join(' ')}" fill="none" stroke="rgba(255,255,255,${r.kind === 'asphalt' ? 0.13 : 0.07})" stroke-width="${r.w}" stroke-linejoin="round" pointer-events="none"/>`;
   for (const b of BOXES) {
-    const fill = b.kind === 'zwall' || b.kind === 'iwall' ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.16)';
+    const fill = b.kind === 'zwall' || b.kind === 'iwall' || b.kind === 'hwall' || b.kind === 'tower' ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.16)';
     if (b.round) { h += `<circle cx="${b.x}" cy="${b.z}" r="${b.w / 2}" fill="${fill}" pointer-events="none"/>`; continue; }
     const tf = b.rot ? ` transform="rotate(${(-b.rot * 180) / Math.PI} ${b.x} ${b.z})"` : '';
     h += `<rect x="${b.x - b.w / 2}" y="${b.z - b.d / 2}" width="${b.w}" height="${b.d}" fill="${fill}"${tf} pointer-events="none"/>`;
@@ -5077,13 +6059,13 @@ function renderMiniMap() {
   h += `<rect x="${-HALF_W}" y="${-HALF_D}" width="${MAP_W}" height="${MAP_D}" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="0.3" pointer-events="none"/>`;
   for (const b of BLOCKS) {
     const sel = p && p.block === b.id;
-    const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    const cx = b.lx !== undefined ? b.lx : (b.x0 + b.x1) / 2, cz = b.lz !== undefined ? b.lz : (b.z0 + b.z1) / 2;
     h += `<text x="${cx}" y="${cz + 0.2}" font-size="2.4" text-anchor="middle" fill="${sel ? '#fff' : 'rgba(255,255,255,0.78)'}" font-weight="900" pointer-events="none">${b.name}</text>`;
     h += `<text x="${cx}" y="${cz + 2.4}" font-size="1.3" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-weight="700" letter-spacing="0.2" pointer-events="none">${b.en}</text>`;
     if (sel) h += `<text x="${cx}" y="${cz - 3}" font-size="1.6" text-anchor="middle" fill="#6fd6d0" font-weight="900" pointer-events="none">▼ ここから</text>`;
   }
   svg.innerHTML = h;
-  svg.querySelectorAll('rect[data-b]').forEach((r) => { r.addEventListener('click', () => { play('select'); send({ t: 'pickBlock', block: r.dataset.b }); }); });
+  svg.querySelectorAll('[data-b]').forEach((r) => { r.addEventListener('click', () => { play('select'); send({ t: 'pickBlock', block: r.dataset.b }); }); });
   const sel = p && BLOCKS.find((b) => b.id === p.block);
   $('prepNote').textContent = (sel ? `${sel.name}を選択中。` : '') + '時間切れになると自動で決まります';
 }

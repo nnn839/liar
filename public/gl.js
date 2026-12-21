@@ -192,7 +192,7 @@ uniform sampler2D uShadow; uniform float uShOn; uniform float uShTex; uniform fl
 uniform vec3 uL1; uniform vec3 uL2;
 uniform vec4 uPL[6]; uniform vec3 uPLC[6];
 uniform vec3 uFog; uniform vec2 uFogR; uniform float uExpo;
-uniform float uFade; uniform sampler2D uLM; uniform vec4 uLMR; uniform float uLMOn; uniform float uRim;
+uniform float uFade; uniform sampler2D uLM; uniform vec4 uLMR; uniform float uLMOn; uniform float uRim; uniform float uOut;
 uniform float uSuit; uniform vec3 uAcc; uniform float uTag;
 uniform float uTexA;   // 1＝絵のすきとおり（α）を使う（床・壁のしみなど。重ねて描くときだけ）
 // ---- 防護服の細かい作り（uSuit：1＝服、2＝長靴・手袋。0.6＝遠くの人：細かい模様は省く。0.3＝ゴムの光り方だけ） ----
@@ -233,8 +233,10 @@ float shadowBil(vec2 uv, float z){
   return mix(mix(a, bb, f.x), mix(c, d, f.x), f.y);
 }
 vec3 env(vec3 R){
-  // 室内の写り込み：天井の照明列・壁・床
   float up = R.y;
+  // 屋外（草原）の写り込み：上は青い空、下は草の地面
+  if (uOut > 0.5) return mix(vec3(0.09, 0.12, 0.06), mix(vec3(0.75, 0.82, 0.88), vec3(0.32, 0.5, 0.78), smoothstep(0.05, 0.8, up)), smoothstep(-0.12, 0.06, up));
+  // 室内の写り込み：天井の照明列・壁・床
   vec3 c = mix(vec3(0.05, 0.05, 0.055), vec3(0.32, 0.32, 0.3), smoothstep(-0.25, 0.15, up));
   if (up > 0.08) {
     vec2 p = R.xz / up * 3.4;
@@ -576,7 +578,7 @@ export function createRenderer(canvas, opts = {}) {
   let fadeNow = 1, rimNow = 0, lightMap = null;
   for (const n of ['uModel', 'uNM', 'uVP', 'uLVP', 'uColor', 'uEmis', 'uCam', 'uSpec', 'uShin', 'uAlpha', 'uUnlit', 'uBW', 'uRefl', 'uBump', 'uAOy',
     'uTexMode', 'uTexScale', 'uTexOff', 'uTex', 'uShadow', 'uShOn', 'uShTex', 'uShQ', 'uL1', 'uL2', 'uFog', 'uFogR', 'uExpo',
-    'uFade', 'uLM', 'uLMR', 'uLMOn', 'uRim', 'uSuit', 'uAcc', 'uTag', 'uTexA']) U[n] = gl.getUniformLocation(prog, n);
+    'uFade', 'uLM', 'uLMR', 'uLMOn', 'uRim', 'uSuit', 'uAcc', 'uTag', 'uTexA', 'uOut']) U[n] = gl.getUniformLocation(prog, n);
   U.uPL = gl.getUniformLocation(prog, 'uPL[0]');
   U.uPLC = gl.getUniformLocation(prog, 'uPLC[0]');
   const SU = { uModel: gl.getUniformLocation(sprog, 'uModel'), uLVP: gl.getUniformLocation(sprog, 'uLVP'), uBones: gl.getUniformLocation(sprog, 'uBones[0]'), uSkin: gl.getUniformLocation(sprog, 'uSkin') };
@@ -770,6 +772,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform1f(U.uFade, 1); fadeNow = 1;
       gl.uniform1f(U.uRim, 0); rimNow = 0;
       gl.uniform1f(U.uSkin, 0);
+      gl.uniform1f(U.uOut, R.outdoor ? 1 : 0);   // 屋外のマップ：写り込みを空に
       if (lightMap && R.lightMapOn !== false) {
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lightMap.tex); gl.activeTexture(gl.TEXTURE0);
         gl.uniform1i(U.uLM, 2); gl.uniform4fv(U.uLMR, lightMap.rect); gl.uniform1f(U.uLMOn, 1);

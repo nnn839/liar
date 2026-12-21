@@ -38,7 +38,7 @@ console.log('overlaps', ov.length, ov.slice(0, 12).join(' ; '));
   const { inBox, segBox, DOORS, SEATS, VENDING } = S;
   const NODES = [];
   for (let x = -HALF_W + 1; x < HALF_W; x += 2) for (let z = -HALF_D + 1; z < HALF_D; z += 2) { if (BOXES.some((b) => inBox(x, z, b, 0.55))) continue; NODES.push({ x, z, kind: 'grid', adj: [] }); }
-  for (const d of DOORS) { if (BOXES.some((b) => inBox(d.x, d.z, b, 0.4))) continue; NODES.push({ x: d.x, z: d.z, kind: 'grid', adj: [] }); }
+  for (const d of [...DOORS, ...((S.DECOR && S.DECOR.navPts) || [])]) { if (BOXES.some((b) => inBox(d.x, d.z, b, 0.4))) continue; NODES.push({ x: d.x, z: d.z, kind: 'grid', adj: [] }); }   // core.js と同じ（草原の家の扉の内と外も）
   for (const s of SEATS) NODES.push({ x: s.ax, z: s.az, kind: 'seat', adj: [] });
   for (const v of VENDING) NODES.push({ x: v.ax, z: v.az, kind: 'vend', adj: [] });
   const clear = (a, b) => !BOXES.some((bx) => segBox(a.x, a.z, b.x, b.z, bx, 0.42));

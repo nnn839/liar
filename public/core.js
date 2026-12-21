@@ -2,7 +2,7 @@
 import {
   TICK_HZ, WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, SYMPTOM_KEYS, PRESETS, BOXES, SEATS, VENDING, BLOCKS, DOORS,
   segmentBlocked, segBox, rayWallDist, angleDiff, inBox, collide, LOBBY, HALF_W, HALF_D, NPC_MIN, NPC_MAX, drunkAmount, sweepCollide, BODY_GAP, MAX_PLAYERS,
-  MAPS, useMap, zoneOf, DECOR, FLYK,
+  MAPS, useMap, zoneOf, DECOR, FLYK, groundY,
 } from './shared.js';
 
 // ------------------------------------------------------------
@@ -16,7 +16,7 @@ for (let x = -HALF_W + 1; x < HALF_W; x += 2) for (let z = -HALF_D + 1; z < HALF
   NODES.push({ x, z, kind: 'grid', adj: [] });
 }
 // 出入り口の真ん中にも点を置く（エリアの壁をまたぐ道になる）
-for (const d of DOORS) {
+for (const d of [...DOORS, ...((DECOR && DECOR.navPts) || [])]) {   // navPts：草原の家の扉の内と外
   if (BOXES.some((b) => inBox(d.x, d.z, b, 0.4))) continue;
   NODES.push({ x: d.x, z: d.z, kind: 'grid', adj: [] });
 }
@@ -138,7 +138,7 @@ function newChar(x, z) {
 }
 function randomSpawnInBlock(blockId) {
   const b = BLOCKS.find((k) => k.id === blockId) || pick(BLOCKS);
-  const cand = NODES.filter((n, i) => i < GRID_COUNT && !n.dead && n.x >= b.x0 && n.x < b.x1 && n.z >= b.z0 && n.z < b.z1);
+  const cand = NODES.filter((n, i) => i < GRID_COUNT && !n.dead && zoneOf(n.x, n.z) === b.id);   // エリアの形が四角でなくてもよい（草原）
   const n = cand.length ? pick(cand) : NODES[liveNode()];
   const [x, z] = collide(n.x + rand(-0.8, 0.8), n.z + rand(-0.8, 0.8));
   return { x, z };
@@ -624,8 +624,8 @@ function onShoot(p, m, now) {
     const sq = Math.sqrt(disc);
     for (const t of [(-b - sq) / (2 * a), (-b + sq) / (2 * a)]) {
       if (t < startT - 1.5 || t >= hitT) continue;
-      const y = oy + dy * t;
-      if (y >= 0 && y <= h) { hitT = t; hit = obj; return; }
+      const y = oy + dy * t, g = groundY(x, z);   // 丘の上の人は、その地面から
+      if (y >= g && y <= g + h) { hitT = t; hit = obj; return; }
     }
   };
   for (const q of players.values()) {
@@ -634,7 +634,7 @@ function onShoot(p, m, now) {
   }
   for (const n of G.npcs) test({ kind: 'npc', n }, n.x, n.z, now < n.knockUntil);
   const ex = ox + dx * hitT, ey = oy + dy * hitT, ez = oz + dz * hitT;
-  broadcast({ t: 'ev', k: 'shot', ox: c.x, oy: 1.4, oz: c.z, ex, ey, ez });
+  broadcast({ t: 'ev', k: 'shot', ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez });
   if (hit && hit.kind === 'player' && hit.p.role === 'hazmat' && hit.p.god) {
     hit.p.conn && hit.p.conn.send({ t: 'ev', k: 'toast', msg: '撃たれた！（テスト：捕まらない設定）' });
   } else if (hit && hit.kind === 'player' && hit.p.role === 'hazmat') {
@@ -1058,8 +1058,9 @@ function botWatcher(p, dt, now, obs) {
       if (p.aimId !== tgt.id) { p.aimId = tgt.id; p.aimAt = now + rand(700, 1400); }
       if (now >= p.aimAt && p.bullets > 0 && now >= p.shotCdUntil) {
         const ay = Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.22;
-        const dy = (1.0 - 1.5) / d + (Math.random() - 0.5) * 0.06;
-        onShoot(p, { ox: c.x, oy: 1.5, oz: c.z, dx: Math.sin(ay), dy, dz: Math.cos(ay) }, now);
+        const gy = groundY(c.x, c.z), ty = groundY(tgt.x, tgt.z);
+        const dy = (ty + 1.0 - (gy + 1.5)) / d + (Math.random() - 0.5) * 0.06;
+        onShoot(p, { ox: c.x, oy: gy + 1.5, oz: c.z, dx: Math.sin(ay), dy, dz: Math.cos(ay) }, now);
         p.sus.set(tgt.id, best * 0.35);
         p.aimId = null; p.aimAt = now + 900;
       }

@@ -45,6 +45,17 @@ async def main():
         await pg.wait_for_timeout(200)
         mine = await pg.evaluate("() => [...document.querySelectorAll('#sndMarks .sm b')].some((e) => e.textContent === 'ヒック')")
         print('own sound hidden', not mine); ok &= not mine
+        # 監視員の出した音は Hey! だけ（銃・キックなどは出さない）
+        wid = await pg.evaluate("() => { const S = window.__hl.S; for (const c of S.chars.values()) if (c.type === 'r' && c.id !== S.myId) return c.id; return null; }")
+        if wid:
+            await pg.evaluate("""(id) => { const S = window.__hl.S, c = S.chars.get(id);
+              window.__hl.ev({ k: 'shot', ox: c.x, oy: 1.4, oz: c.z, ex: c.x + 1, ey: 1.4, ez: c.z });
+              window.__hl.ev({ k: 'snd', s: 'kickSwing', x: c.x, z: c.z, id }); }""", wid)
+            await pg.wait_for_timeout(250)
+            wm = await pg.evaluate("() => [...document.querySelectorAll('#sndMarks .sm b')].map((e) => e.textContent)")
+            rw = 'バン!' not in wm and 'ブンッ' not in wm
+            print('watcher sounds hidden (except Hey!)', rw, wm); ok &= rw
+        else: print('no watcher bot in this match (skip)')
         await pg.wait_for_timeout(2600)
         left = await pg.evaluate("""() => [...document.querySelectorAll('#sndMarks .sm')].map((e) => { const r = e.getBoundingClientRect(); return [e.lastChild.textContent, Math.round(r.left), Math.round(r.top)]; })""")
         # ボット（監視員の Hey! など）の新しい印はあってよい。さっき出した3つ（同じ文字・同じ場所）が消えていること

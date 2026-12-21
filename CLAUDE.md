@@ -116,6 +116,11 @@
   配置は保菌者と監視員で別々（エディタ上の「保菌者／監視員」タブ。`OPT.layout`／`OPT.layoutW`、初期値 `DEFAULT_LAYOUT`／`DEFAULT_LAYOUT_W`、
   今どちらを使うかは `LAYROLE`）。監視員のボタンは ジャンプ・射撃・点呼（とスティック）だけ。
 - スティックは少し倒すだけで最速の歩き（倒し具合で速さを変えない）。
+- タッチの「視点の指」（`camTouch.id`）・「スティックの指」（`joy.id`）・押したままのボタン（`heldUps`）は、指を離した知らせ（pointerup）が
+  来ないと使用中のまま残り、視点が回らなくなる（iPhone・iPad で起きた。しかも iOS は指の番号を使い回すので、残ったスティックの番号と同じ番号の
+  新しい指が視点の場所にふれると、視点ではなくスティックが動いていた）。main.js の `resetTouches()` でもどす：
+  ほかに指がない状態でふれた（`isPrimary`）・同じ番号の指がもう一度ふれた・`touchend` で指が0本・画面が見えなくなった（blur・pagehide）。
+  視点の指は canvas に `setPointerCapture` し、どこで離しても（ボタンの上でも）`document` で受ける。ボタンを作り直す前にも押したままのボタンを離す。
 - 監視員は試合中いつもダッシュの速さ（スタミナ無限・ダッシュボタンなし。ボットの監視員も走る）。
   保菌者のダッシュはスタミナを使う：続けて10秒（`RULES.staminaTime`）、止めて1秒後（`staminaDelay`）から12秒で満タン（`staminaRegen`）、
   使い切ったら25%（`staminaResume`）まで走れない。スタミナはクライアントだけで数える（main.js の `L.stam`・`dashNow()`）。
@@ -201,7 +206,8 @@ node dev/tests/chattest.mjs    # ロビーのチャット（長さ・回数・�
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`（`public/offline.html` を使う）
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`（`public/offline.html` を使う。
+  `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）
 - `python3 -m http.server 3300`（リポジトリのルートで）→ `pose.py`（キャラの姿勢の絵）・`icon.py`（アプリのアイコン）

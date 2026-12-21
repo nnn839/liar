@@ -28,6 +28,8 @@ const isTouch = params.has('touch') || matchMedia('(pointer: coarse)').matches;
 const OFFLINE = params.has('offline') || !!window.HL_OFFLINE;
 let reconnectTimer = null, connShowTimer = null, localGame = null;
 const now = () => performance.now();
+// 押している最中のタッチボタンの「離した」処理（指を離した知らせが来なかった時に、まとめて離すため。タッチの所で使う）
+const heldUps = new Set();
 if (isTouch) document.body.classList.add('touch');
 // スマホ：最初のタップで全画面＋横向き固定を試す（Androidのみ有効。iPhoneは回転の案内を表示）
 let fsTried = 0;
@@ -2979,12 +2981,40 @@ function turnCam(dx, dy) {
 
 // タッチ：視点ドラッグ
 const camTouch = { id: null, x: 0, y: 0 };
+// 指を離した知らせ（pointerup）が来ないことがある：iPad の画面のはしからのスワイプ・アプリの切りかえ・通知など。
+// そのままだと「視点の指」「スティックの指」が使用中のまま残り、視点やスティックが二度と動かなくなるので、元にもどす
+function resetTouches() {
+  camTouch.id = null;
+  if (joy.id !== null) joyEnd({ pointerId: joy.id });
+  for (const f of [...heldUps]) f();
+  heldUps.clear();
+}
+// ほかに触れている指がない状態で触れた（isPrimary）＝前の指はもう全部はなれている
+// 同じ番号の指がもう一度ふれた＝その番号の前の指は、離した知らせが来ないまま終わっている（iPhone・iPad は指の番号を使い回す。
+//  前のスティックの番号が残っていると、新しい視点の指がスティックとして動き、視点が回らなくなる）
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse') return;
+  if (e.isPrimary && (camTouch.id !== null || joy.id !== null || heldUps.size)) { resetTouches(); return; }
+  if (e.pointerId === camTouch.id) camTouch.id = null;
+  if (e.pointerId === joy.id) joyEnd({ pointerId: joy.id });
+}, { capture: true });
+// 画面のどこで指を離しても（ボタンの上でも）、視点・スティックの指なら終わりにする
+document.addEventListener('pointerup', (e) => endCam(e), { capture: true });
+document.addEventListener('pointercancel', (e) => endCam(e), { capture: true });
+document.addEventListener('touchend', (e) => { if (e.touches && e.touches.length === 0) resetTouches(); }, { capture: true });
+document.addEventListener('touchcancel', (e) => { if (e.touches && e.touches.length === 0) resetTouches(); }, { capture: true });
+window.addEventListener('blur', resetTouches);
+window.addEventListener('pagehide', resetTouches);
+document.addEventListener('visibilitychange', () => { if (document.hidden) resetTouches(); });
 canvas.addEventListener('pointerdown', (e) => {
   initAudio();
   if (e.pointerType === 'mouse') return;
   // 左下の広い範囲に触れたら、そこにスティックが出る（小さな円をねらわなくてよい）
   if (joy.id === null && joyZone(e)) { joyStart(e, true); try { canvas.setPointerCapture(e.pointerId); } catch { /* */ } return; }
-  if (camTouch.id === null) { camTouch.id = e.pointerId; camTouch.x = e.clientX; camTouch.y = e.clientY; }
+  if (camTouch.id === null) {
+    camTouch.id = e.pointerId; camTouch.x = e.clientX; camTouch.y = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* */ }   // 指がボタンの上へ出ても、視点の指のまま
+  }
 });
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerId === joy.id) { joyMove(e); return; }
@@ -2992,7 +3022,7 @@ canvas.addEventListener('pointermove', (e) => {
   turnCam((e.clientX - camTouch.x) * 0.007 * OPT.sens, (e.clientY - camTouch.y) * 0.005 * OPT.sens * (OPT.invY ? -1 : 1));
   camTouch.x = e.clientX; camTouch.y = e.clientY;
 });
-const endCam = (e) => { if (e.pointerId === camTouch.id) camTouch.id = null; if (e.pointerId === joy.id) joyEnd(e); };
+function endCam(e) { if (e.pointerId === camTouch.id) camTouch.id = null; if (e.pointerId === joy.id) joyEnd(e); }
 canvas.addEventListener('pointerup', endCam);
 canvas.addEventListener('pointercancel', endCam);
 
@@ -3125,6 +3155,7 @@ function buildTouchButtons(force = false) {
   if (!force && key === tbKey) return;
   tbKey = key;
   readSafe();
+  for (const f of [...heldUps]) f();   // 作り直す前に、押したままのボタンを離す（消えたボタンの「離した」は来ないので）
   box.innerHTML = '';
   box.className = 'sz' + Z.k;
   document.body.classList.toggle('tsz0', Z.k === 0);
@@ -3167,8 +3198,8 @@ function buildTouchButtons(force = false) {
     el.style.left = (cx - size / 2) + 'px'; el.style.top = (cy - size / 2) + 'px';
     if (d.id) el.id = d.id;
     if (d.rel) { setupRelButton(el, d.rel); box.appendChild(el); continue; }
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); initAudio(); try { el.setPointerCapture(e.pointerId); } catch { /* */ } el.classList.add('press'); d.down && d.down(); });
-    const up = () => { el.classList.remove('press'); d.up && d.up(); };
+    const up = () => { if (!heldUps.has(up)) return; heldUps.delete(up); el.classList.remove('press'); d.up && d.up(); };
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); initAudio(); try { el.setPointerCapture(e.pointerId); } catch { /* */ } el.classList.add('press'); heldUps.add(up); d.down && d.down(); });
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
     box.appendChild(el);
@@ -3211,13 +3242,15 @@ function setupRelButton(el, S2) {
     try { el.setPointerCapture(e.pointerId); } catch { /* */ }
     pid = e.pointerId;
     el.classList.add('press');
+    heldUps.add(force);
     releaseDown(levels > 1 ? L.selLv % levels : 0);
   });
   const up = (e) => {
     if (e.pointerId !== pid) return;
-    pid = null; el.classList.remove('press');
+    pid = null; heldUps.delete(force); el.classList.remove('press');
     releaseUp();
   };
+  const force = () => up({ pointerId: pid });
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
 }

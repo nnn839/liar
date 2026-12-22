@@ -163,7 +163,7 @@ precision mediump float;
 // uSkin=1 のときは、骨の行列（uBones）2本を重みでまぜて曲げる（防護服の体）
 const SKIN = `
 attribute vec4 aSk;
-uniform mat4 uBones[11]; uniform float uSkin;
+uniform mat4 uBones[18]; uniform float uSkin;
 mat4 skinMat(mat4 base){
   if (uSkin < 0.5) return base;
   return uBones[int(aSk.x + 0.5)] * aSk.z + uBones[int(aSk.y + 0.5)] * (1.0 - aSk.z);

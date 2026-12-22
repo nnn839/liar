@@ -86,7 +86,29 @@
   テープの色（`TAPE_COLORS`、4色。監視員は黒）と
   胸の番号（`tag`）は chars.js で id から決まるので、**NPC とプレイヤーで同じように散らばる**（見分けの手がかりにならない）。
   細かさは3段階：main.js が `drawChar` に渡す `lod`＝0（8mまで：胸の排気弁・線量計・腰の小物入れも描く）、0.5（14mまで）、1（遠く）。
-  立ち止まっている人（`idle`）はときどき左右を見回し、体重を片足に移す（人ごとに時間がずれる。NPC もプレイヤーも同じ）。
+  立ち止まっている人（`idle`）は本物の人の「待つ」動き（体重を移す・見回す・腕を組む。人ごとに時間がずれる `idleT()`。NPC もプレイヤーも同じ）。
+- **人の動きはモーションキャプチャ**（ユーザーの希望「実際の人間の動きにして」「妥協しない」）：CMU のモーションキャプチャ（無料・ゲームに入れてよい。
+  データそのものを売るのはだめ。README.txt と motions.js にクレジット）を `dev/tools/mocap.py` が LIAR の骨に移し、`public/motions.js`
+  （手で編集しない。1こまごとの差の整数。gzip で約130KB）を作る。どのファイルのどのこまを使うかは `dev/tools/mocap_clips.json`。
+  - 骨は18本（skel.js の `NB`）：前からの11本に、足首（`P.lf/rf`）・胸（`P.chest`）・肩の鎖骨（`P.lc/rc`）・手首（`P.lh/rh`）と太もものひねり（`ll[3]`）。
+    全部0なら前と同じ形。bodymesh.js は `node dev/tools/bodygen.mjs` で作り直す（長靴・手袋は足首・手首でまげる）。
+  - chars.js：`motionPose(P, 名前, 秒, {phase, w, part:'upper'|'lower', fold})`（w＝まぜる強さ）、`cyc()`（くり返し）、`warp()`（ゲームの秒→動きの秒）、
+    `mixPose()`、`armsOwn()`（腕を自分で決めるとき鎖骨・手首の動きを消す）、`walkPose()`（歩き・走りは進んだ距離 `gp` と `GAIT_CYC` で回す）。
+  - 使っている動き：歩き 141_19・走り 143_01・待つ 137_28・座る 75_18（脚は いすの形、上半身だけ）・気をつけ 111_28・ジャンプ 13_39／127_25（空中は
+    `ballistic` で腰の上下を消す。高さはゲームの重力）・キック 135_04・倒れる 90_18・あおむけから起き上がる 140_09・うつぶせから 139_16（飛び蹴り）・
+    拾う 137_27＋飲む 79_38（自販機）・よろける 104_13・ムーンウォーク 90_32・はう 111_03・ダンス 141_12／143_34（チキン）／15_05（キャベツパッチ）／
+    143_35（マカレナ＝暴発）・ブレイクダンス 85_03／85_04／85_08／85_12・怒る 18_11・しゃがむ 13_29・伸び 141_13。
+  - データにない動き（おなら・人間電球・ビートボックス・くしゃみ・げっぷ・敬礼・中指・拍手）は、本物の人の立ち方・しゃがみ方・怒った体などに
+    腕や頭の動きを足して作る。**拍手はユーザーが調整した形のまま**（`clapArms`・暴発の `CLAP`）。飛び蹴りの空中〜丸まるまでも前のまま（参考動画の形）。
+  - 動きを足すとき：BVH は GitHub の una-dinosauria/cmu-mocap から使うファイルだけ取る（`git clone --filter=blob:none --no-checkout` してから
+    `git checkout HEAD -- data/SSS/S_NN.bvh`。SSS は3けた）。番号と内容は同じリポジトリの cmu-mocap-index-text.txt。
+    mocap_clips.json に足して `python3 dev/tools/mocap.py ~/mocap/cmu/data 名前,名前`（名前を書くとその動きだけ作り直す）。
+    opts：`loop`・`loop_xz`（1周期の移動を消す）・`stride`（歩幅をのばす）・`no_xz`・`xz_cap`・`no_spin`・`travel_heading`／`mean_heading`／
+    `end_heading`／`face_vec`（前の向き）・`face_add`・`mirror`（左右入れかえ）・`set_y`（腰の高さを決めて足は床へ）・`floor`（false で床合わせなし）・
+    `ballistic`・`fps`。`neutral`：その人のふつうの姿勢（猫背・首のくせを取る。false なら取らない）。
+    確かめる：`case 'mo'`（`poseFor('mo:名前', t)`）を dev/tests/pose.html で描く（`python3 dev/tests/pose.py '[{"a":"mo:kick","t":[0,0.3],"view":"sidef","out":"/tmp/a.png"}]' 1500 330`）。
+  - 元の人と体の比がちがうので、足首は脚の長さの比でちぢめ（`kleg`）、こまごとに低い方の足首を床に合わせる（浮いたり、めりこんだりしないように）。
+    起き上がりの動きの人は最後に前かがみで構えるので、最後の0.3秒でまっすぐ立った形へまぜる。
 - `public/sounds/`：mp3。一覧はサーバーがフォルダから自動で作るが、`sounds/list.json` と `sounds/README.txt` も更新する。
   `audio.js` の `MAP` が「鳴らす名前 → ファイル名」。
 - `public/manifest.webmanifest`・`public/icons/`：ホーム画面に追加するアプリ用。
@@ -175,12 +197,12 @@
   音は音の時計で前もって予約し（`play(..., { delay, keep })`）、数字も同じ時計で毎フレーム出す。中断したら予約した音は止める（`stopCountdown()`）。
 - 弾の当たる範囲は人のまわりの円柱：半径 `RULES.shotRadius`＝0.55m・高さ `RULES.shotHeight`＝2m（前は0.42m・1.9m。ユーザーの希望で少し大きく）。
 - 飛び蹴り：ジャンプ中にキック（`doKick()` → `startFlyKick()`、サーバーは `{t:'kick', fly:1, yaw}` → `startFlyKick()`・`stepFlyKick()`）。
-  秒数・速さは shared.js の `FLYK`（air 0.5秒で約3m前へ足から飛ぶ → 床に落ちて丸まる → upAt 2.05秒から起き上がる → end 2.6秒）。
+  秒数・速さは shared.js の `FLYK`（air 0.5秒で約3m前へ足から飛ぶ → 床に落ちて丸まる → 1.1秒から起き上がる（`FK_GET`）→ end 2.6秒）。
   飛んでいる間に `FLYK.reach`＝1m まで近づいた相手（試合中は保菌者だけ・ロビーはだれでも）に当たり、飛んできた向きへ吹っ飛ばす（`knockDown()`）。
   姿は chars.js の `flyKickPose()`（`FK_CHAMBER`・`FK_KICK`・`FK_CATCH`・`FK_BALL`）。参考動画どおり**足から**飛ぶ横向きの飛び蹴り：
   体を横に90度回して（`spin`）水平に倒し（`roll`。頭が後ろ・足が前）、ひざを引きつけてから蹴り足を前へ伸ばす。下になった左手は床へ。
-  落ちたら転がるようにひざをついて丸まり、「よいしょ」と立ち上がる（`FK_HANDS` 四つんばい → `FK_HALF` 片ひざ立ちで手を右ひざに → ひと呼吸 →
-  `FK_PUSH` ひざを押して前かがみで立つ。各段階の時刻は `FK_UP`）。立ち上がりながら前へ向き直る。全体の 2.6秒は変えない（ユーザーの希望）。
+  落ちたら転がるようにひざをついて丸まり（ここまでは `flyAir()`）、本物の人がうつぶせから「よいしょ」と起き上がる動き（139_16。四つんばい →
+  ひざをついて体を起こす → ひざに手をついて立つ）で立ち上がる（`FK_GET`）。立ち上がりながら前へ向き直る。全体の 2.6秒は変えない（ユーザーの希望）。
   （はじめ頭から飛ぶ形で作ったら「足で飛び蹴りしている」と直された）
   叫び声 `kick_voice_1/2.mp3`（ElevenLabs の防護服の声「Hyaaah!」。ユーザーが選んだ1本に2回入っていたのを分けた）。床に落ちた音は `kick_hit` を低く（`flyLand`）。
 - 頭の上の名前（main.js の `updateNameTags()`・`tagList()`、DOM の `#nameTags`）：ロビーは全員（自分は金色の線）、
@@ -228,6 +250,7 @@ node dev/tests/flykick.mjs     # 飛び蹴り（飛んでいる途中で当た�
 node dev/tests/chattest.mjs    # ロビーのチャット（長さ・回数・ロビーだけ）と、頭の上の名前の情報（cid・team）
 node dev/tests/meadowtest.mjs  # 草原（丘の高さ・丘と屋根で弾が止まる・丘のかげ・エリアの形から出発）
 node dev/tests/facetest.mjs    # 体の向き（yaw）・場所が描く体に入っているか（chars.js の root。前に地面の高さを足したとき、向きの部分を消して全員同じ向きになった）
+node dev/tests/motiontest.mjs  # 人の動き（モーションキャプチャ）：全部の動きがあるか・どのポーズも数がこわれていないか・起き上がりの終わりが立っているか
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・

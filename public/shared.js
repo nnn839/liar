@@ -41,7 +41,7 @@ export const RULES = {
 //  air：前へ体を水平にして飛ぶ時間（この間に speed m/秒で約3m進み、air の終わりに床に落ちる）
 //  slide：落ちてから前へすべる時間、land：丸まり終わる時刻、upAt：起き上がりはじめる時刻、end：終わり
 //  reach：飛んでいる間、この距離（m）まで近づいた保菌者に当たる（ロビーではだれにでも）
-export const FLYK = { air: 0.5, slide: 0.3, land: 0.8, upAt: 2.05, end: 2.6, speed: 6.5, reach: 1.0 };
+export const FLYK = { air: 0.5, slide: 0.3, land: 0.8, upAt: 1.1, end: 2.6, speed: 6.5, reach: 1.0 };
 
 // 症状
 //  type：hold＝押している間発散 / single＝1回ずつ

@@ -1,6 +1,6 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC } from './chars.js';
 import { createGame } from './core.js';
 import {
   wallTex, vendTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
@@ -5001,7 +5001,7 @@ function frame() {
         const dist = Math.hypot(c.x - st.lx, c.z - st.lz);
         if (dist < 1.5) {
           st.gs = (st.gs || 0) + (dist / dt - (st.gs || 0)) * Math.min(1, dt * 10);
-          st.gp = (st.gp || 0) + dist / (c.anim === 'run' ? 2.6 : 1.35);   // chars.js の gaitPose の歩幅と同じ
+          st.gp = (st.gp || 0) + dist / (c.anim === 'run' ? GAIT_CYC.run : GAIT_CYC.walk);   // chars.js の歩き・走りの歩幅と同じ
         }
       }
       st.lx = c.x; st.lz = c.z;
@@ -5163,7 +5163,7 @@ function drawTitle(t, dt) {
     if (u > len) return;   // 歩き終えたら少しのあいだ消える
     const st = titleSt.walkers[i] || (titleSt.walkers[i] = {});
     const c = { id: -2 - i, type: 'y', x: wk.a[0] + vx * u / len, y: 0, z: wk.a[1] + vz * u / len, yaw: Math.atan2(vx, vz), anim: 'walk', animT: sec, clock: sec, glow: 0, butt: 1, sway: 0, flags: 0 };
-    c.gp = u / 1.35; c.gs = wk.sp;
+    c.gp = u / GAIT_CYC.walk; c.gs = wk.sp;
     c.pose = blendPose(st, poseFor('walk', sec, c), 'walk', dt);
     list.push(c);
   });

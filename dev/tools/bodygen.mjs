@@ -3,7 +3,7 @@
 //   node tools/bodygen.mjs
 import { writeFileSync } from 'node:fs';
 import { Xf } from '../../public/gl.js';
-import { boneXfs, REST_P, NB } from '../../public/skel.js';
+import { boneXfs, REST_P, NB, CHEST_Y, CLAV, ANKLE, WRIST } from '../../public/skel.js';
 
 // ---- ベクトル・距離関数 ----
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -238,18 +238,24 @@ function finish(mesh, f) {
 
 // ---- 骨の重み ----
 // 骨の線分（ローカル座標）と、となり合う骨
+// 11〜17（足・胸・鎖骨・手）は本物の人の動きのために足した骨。休みの形では親の骨と同じ座標
 const SEG = [
   [[0, 0.76, 0], [0, 0.93, 0]],
-  [[0, 0.06, 0], [0, 0.52, 0]],
+  [[0, 0.06, 0], [0, CHEST_Y + 0.02, 0]],                        // 1 おなか
   [[0, -0.1, 0], [0, 0.12, -0.02]],
-  [[0, 0, 0], [0, -0.42, 0]], [[0, 0, 0], [0, -0.41, 0.05]],
-  [[0, 0, 0], [0, -0.42, 0]], [[0, 0, 0], [0, -0.41, 0.05]],
-  [[0, 0, 0], [0, -0.3, 0]], [[0, 0, 0], [0, -0.42, 0]],
-  [[0, 0, 0], [0, -0.3, 0]], [[0, 0, 0], [0, -0.42, 0]],
+  [[0, 0, 0], [0, -0.42, 0]], [[0, 0, 0], [0, ANKLE, 0.02]],
+  [[0, 0, 0], [0, -0.42, 0]], [[0, 0, 0], [0, ANKLE, 0.02]],
+  [[0, 0, 0], [0, -0.3, 0]], [[0, 0, 0], [0, WRIST, 0]],
+  [[0, 0, 0], [0, -0.3, 0]], [[0, 0, 0], [0, WRIST, 0]],
+  [[0, ANKLE - 0.03, -0.02], [0, ANKLE - 0.05, 0.14]], [[0, ANKLE - 0.03, -0.02], [0, ANKLE - 0.05, 0.14]],   // 11/12 足
+  [[0, CHEST_Y + 0.04, 0], [0, 0.52, 0]],                        // 13 胸
+  [[CLAV[0], CLAV[1], CLAV[2]], [0.2, 0.455, 0]], [[-CLAV[0], CLAV[1], CLAV[2]], [-0.2, 0.455, 0]],   // 14/15 鎖骨（肩）
+  [[0, WRIST - 0.02, 0], [0, -0.42, 0.01]], [[0, WRIST - 0.02, 0], [0, -0.42, 0.01]],                   // 16/17 手
 ];
 // 骨の太さ（距離をこれで割ってから比べる。胴の横の皮が腕にくっつかないように）
-const BR = [0.17, 0.2, 0.2, 0.115, 0.098, 0.115, 0.098, 0.086, 0.074, 0.086, 0.074];
-const ADJ = { 0: [1, 3, 5], 1: [0, 2, 7, 9], 2: [1], 3: [0, 4], 4: [3], 5: [0, 6], 6: [5], 7: [1, 8], 8: [7], 9: [1, 10], 10: [9] };
+const BR = [0.17, 0.19, 0.2, 0.115, 0.098, 0.115, 0.098, 0.086, 0.074, 0.086, 0.074, 0.07, 0.07, 0.2, 0.075, 0.075, 0.06, 0.06];
+const ADJ = { 0: [1, 3, 5], 1: [0, 13], 13: [1, 2, 14, 15], 2: [13], 14: [13, 7], 15: [13, 9], 3: [0, 4], 4: [3, 11], 11: [4], 5: [0, 6], 6: [5, 12], 12: [6],
+  7: [14, 8, 13], 8: [7, 16], 16: [8], 9: [15, 10, 13], 10: [9, 17], 17: [10] };
 function segDist(b, x, y, z) {
   toLocal(b, x, y, z, L);
   const [a, c] = SEG[b];
@@ -260,7 +266,7 @@ function skin(mesh, forced) {
   const B0 = new Uint8Array(nv), B1 = new Uint8Array(nv), W0 = new Uint8Array(nv);
   for (let v = 0; v < nv; v++) {
     const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
-    if (forced) { const b = forced(x, y, z); B0[v] = B1[v] = b; W0[v] = 255; continue; }
+    if (forced) { const f = forced(x, y, z); if (Array.isArray(f)) { B0[v] = f[0]; B1[v] = f[1]; W0[v] = Math.round(f[2] * 255); } else { B0[v] = B1[v] = f; W0[v] = 255; } continue; }
     const d = [];
     for (let b = 0; b < NB; b++) d.push(Math.max(0.02, segDist(b, x, y, z)) / BR[b]);
     let b0 = 0;
@@ -305,7 +311,7 @@ function build(cellSuit, cellBoot, cellGlove) {
       const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
       toLocal(1, x, y, z, L);
       const bp = packSDF(L[0], L[1], L[2]);
-      if (bp < suitRaw(x, y, z, false) - 0.008) { suit.B0[v] = 1; suit.B1[v] = 1; suit.W0[v] = 255; n++; }
+      if (bp < suitRaw(x, y, z, false) - 0.008) { suit.B0[v] = 13; suit.B1[v] = 13; suit.W0[v] = 255; n++; }   // 背負い物は胸の骨で（曲がらない箱）
     }
     console.log('pack verts', n);
   }
@@ -315,11 +321,24 @@ function build(cellSuit, cellBoot, cellGlove) {
   const parts = [];
   for (const [sh, x] of [[4, 0.17], [6, -0.17]]) {
     const f = (px, py, pz) => bootSDF(px, py, pz, sh);
-    parts.push(skin(finish(surfaceNets(f, [x - 0.13, -0.02, -0.14], [x + 0.13, 0.32, 0.25], cellBoot), f), () => sh));
+    // 長靴：足首より下（と、つま先の方）は足の骨、上はすねの骨。足首のまわりはまぜて、なめらかに曲げる
+    const ft = sh === 4 ? 11 : 12;
+    parts.push(skin(finish(surfaceNets(f, [x - 0.13, -0.02, -0.14], [x + 0.13, 0.32, 0.25], cellBoot), f), (px, py, pz) => {
+      toLocal(sh, px, py, pz, L);
+      const k = clamp((ANKLE + 0.015 - L[1]) / 0.05, 0, 1), kz = clamp((L[2] - 0.05) / 0.05, 0, 1);
+      const w = Math.max(k, kz * clamp((ANKLE + 0.04 - L[1]) / 0.04, 0, 1));
+      return [sh, ft, 1 - w];
+    }));
   }
   for (const [fo, side, x] of [[8, 1, 0.43], [10, -1, -0.43]]) {
     const f = (px, py, pz) => gloveSDF(px, py, pz, fo, side);
-    parts.push(skin(finish(surfaceNets(f, [x - 0.17, 0.5, -0.12], [x + 0.17, 0.88, 0.14], cellGlove), f), () => fo));
+    // 手袋：手首より先は手の骨、そで口は前腕の骨（手首のまわりはまぜる）
+    const hd = fo === 8 ? 16 : 17;
+    parts.push(skin(finish(surfaceNets(f, [x - 0.17, 0.5, -0.12], [x + 0.17, 0.88, 0.14], cellGlove), f), (px, py, pz) => {
+      toLocal(fo, px, py, pz, L);
+      const w = clamp((WRIST + 0.005 - L[1]) / 0.05, 0, 1);
+      return [fo, hd, 1 - w];
+    }));
   }
   let black = parts[0];
   for (let i = 1; i < parts.length; i++) {

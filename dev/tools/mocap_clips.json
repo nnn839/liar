@@ -1,0 +1,325 @@
+{
+ "_doc": "動きの名前 → CMU の BVH（file）、使うこま（frm〜to、120こま/秒）、loop：くり返す。opts：heading（体の向きの基準）・stride（1周期で進む長さ。モデルの長さ）など。くわしくは mocap.py",
+ "walk": {
+  "file": "141_19",
+  "frm": 283,
+  "to": 357,
+  "loop": true,
+  "opts": {
+   "travel_heading": true,
+   "loop_xz": true,
+   "stride": 1.4545,
+   "fps": 60,
+   "center": [
+    "spin"
+   ]
+  },
+  "add": {
+   "lean": 0.05,
+   "h1": 0.06
+  }
+ },
+ "run": {
+  "file": "143_01",
+  "frm": 11,
+  "to": 53,
+  "loop": true,
+  "opts": {
+   "travel_heading": true,
+   "loop_xz": true,
+   "stride": 2.1818,
+   "fps": 60,
+   "center": [
+    "spin"
+   ]
+  },
+  "add": {
+   "lean": 0.2,
+   "h1": -0.1
+  }
+ },
+ "idle": {
+  "file": "137_28",
+  "frm": 1392,
+  "to": 2748,
+  "loop": true,
+  "opts": {
+   "mean_heading": true,
+   "no_xz": true,
+   "no_spin": true
+  }
+ },
+ "dance": {
+  "file": "143_35",
+  "frm": 40,
+  "to": 1100,
+  "opts": {
+   "xz_cap": 0.25
+  },
+  "neutral": {
+   "file": "143_35",
+   "frm": 2,
+   "to": 40
+  }
+ },
+ "kick": {
+  "file": "135_04",
+  "frm": 330,
+  "to": 425,
+  "neutral": false,
+  "opts": {
+   "face_vec": [
+    "Hips",
+    "RightFoot",
+    46
+   ],
+   "xz_cap": 0.12
+  }
+ },
+ "fall_back": {
+  "file": "90_18",
+  "frm": 66,
+  "to": 395,
+  "neutral": {
+   "file": "90_22",
+   "frm": 1
+  },
+  "opts": {
+   "no_xz": true
+  }
+ },
+ "getup_back": {
+  "file": "140_09",
+  "frm": 180,
+  "to": 620,
+  "neutral": false,
+  "opts": {
+   "end_heading": true,
+   "no_xz": true
+  }
+ },
+ "getup_face": {
+  "file": "139_16",
+  "frm": 150,
+  "to": 460,
+  "neutral": {
+   "file": "139_28",
+   "frm": 1
+  },
+  "opts": {
+   "end_heading": true,
+   "no_xz": true
+  }
+ },
+ "jump_st": {
+  "file": "13_39",
+  "frm": 163,
+  "to": 265,
+  "opts": {
+   "no_xz": true,
+   "ballistic": [
+    0,
+    0.5
+   ]
+  }
+ },
+ "jump_run": {
+  "file": "127_25",
+  "frm": 57,
+  "to": 165,
+  "neutral": false,
+  "opts": {
+   "travel_heading": true,
+   "no_xz": true,
+   "ballistic": [
+    0,
+    0.65
+   ]
+  }
+ },
+ "sit": {
+  "file": "75_18",
+  "frm": 80,
+  "to": 186,
+  "loop": true,
+  "neutral": {
+   "file": "75_18",
+   "frm": 2,
+   "to": 30
+  },
+  "opts": {
+   "no_xz": true,
+   "set_y": -0.37
+  }
+ },
+ "pickup": {
+  "file": "137_27",
+  "frm": 620,
+  "to": 830,
+  "neutral": {
+   "file": "137_28",
+   "frm": 1392,
+   "to": 2748
+  },
+  "opts": {
+   "no_xz": true
+  }
+ },
+ "sip": {
+  "file": "79_38",
+  "frm": 100,
+  "to": 520,
+  "opts": {
+   "no_xz": true
+  }
+ },
+ "stumble": {
+  "file": "104_13",
+  "frm": 170,
+  "to": 310,
+  "opts": {
+   "no_xz": true,
+   "travel_heading": true
+  }
+ },
+ "attention": {
+  "file": "111_28",
+  "frm": 20,
+  "to": 500,
+  "loop": true,
+  "opts": {
+   "no_xz": true,
+   "mean_heading": true,
+   "no_spin": true
+  }
+ },
+ "moonwalk": {
+  "file": "90_32",
+  "frm": 467,
+  "to": 585,
+  "loop": true,
+  "neutral": {
+   "file": "90_32",
+   "frm": 2,
+   "to": 200
+  },
+  "opts": {
+   "travel_heading": true,
+   "loop_xz": true,
+   "fps": 60,
+   "face_add": 3.14159
+  }
+ },
+ "crawl": {
+  "file": "111_03",
+  "frm": 524,
+  "to": 646,
+  "loop": true,
+  "neutral": {
+   "file": "111_03",
+   "frm": 2,
+   "to": 150
+  },
+  "opts": {
+   "travel_heading": true,
+   "loop_xz": true,
+   "fps": 60,
+   "stride": 0.3
+  }
+ },
+ "dance_twist": {
+  "file": "141_12",
+  "frm": 120,
+  "to": 480,
+  "opts": {
+   "xz_cap": 0.15
+  }
+ },
+ "dance_chicken": {
+  "file": "143_34",
+  "frm": 40,
+  "to": 600,
+  "opts": {
+   "xz_cap": 0.15
+  }
+ },
+ "dance_cabbage": {
+  "file": "15_05",
+  "frm": 16060,
+  "to": 16800,
+  "opts": {
+   "xz_cap": 0.15
+  }
+ },
+ "angry": {
+  "file": "18_11",
+  "frm": 120,
+  "to": 1100,
+  "opts": {
+   "xz_cap": 0.15,
+   "no_spin": true,
+   "mean_heading": true
+  }
+ },
+ "bd_top": {
+  "file": "85_03",
+  "frm": 540,
+  "to": 1440,
+  "opts": {
+   "xz_cap": 0.2
+  }
+ },
+ "bd_floor": {
+  "file": "85_04",
+  "frm": 1180,
+  "to": 1980,
+  "opts": {
+   "xz_cap": 0.2,
+   "floor": false
+  }
+ },
+ "bd_power": {
+  "file": "85_08",
+  "frm": 620,
+  "to": 1010,
+  "opts": {
+   "xz_cap": 0.2,
+   "floor": false
+  }
+ },
+ "bd_seq": {
+  "file": "85_12",
+  "frm": 2160,
+  "to": 3200,
+  "opts": {
+   "xz_cap": 0.25,
+   "floor": false
+  }
+ },
+ "squat": {
+  "file": "13_29",
+  "frm": 3800,
+  "to": 4000,
+  "neutral": {
+   "file": "13_39",
+   "frm": 2,
+   "to": 40
+  },
+  "opts": {
+   "no_xz": true
+  }
+ },
+ "stretch": {
+  "file": "141_13",
+  "frm": 40,
+  "to": 330,
+  "neutral": {
+   "file": "141_19",
+   "frm": 283,
+   "to": 357
+  },
+  "opts": {
+   "no_xz": true
+  }
+ }
+}

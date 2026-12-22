@@ -383,7 +383,7 @@ export function poseFor(anim, t, ch) {
       walkPose(P, ch, t, kind === 'run');
       break;
     }
-    case 'mo': motionPose(P, sym, t); break;   // 動きのデータをそのまま（確かめる用）
+    case 'mo': if (ch && ch.gs) motionPose(P, sym, 0, { phase: ((ch.gp % 1) + 1) % 1 }); else motionPose(P, sym, t); break;   // 動きのデータをそのまま（確かめる用。gs があれば歩きと同じく進んだ距離で回す）
     case 'jump': {
       // 本物の人のジャンプ（空中の間だけ。高さはゲームの重力で決まる）。止まって跳ぶ／走って跳ぶ（両足を前後に開く）をまぜる
       const run = clamp(((ch && ch.gs) || 0) - 0.9, 0, 1.4) / 1.4, u = clamp(t / JUMP_AIR, 0, 1);

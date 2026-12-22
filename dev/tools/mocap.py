@@ -462,10 +462,101 @@ def finish(ch, n, c):
     o = c.get('opts', {})
     if c.get('loop') and o.get('symmetric'): ch = symmetrize(ch, n)
     m = slice(0, n - 1) if c.get('loop') else slice(0, n)
+    # 骨盤と肩の回り（歩き・走り）：pelvis_yaw＝骨盤が左右に回る大きさ、thorax_yaw＝肩が骨盤と反対に回る大きさ（どちらもラジアン、世界の向きで）。
+    # 男の人の歩き方は、腰より肩がよく回る（腰だけが回ると、腰を振って歩くように見えて女性っぽくなる）
+    if 'pelvis_yaw' in o or 'thorax_yaw' in o:
+        sp = ch['spin'] - float(ch['spin'][m].mean())
+        amp = max(1e-6, float(np.abs(sp[m]).max()))
+        wave = sp / amp
+        spin = wave * o.get('pelvis_yaw', amp)
+        ch['spin'] = spin
+        # 肩の回りは、おなか（twist）に4割・胸（ch0）に6割（胸から上がよく回り、腰のくびれでねじれないように）
+        th = wave * o.get('thorax_yaw', 0.0)
+        ch['twist'] = -spin - th * 0.4
+        ch['ch0'] = ch['ch0'] - float(ch['ch0'][m].mean()) - th * 0.6
+    # 骨盤の左右の傾き（腰が上下に揺れる大きさ）
+    if 'pelvis_roll' in o:
+        r = ch['roll'] - float(ch['roll'][m].mean())
+        ch['roll'] = r / max(1e-6, float(np.abs(r[m]).max())) * o['pelvis_roll']
     for k, v in o.get('set_mean', {}).items(): ch[k] = ch[k] - float(ch[k][m].mean()) + v
     for k, f in o.get('post_damp', {}).items():
         mu = float(ch[k][m].mean()); ch[k] = mu + (ch[k] - mu) * f
-    return anatomy(ch)
+    ch = anatomy(ch)
+    if o.get('foot_lock'): ch = foot_lock(ch, n, o)
+    return ch
+
+def foot_lock(ch, n, o):
+    """床についている足を、床にとめる（歩き）。
+    ・横（x）：足はいつも同じ横の位置に（体の揺れを小さくしたぶん、ついている足が内へすべって見えた）
+    ・前後（z）：ついている間は、ゲームで1周期に進む長さ（stride）のぶん、きっちり後ろへ動かす（床の上ですべらない）
+    ・脚が届かない所（ついたばかり・けり出す前）は、足首を上げて、けり出す前はつま先・ついたばかりはかかとで床に立つ
+    宙にある間は、前後・上下のずれを、はじめと終わりのずれの間でなめらかにつなぐ"""
+    from scipy.optimize import least_squares
+    stand = HIP - THIGH + ANKLE; Lmax = (THIGH - ANKLE) * 0.999
+    TOE, HEEL = 0.13, 0.05                    # 足首から、つま先のつけ根・かかとまで（長靴の形）
+    L = n - 1                                  # くり返しの1周期のこま数（最後のこま＝最初のこま）
+    vz = o['stride'] / L                       # 1こまで体が進む長さ（モデルの長さ）
+    rows = [{k: float(ch[k][f]) for k in ch} for f in range(n)]
+    for nm, sd in (('ll', 1), ('rl', -1)):
+        fkey = ('lf' if sd > 0 else 'rf')
+        P = np.array([ankle_pos(root_M(r), sd, [r[nm + '0'], r[nm + '1'], r[nm + '2'], r[nm + '3']]) for r in rows])
+        low = P[:L, 1] < P[:L, 1].min() + o.get('lock_h', 0.012)
+        tx = o.get('foot_x', float(np.mean([P[f, 0] - rows[f]['x'] for f in range(L) if low[f]]))) * sd
+        # ついている間（くり返しなので、終わりとはじめはつながる）
+        st = [f for f in range(L) if low[f]]
+        s0 = next(f for f in range(L) if low[f] and not low[(f - 1) % L])
+        seg = []; f = s0
+        while low[f % L]: seg.append(f); f += 1
+        k = len(seg); zm = float(np.mean([P[g % L, 2] for g in seg]))
+        tgt = {}
+        for i, g in enumerate(seg):
+            z = zm + ((k - 1) / 2 - i) * vz
+            tgt[g % L] = z
+        # 届く高さ：股関節から脚の長さまで。届かなければ足首を上げる
+        pitch = {}
+        new = {}
+        for g, z in tgt.items():
+            r = rows[g]; rm = root_M(r)
+            hj = (rm @ np.array([0.12 * sd, HIP, 0, 1]))[:3]
+            d = math.hypot(tx + r['x'] - hj[0], z - hj[2])
+            y = max(stand, hj[1] - math.sqrt(max(0.0, Lmax * Lmax - d * d)))
+            h = y - stand
+            th = math.asin(min(0.9, h / TOE)) if z < hj[2] else -math.asin(min(0.9, h / HEEL))   # ＋でつま先が下
+            new[g] = np.array([r['x'] + tx, y, z]); pitch[g] = th
+        # 宙にある間：はじめ（けり出し）と終わり（つく前）のずれを、なめらかにつなぐ
+        e0 = seg[-1] % L; e1 = seg[0] % L
+        dA = new[e0] - P[e0]; dB = new[e1] - P[e1]
+        sw = [(e0 + j) % L for j in range(1, L - k + 1)]
+        for j, g in enumerate(sw):
+            u = (j + 1) / (len(sw) + 1); u = u * u * (3 - 2 * u)
+            q = P[g] + dA * (1 - u) + dB * u; q[0] = rows[g]['x'] + tx
+            new[g] = q
+        for g in range(L):
+            r = rows[g]; rm = root_M(r); T = new[g]; L3 = r[nm + '3']
+            def resid(v):
+                return np.concatenate([(ankle_pos(rm, sd, [v[0], v[1], v[2], L3]) - T) * 10, [(v[0] - r[nm + '0']) * 0.05]])
+            g0 = [r[nm + '0'], r[nm + '1'], max(0.001, r[nm + '2'])]
+            sol = least_squares(resid, g0, bounds=([-2.6, -1.2, 0], [2.8, 1.6, 2.7]))
+            old1 = r[nm + '1']
+            r[nm + '0'], r[nm + '1'], r[nm + '2'] = [float(v) for v in sol.x]
+            r[fkey + '1'] = r[fkey + '1'] - (r[nm + '1'] - old1)   # 足の裏が横に傾かないように
+            if g in pitch:
+                # 足の向き：床にべったり（足首を上げたときは、つま先かかかとで立つ角度）
+                th_, sh_ = leg_M(rm, sd, [r[nm + '0'], r[nm + '1'], r[nm + '2'], L3])
+                Rs = sh_[:3, :3]
+                cur = Rs @ (rot('X', np.array(r[fkey + '0'])) @ np.array([0, 0, 1.0]))
+                yaw = math.atan2(cur[0], cur[2]); want = np.array([math.sin(yaw) * math.cos(pitch[g]), -math.sin(pitch[g]), math.cos(yaw) * math.cos(pitch[g])])
+                v = Rs.T @ want
+                r[fkey + '0'] = math.atan2(-v[1], v[2])
+        # 宙にある間の足首の角度も、前後のこまの間でなめらかに
+        a0 = rows[e0][fkey + '0']; a1 = rows[e1][fkey + '0']
+        b0 = float(ch[fkey + '0'][e0]); b1 = float(ch[fkey + '0'][e1])
+        for j, g in enumerate(sw):
+            u = (j + 1) / (len(sw) + 1); u = u * u * (3 - 2 * u)
+            rows[g][fkey + '0'] = float(ch[fkey + '0'][g]) + (a0 - b0) * (1 - u) + (a1 - b1) * u
+    for k in ch: rows[n - 1][k] = rows[0][k] if k != 'spin' else rows[n - 1][k]
+    out = {k: np.array([r[k] for r in rows]) for k in ch}
+    return out
 
 def make_loop(ch, n, blend=6):
     """1周期の終わりとはじめをなめらかにつなぐ（終わりの数こまを、はじめに向けて少しずつ寄せる）"""

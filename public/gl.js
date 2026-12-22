@@ -163,7 +163,7 @@ precision mediump float;
 // uSkin=1 のときは、骨の行列（uBones）2本を重みでまぜて曲げる（防護服の体）
 const SKIN = `
 attribute vec4 aSk;
-uniform mat4 uBones[18]; uniform float uSkin;
+uniform mat4 uBones[20]; uniform float uSkin;
 mat4 skinMat(mat4 base){
   if (uSkin < 0.5) return base;
   return uBones[int(aSk.x + 0.5)] * aSk.z + uBones[int(aSk.y + 0.5)] * (1.0 - aSk.z);
@@ -621,6 +621,7 @@ export function createRenderer(canvas, opts = {}) {
 
   let cur = null, curProg = null, curTex = null, viewW = 1, viewH = 1;
   const plBuf = new Float32Array(24), plcBuf = new Float32Array(18);
+  let expoMul = 1;   // 明るさの倍率（人間電球の暴発の近くで、画面が白くとぶように）
   const lightDir = [0.32, 1.0, 0.42];
   const LDl = Math.hypot(...lightDir);
   const L1 = lightDir.map((v) => v / LDl);
@@ -743,6 +744,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.cullFace(gl.BACK);
       R.shadowPass = false;
     },
+    setExpo(v) { expoMul = v; },
     begin(vp, cam, lights, fog = [0.36, 0.37, 0.4], fogR = [26, 70], shadowsOn = true) {
       useProg(prog);
       gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
@@ -757,7 +759,7 @@ export function createRenderer(canvas, opts = {}) {
       gl.uniform3f(U.uL2, -0.6, 0.55, -0.5);
       gl.uniform3fv(U.uFog, fog);
       gl.uniform2fv(U.uFogR, fogR);
-      gl.uniform1f(U.uExpo, 1.15);
+      gl.uniform1f(U.uExpo, 1.15 * expoMul);
       gl.uniform1f(U.uShOn, shadowsOn && shadowOk ? 1 : 0);
       gl.uniform1f(U.uShTex, SHS);
       gl.uniform1f(U.uShQ, opts.shadowHQ ? 1 : 0);

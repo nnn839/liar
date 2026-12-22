@@ -3,7 +3,7 @@
 //   node tools/bodygen.mjs
 import { writeFileSync } from 'node:fs';
 import { Xf } from '../../public/gl.js';
-import { boneXfs, REST_P, NB, CHEST_Y, CLAV, ANKLE, WRIST, HIP, THIGH, UPPER, HIP_X, SHO, HEAD_K } from '../../public/skel.js';
+import { boneXfs, REST_P, NB, CHEST_Y, CLAV, ANKLE, WRIST, HIP, THIGH, UPPER, HIP_X, SHO, HEAD_K, KNUCKLE } from '../../public/skel.js';
 // 体の比は本物の人（skel.js）。胴の長さは前の0.455→0.43（TK）、頭（フード・顔の窓）は前の HEAD_K 倍、すね・前腕の長さは skel.js から
 const TK = SHO[1] / 0.455, HK = HEAD_K, DH = HIP - 0.82, DS = -(ANKLE + 0.33), DW = WRIST + 0.3;
 
@@ -152,6 +152,7 @@ function bootSDF(x, y, z, sh) {
   d = smin(d, cone(lx, ly, lz, [0, -0.135 - DS, 0.004], [0, -0.16 - DS, 0.004], 0.09, 0.088), 0.01);
   return Math.max(d, -(ly + 0.405 + DS));   // 靴底は平ら
 }
+const GLOVE_FING = [[-0.031, 0.066], [-0.01, 0.08], [0.011, 0.083], [0.031, 0.072]];   // 指（横の位置・長さ）
 function gloveSDF(x, y, z, fo, side) {
   toLocal(fo, x, y, z, L);
   const [lx, ly, lz] = L;
@@ -159,7 +160,7 @@ function gloveSDF(x, y, z, fo, side) {
   d = smin(d, ell(lx, ly, lz, [0, -0.345 + DW, 0.008], [0.05, 0.068, 0.031]), 0.025);
   // 指（4本をそろえて、手のひらの側（-z）へ軽く曲げる。力を抜いた男の人の手）と親指（人さし指のわきに、手のひら側へ寄せる）
   //  前は指が手の甲の側へ反り、親指が外へ立っていて、手をひらひらさせているように見えた
-  const fing = [[-0.031, 0.066], [-0.01, 0.08], [0.011, 0.083], [0.031, 0.072]];
+  const fing = GLOVE_FING;
   for (const [o, len] of fing) {
     const fx = o * side, mid = -0.385 + DW - len * 0.5, tip = -0.385 + DW - len;
     d = smin(d, cone(lx, ly, lz, [fx, -0.385 + DW, 0.004], [fx * 1.02, mid, -0.008], 0.0148, 0.0136), 0.008);
@@ -261,11 +262,12 @@ const SEG = [
   [[0, CHEST_Y + 0.04, 0], [0, 0.52 * TK, 0]],                        // 13 胸
   [[CLAV[0], CLAV[1], CLAV[2]], [SHO[0] - 0.015, SHO[1], 0]], [[-CLAV[0], CLAV[1], CLAV[2]], [-SHO[0] + 0.015, SHO[1], 0]],   // 14/15 鎖骨（肩）
   [[0, WRIST - 0.02, 0], [0, WRIST - 0.12, 0.01]], [[0, WRIST - 0.02, 0], [0, WRIST - 0.12, 0.01]],                   // 16/17 手
+  [[0, KNUCKLE, 0], [0, KNUCKLE - 0.08, -0.02]], [[0, KNUCKLE, 0], [0, KNUCKLE - 0.08, -0.02]],                     // 18/19 指
 ];
 // 骨の太さ（距離をこれで割ってから比べる。胴の横の皮が腕にくっつかないように）
-const BR = [0.17, 0.19, 0.2 * HK, 0.115, 0.098, 0.115, 0.098, 0.086, 0.074, 0.086, 0.074, 0.07, 0.07, 0.2, 0.075, 0.075, 0.06, 0.06];
+const BR = [0.17, 0.19, 0.2 * HK, 0.115, 0.098, 0.115, 0.098, 0.086, 0.074, 0.086, 0.074, 0.07, 0.07, 0.2, 0.075, 0.075, 0.06, 0.06, 0.03, 0.03];
 const ADJ = { 0: [1, 3, 5], 1: [0, 13], 13: [1, 2, 14, 15], 2: [13], 14: [13, 7], 15: [13, 9], 3: [0, 4], 4: [3, 11], 11: [4], 5: [0, 6], 6: [5, 12], 12: [6],
-  7: [14, 8, 13], 8: [7, 16], 16: [8], 9: [15, 10, 13], 10: [9, 17], 17: [10] };
+  7: [14, 8, 13], 8: [7, 16], 16: [8, 18], 9: [15, 10, 13], 10: [9, 17], 17: [10, 19], 18: [16], 19: [17] };
 function segDist(b, x, y, z) {
   toLocal(b, x, y, z, L);
   const [a, c] = SEG[b];
@@ -344,9 +346,18 @@ function build(cellSuit, cellBoot, cellGlove) {
     const f = (px, py, pz) => gloveSDF(px, py, pz, fo, side);
     // 手袋：手首より先は手の骨、そで口は前腕の骨（手首のまわりはまぜる）
     const hd = fo === 8 ? 16 : 17;
+    const fg = fo === 8 ? 18 : 19;
     parts.push(skin(finish(surfaceNets(f, [x - 0.17, 0.56, -0.12], [x + 0.17, 0.95, 0.14], cellGlove), f), (px, py, pz) => {
       toLocal(fo, px, py, pz, L);
-      const w = clamp((WRIST + 0.005 - L[1]) / 0.05, 0, 1);
+      // 4本の指は指の骨（指の付け根でまげる）。親指より指に近い所だけ（親指は手の骨のまま）
+      const [lx, ly, lz] = L;
+      if (ly < KNUCKLE + 0.012) {
+        let dF = 1e9;
+        for (const [o] of GLOVE_FING) dF = Math.min(dF, cone(lx, ly, lz, [o * side, KNUCKLE, 0.004], [o * side * 1.02, KNUCKLE - 0.09, -0.03], 0, 0));
+        const dT = cone(lx, ly, lz, [-0.04 * side, -0.33 + DW, -0.006], [-0.05 * side, -0.4 + DW, -0.03], 0, 0);
+        if (dF < dT) { const w = clamp((KNUCKLE + 0.012 - ly) / 0.024, 0, 1); return [hd, fg, 1 - w]; }
+      }
+      const w = clamp((WRIST + 0.005 - ly) / 0.05, 0, 1);
       return [fo, hd, 1 - w];
     }));
   }

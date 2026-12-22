@@ -2,7 +2,7 @@
 import { Xf, M4 } from './gl.js';
 import { drunkLurch, FLYK, WALK_SPEED, DASH_SPEED } from './shared.js';
 import { BODY, QP } from './bodymesh.js';
-import { boneXfs, restInverse, NB, HIP, SHO, UPPER, WRIST, HEAD_K } from './skel.js';
+import { boneXfs, restInverse, NB, HIP, SHO, UPPER, WRIST, HEAD_K, THIGH, ANKLE, HIP_X } from './skel.js';
 import { MOTIONS, MOTION_FPS, MOTION_CH, MOTION_SCALE } from './motions.js';
 
 // ---- 本物の人の動き（CMU モーションキャプチャを dev/tools/mocap.py で LIAR の骨に移したもの） ----
@@ -239,9 +239,43 @@ function drinkPose(P, t, ch) {
 }
 // キックで吹っ飛ぶ：本物の人が足をすくわれて背中から倒れる動き（0〜0.7秒で床へ）→ あおむけ → 本物の人があおむけから起き上がる動き
 //  stay：撃たれた保菌者（起き上がらない）
-const RAG = { up0: 0.8, up1: 2.4, end: 2.6 };
+const RAG = { up0: 1.05, up1: 2.4, end: 2.6 };
+// 蹴られた・撃たれたときのぶっ飛び方（派手に。飛ぶ距離は前と同じで、体の動きだけ）：
+//  当たった瞬間に体が「く」の字に折れて手足が前へ → 手足を大きく広げてバタバタさせながら、高く（約0.9m）放物線を描いて
+//  後ろへ1回転 → あおむけで床に落ちて1回弾み、手足がぐったり → （そのあと起き上がる／撃たれたときは倒れたまま）
+const RF = { fly: 0.6, bounce: 0.86, settle: 1.0, h: 0.9, lieP: -1.78, lieY: -0.65 };
+function ragFly(P, t) {
+  const s = Math.sin;
+  if (t < RF.fly) {
+    const u = t / RF.fly, k = 1 - Math.pow(1 - u, 1.35);
+    P.pivot = HIP;
+    P.pitch = (RF.lieP - 2 * Math.PI) * k;
+    P.y = RF.lieY * k + RF.h * 4 * u * (1 - u);
+    P.roll = 0.25 * s(u * Math.PI) * s(t * 9);
+    const imp = 1 - ease(clamp(t / 0.13, 0, 1)), spread = 1 - imp;
+    const w1 = s(t * 21), w2 = s(t * 17 + 1.3), w3 = s(t * 19 + 2.1);
+    // 腕：はじめは前へ投げ出し、そのあと横へ大きく広げてバタバタ
+    P.la = [1.3 * imp + (0.3 + 0.7 * w1) * spread, 0.4 * imp + (1.25 + 0.35 * w2) * spread, 0.3 + 0.4 * spread * (0.5 + 0.5 * w3), 0];
+    P.ra = [1.3 * imp + (0.3 - 0.7 * w1) * spread, 0.4 * imp + (1.25 - 0.35 * w3) * spread, 0.3 + 0.4 * spread * (0.5 + 0.5 * w2), 0];
+    // 脚：はじめは前へ折れ（く の字）、そのあと開いて大きくばたつかせる
+    P.ll = [0.95 * imp + (0.35 + 0.55 * w2) * spread, 0.1 + 0.55 * spread, 0.7 * imp + (0.35 + 0.4 * (0.5 + 0.5 * w1)) * spread, 0];
+    P.rl = [0.95 * imp + (0.35 - 0.55 * w3) * spread, 0.1 + 0.55 * spread, 0.7 * imp + (0.35 + 0.4 * (0.5 + 0.5 * w3)) * spread, 0];
+    P.lean = 0.55 * imp - 0.15 * spread; P.head = [0.25 * w3 * spread, 0.5 * imp - 0.55 * spread];
+    P.lfo = P.rfo = 0.35 * spread;
+    return;
+  }
+  // 床に落ちて1回弾み、手足がぐったりする
+  motionPose(P, 'fall_back', 0.95 + (t - RF.fly) * 0.6);
+  const b = t - RF.fly, bt = RF.bounce - RF.fly;
+  if (b < bt) { const v = b / bt; P.y += 0.24 * 4 * v * (1 - v); P.pitch += 0.28 * s(v * Math.PI); }
+  const flop = Math.exp(-b * 7) * s(b * 26);
+  P.la = [P.la[0] + 0.5 * flop, P.la[1] + 0.35 * flop, P.la[2], P.la[3] || 0]; P.ra = [P.ra[0] - 0.45 * flop, P.ra[1] + 0.35 * flop, P.ra[2], P.ra[3] || 0];
+  P.ll = [P.ll[0] + 0.35 * flop, P.ll[1], P.ll[2] + 0.3 * flop, P.ll[3] || 0]; P.rl = [P.rl[0] - 0.3 * flop, P.rl[1], P.rl[2] + 0.3 * flop, P.rl[3] || 0];
+  P.head[1] += 0.25 * flop;
+}
 function ragdollPose(P, t, stay) {
-  const ft = warp(t, [[0, 0.1], [0.7, 0.62], [3, 2.9]]);
+  const ft = warp(t, [[RF.settle, 0.95 + (RF.settle - RF.fly) * 0.6], [3, 2.9]]);
+  if (t < RF.settle) { ragFly(P, t); return; }
   if (stay || t < RAG.up0) { motionPose(P, 'fall_back', ft); return; }
   motionPose(P, 'getup_back', warp(t, [[RAG.up0, 0.15], [RAG.up1, 2.75]]));
   const u = t - RAG.up0;
@@ -281,9 +315,46 @@ function clapSnap(t, at, per) {
   const v = (u - 0.5) / 0.5;
   return 1 - v * v * v;
 }
-// 拍手の腕（参考動画どおり）：手を合わせた形＝顔の前で手のひらをそろえる、
-// いちばん開いた形＝ひじを横に張って前腕を立て、手を頭の高さで肩より外へ大きく広げる
-const CLAP_SHUT = [1.15, 0.3, 1.65, -0.35], CLAP_OPEN = [0.5, 0.95, 1.6, 0.6];
+// ---- 手を決まった場所へ（胴の座標）：腕の角度と、手のひらの向き（手首のひねり）を起動時に計算する ----
+function foXf(side, A) { return new Xf().t(SHO[0] * side, SHO[1], 0).rz(A[1] * side).rx(-A[0]).ry(A[3] * side).t(0, -UPPER, 0).rx(-A[2]); }
+// 手のひらの真ん中が tgt に、前腕が fdir の向きになる腕の角度（ひじは体から少しはなす）
+function solveArmTo(side, tgt, fdir, starts) {
+  const lo = [-0.3, 0.05, 0, -1.4], hi = [2.6, 1.4, 2.5, 1.4];
+  const fl = Math.hypot(...fdir), fd = fdir.map((v) => v / fl);
+  const cost = (a) => {
+    const m = foXf(side, a).m, px = m[12] + m[4] * (WRIST - 0.045), py = m[13] + m[5] * (WRIST - 0.045), pz = m[14] + m[6] * (WRIST - 0.045);
+    const dot = -(m[4] * fd[0] + m[5] * fd[1] + m[6] * fd[2]);   // 前腕は -y の向き
+    return (px - tgt[0]) ** 2 + (py - tgt[1]) ** 2 + (pz - tgt[2]) ** 2 + 0.02 * (1 - dot) + 0.0005 * a[3] ** 2;
+  };
+  let best = null, bc = Infinity;
+  for (const A0 of starts) {
+    const A = A0.slice(); let c = cost(A);
+    for (let step = 0.4; step > 1e-4; step *= 0.6) for (let it = 0; it < 60; it++) {
+      let moved = false;
+      for (let i = 0; i < 4; i++) for (const d of [step, -step]) { const b = A.slice(); b[i] = clampN(b[i] + d, lo[i], hi[i]); const cb = cost(b); if (cb < c) { c = cb; A[i] = b[i]; moved = true; } }
+      if (!moved) break;
+    }
+    if (c < bc) { bc = c; best = A; }
+  }
+  return best;
+}
+// 手のひら（手の骨の -z）を n の向きにする手首のひねり（P.lh/rh の [2]）
+function palmTwist(side, A, n) {
+  const m = foXf(side, A).m;
+  const vx = m[0] * n[0] + m[1] * n[1] + m[2] * n[2], vz = m[8] * n[0] + m[9] * n[1] + m[10] * n[2];
+  return Math.atan2(-vx, -vz) * side;
+}
+// 拍手の腕：本物の人の拍手。胸の前で、手のひらを向かい合わせ、指をのばして打ち合わせる（前は顔の前で手をにぎったまま合わせていて、拍手に見えなかった）
+//  SHUT＝手のひらが合わさった形、OPEN＝いちばん開いた形（手と手の間は約35cm）。前腕は前上へ、ひじは少し外へ
+const CLAP_Y = SHO[1] - 0.06, CLAP_Z = 0.34, CLAP_FD = (sd) => [-0.32 * sd, 0.62, 0.72];
+const CLAP_SHUT = solveArmTo(1, [0.034, CLAP_Y, CLAP_Z], CLAP_FD(1), [[0.6, 0.35, 1.7, -0.6], [0.8, 0.2, 1.4, -0.3], [0.5, 0.5, 1.9, -0.9]]);
+const CLAP_OPEN = solveArmTo(1, [0.19, CLAP_Y + 0.015, CLAP_Z - 0.03], [-0.08, 0.66, 0.74], [CLAP_SHUT.slice(), [0.6, 0.4, 1.6, -0.2]]);
+const CLAP_TW = [palmTwist(1, CLAP_SHUT, [-0.98, 0.0, 0.2]), palmTwist(1, CLAP_OPEN, [-0.9, 0.0, 0.43])];
+const CLAP_FING = 0.42;   // 指をのばす（P.lfo/rfo）
+// 座るときの腕：手のひらを太ももの上に置く（胴の座標）
+const SIT_ARM = solveArmTo(1, [0.14, 0.13, 0.28], [0.04, -0.3, 1], [[0.6, 0.15, 1.0, 0], [0.8, 0.2, 1.2, -0.3]]);
+const SIT_TW = palmTwist(1, SIT_ARM, [0, -1, 0]);
+const BCLAP_TW = [palmTwist(1, [1.45, -0.44, 0.3, 0], [-1, 0, 0]), palmTwist(1, [1.25, 0.91, 0.9, 0], [-0.7, 0, 0.7])];   // 暴発（あおむけ）の拍手の手のひらの向き
 function clapArms(P, t, A = 1) {
   // ch.clapAge：最後にボタンを押してからの秒数（ゲームの中）。ないとき（本の絵など）は一定のリズムでたたく
   const age = P.ch && Number.isFinite(P.ch.clapAge) ? P.ch.clapAge : null;
@@ -292,8 +363,91 @@ function clapArms(P, t, A = 1) {
     : t < CLAP.relAt ? 1 : clapOpen(t, CLAP.relAt, CLAP.rel);
   const rest = [0.05, 0.12, 0.15, 0];
   const arm = CLAP_SHUT.map((v, i) => lerp(rest[i], lerp(v, CLAP_OPEN[i], o), k));
+  armsOwn(P);
   P.la = arm; P.ra = arm.slice();
+  const tw = lerp(0, lerp(CLAP_TW[0], CLAP_TW[1], o), k);
+  P.lh = [0, 0, tw]; P.rh = [0, 0, tw];
+  P.lfo = P.rfo = CLAP_FING * k;
   return o;
+}
+// ---- 脚の IK：足首を、足元の座標（体のまわりの回転なし）で target の場所へ。足の向き pitch（＋でつま先が下） ----
+function legTo(P, side, ax, ay, az, pitch = 0) {
+  const T = THIGH, S2 = -ANKLE;
+  const hx = HIP_X * side, hy = HIP + (P.y || 0);
+  let dx = ax - hx, dy = ay - hy, dz = az;
+  let D = Math.hypot(dx, dy, dz);
+  const Dm = (T + S2) * 0.999;
+  if (D > Dm) { const f = Dm / D; dx *= f; dy *= f; dz *= f; D = Dm; }
+  const ck = clamp((D * D - T * T - S2 * S2) / (2 * T * S2), -1, 1), k = Math.acos(ck);
+  const beta = Math.atan2(S2 * Math.sin(k), T + S2 * Math.cos(k));
+  const g = Math.asin(clamp(dz / D, -1, 1)), al = Math.atan2(dx, -dy);
+  const f = g + beta;
+  const L = [f, al * side, k, 0];
+  if (side > 0) { P.ll = L; P.lf = [pitch + f - k, 0]; } else { P.rl = L; P.rf = [pitch + f - k, 0]; }
+}
+// ムーンウォーク（マイケル・ジャクソン）：前を向いたまま後ろへすべる。片足は平らに床をすべって後ろへ、
+//  もう片方はかかとを上げてつま先で立つ（床から動かない）。後ろへすべった足がつま先立ちになり、つま先立ちの足はかかとを下ろして、交代する。
+//  cyc：1周期（2歩）の秒数、amp：足の前後の動きの半分（体から見て）。前は後ろを見ながら歩く人の動きで、こわごわ歩いているように見えた
+const MW = { toe: 0.85, pop: 0.07, x: 0.08, ball: 0.13, sole: 0.075 };
+function moonwalkPose(P, t, ch, cyc, amp) {
+  motionPose(P, 'attention', idleT(ch, t), { part: 'upper' });
+  armsOwn(P);
+  P.spin = 0; P.roll = 0; P.pitch = 0; P.x = 0; P.z = 0;
+  const u = t / cyc;
+  const pop = Math.abs(((u * 2) % 1) - 0.5) < MW.pop ? 1 : 0;
+  P.y = -0.022 - 0.01 * Math.cos(u * 4 * Math.PI);
+  for (const side of [1, -1]) {
+    const v = (((u + (side > 0 ? 0 : 0.5)) % 1) + 1) % 1;
+    // つま先の付け根（床につく所）の前後：すべる間は前→後ろ、つま先立ちの間は後ろ→前（体が後ろへ動くので）
+    const bz = v < 0.5 ? amp - 4 * amp * v : -amp + 4 * amp * (v - 0.5);
+    // かかとの上げ下げ：すべり始めにかかとを下ろし、すべり終わりにぽんと上げる
+    //  （つま先立ちの足は体が下がるにつれて前へ来るので、前へ来るほどかかとを少しずつ下げる。足首は人の体で曲がる範囲に）
+    const pe = lerp(MW.toe, 0.42, clamp((v - 0.5 - MW.pop) / (0.5 - MW.pop), 0, 1));
+    const p = v < MW.pop ? 0.42 * (1 - ease(v / MW.pop)) : v < 0.5 ? 0 : v < 0.5 + MW.pop ? MW.toe * ease((v - 0.5) / MW.pop) : pe;
+    const ay = 0.07 + MW.sole * (Math.cos(p) - 1) + MW.ball * Math.sin(p) + 0.005;
+    const az = bz - MW.ball * Math.cos(p) + MW.sole * Math.sin(p) + MW.ball;
+    legTo(P, side, MW.x * side, ay, az, p);
+  }
+  // 上半身：まっすぐ少し前へ。腕は軽く曲げて体の前、足に合わせて小さく振る。肩が足の交代に合わせて小さく動く
+  const sw = Math.sin(u * 2 * Math.PI);
+  P.lean = 0.07 + 0.3 * (P.lean || 0); P.twist = 0.06 * sw; P.chest = [0.05 * sw, 0, 0];
+  P.la = [0.25 - 0.12 * sw, 0.18, 0.75, -0.2]; P.ra = [0.25 + 0.12 * sw, 0.18, 0.75, -0.2];
+  P.lh = [0, 0, 1.3]; P.rh = [0, 0, 1.3];
+  P.head[1] = (P.head[1] || 0) * 0.3 + 0.03 * pop;
+}
+// つま先立ち（両足のかかとを上げ、ひざを少し曲げて脚をそろえる）。a＝まぜる強さ。まぜた強さを返す
+function toeStand(P, a) {
+  if (a <= 0) return 0;
+  const p = 0.8;   // 足首は人の体で曲がる範囲（つま先立ちでも約50度まで）。ひざを少し曲げてすねを前へ
+  const ay = 0.07 + MW.sole * (Math.cos(p) - 1) + MW.ball * Math.sin(p) + 0.005, az = -MW.ball * Math.cos(p) + MW.sole * Math.sin(p) + MW.ball - 0.05;
+  P.y -= 0.05 * a;
+  const T = Object.assign({}, P); legTo(T, 1, 0.06, ay, az, p); legTo(T, -1, -0.06, ay, az, p);
+  P.ll = toArm(P.ll, T.ll, a); P.rl = toArm(P.rl, T.rl, a); P.lf = [lerp(P.lf ? P.lf[0] : 0, T.lf[0], a), 0]; P.rf = [lerp(P.rf ? P.rf[0] : 0, T.rf[0], a), 0];
+  return a;
+}
+// キック（0.65秒）：はっきり「蹴った」とわかる前蹴り。右ひざを胸の高さまで引き上げ → 足の裏で前へまっすぐ押し出す（足は腰の高さ、
+//  体は後ろへ傾けてつり合いをとり、左手は前で構え、右手は後ろへ振る）→ すぐ引きもどして → 足を元の場所へ下ろす。
+//  前は本物の人の空手の前蹴り（135_04）を使っていたが、構えから大きく前へ踏み出すのが目立ち、蹴ったように見えなかった
+//  当たり（サーバー）はボタンを押した時なので、足は0.16秒で伸びきる
+const KICK_K = [
+  // 時刻, 右脚（蹴る）[前へ上げ, 横, ひざ], 右足首, 左脚（軸）, 体の傾き, 腰の上下, 左腕, 右腕, 頭のうなずき
+  { t: 0.0, rl: [0, 0.03, 0.02], rf: 0, ll: [0, 0.03, 0.02], lean: 0, y: 0, la: [0.05, 0.12, 0.15, 0], ra: [0.05, 0.12, 0.15, 0], h: 0 },
+  { t: 0.09, rl: [1.75, 0.06, 2.2], rf: -0.25, ll: [0.06, 0.04, 0.22], lean: -0.12, y: -0.03, la: [0.95, 0.3, 1.95, -0.45], ra: [0.75, 0.35, 1.8, -0.3], h: 0.1 },
+  { t: 0.17, rl: [1.62, 0.03, 0.06], rf: -0.5, ll: [0.1, 0.04, 0.28], lean: -0.34, y: -0.04, la: [1.05, 0.25, 1.75, -0.45], ra: [-0.45, 0.4, 0.55, 0], h: 0.22 },
+  { t: 0.3, rl: [1.62, 0.03, 0.04], rf: -0.5, ll: [0.1, 0.04, 0.28], lean: -0.34, y: -0.04, la: [1.05, 0.25, 1.75, -0.45], ra: [-0.45, 0.4, 0.55, 0], h: 0.22 },
+  { t: 0.42, rl: [1.55, 0.06, 2.0], rf: -0.2, ll: [0.06, 0.04, 0.22], lean: -0.1, y: -0.03, la: [0.9, 0.3, 1.9, -0.45], ra: [0.6, 0.35, 1.7, -0.3], h: 0.1 },
+  { t: 0.65, rl: [0, 0.03, 0.02], rf: 0, ll: [0, 0.03, 0.02], lean: 0, y: 0, la: [0.05, 0.12, 0.15, 0], ra: [0.05, 0.12, 0.15, 0], h: 0 },
+];
+function kickPose(P, t, ch) {
+  motionPose(P, 'attention', idleT(ch, t));
+  armsOwn(P);
+  let i = 0;
+  while (i < KICK_K.length - 2 && t > KICK_K[i + 1].t) i++;
+  const A = KICK_K[i], B = KICK_K[i + 1], k = ease(clamp((t - A.t) / (B.t - A.t), 0, 1));
+  const L3 = (a, b) => [0, 1, 2, 3].map((j) => lerp(a[j] || 0, b[j] || 0, k));
+  P.rl = L3(A.rl, B.rl); P.ll = L3(A.ll, B.ll); P.la = L3(A.la, B.la); P.ra = L3(A.ra, B.ra);
+  P.rf = [lerp(A.rf, B.rf, k), 0]; P.lf = [lerp(A.ll[2], B.ll[2], k) * -0.5 + 0, 0];   // 軸足：ひざを曲げたぶん足首を曲げて、足の裏を床に
+  P.lean += lerp(A.lean, B.lean, k); P.y += lerp(A.y, B.y, k); P.head[1] += lerp(A.h, B.h, k);
 }
 // 飛び蹴り（ジャンプ中にキック。参考動画どおり、足から飛ぶ横向きの飛び蹴り。秒数は shared.js の FLYK）
 //  〜0.1秒：空中で体を横に向け、蹴る足のひざを胸へ引きつける → 〜0.2秒：足から前へ蹴り出す（体は横向きで水平。
@@ -402,9 +556,12 @@ export function poseFor(anim, t, ch) {
     case 'sit':
       // 座る：脚はいすに合わせた形、上半身は本物の人が座っている動き（人ごとに時間をずらす）
       // 腰は前と同じ高さ（0.45）。すねが長いので、ひざを少し上げて足の裏を床に
+      // 上半身は、本物の人がじっと立っているときの小さな動き（息・小さな体重の移動）だけ。手は太ももの上に置く
+      // （前は「高い所に座る」動きの0.9秒をくり返していて、体を前後にゆらし腕も動いて、せわしなく見えた）
       P.y = 0.45 - HIP; P.ll = [1.665, 0.1, 1.665, 0]; P.rl = [1.665, 0.1, 1.665, 0];
-      motionPose(P, 'sit', idleT(ch, t), { part: 'upper', fold: true });
-      P.lean = clamp(P.lean, -0.1, 0.3);
+      motionPose(P, 'idle', idleT(ch, t), { part: 'upper' });
+      P.lean = 0.06 + 0.5 * P.lean; P.twist *= 0.5;
+      armsOwn(P); P.la = SIT_ARM.slice(); P.ra = SIT_ARM.slice(); P.lh = [0, 0, SIT_TW]; P.rh = [0, 0, SIT_TW];
       break;
     case 'salute': {
       // 本物の人の「気をつけ」の立ち方に、敬礼の右腕：右目の上へゆっくり手を上げ、少し止めてから右下へ伸ばす
@@ -436,10 +593,7 @@ export function poseFor(anim, t, ch) {
       else relPose(P, sym, t, amp);
       delete P.ch;
       break;
-    case 'kick':
-      // 本物の人の前蹴り（空手の前蹴り。ひざを引き上げて足の裏で押し出し、すぐ戻す。0.65秒）
-      motionPose(P, 'kick', t * KICK_SPEED);
-      break;
+    case 'kick': kickPose(P, t, ch); break;
     case 'flykick': flyKickPose(P, t); break;
     case 'ragdoll': ragdollPose(P, t, false); break;
     case 'down': ragdollPose(P, t, true); break;   // 撃たれた保菌者：同じように倒れて、あおむけのまま（起き上がらない）
@@ -533,7 +687,7 @@ function relPose(P, sym, t, A = 1) {
   const s = Math.sin, ch = P.ch;
   switch (sym) {
     case 'dance': danceMove(P, t, A); break;
-    case 'moonwalk': motionPose(P, 'moonwalk', t * (A > 1 ? 1.25 : 1.1)); break;   // 本物の人のムーンウォーク
+    case 'moonwalk': moonwalkPose(P, t, ch, A > 1 ? 0.8 : 0.9, 0.235); break;   // マイケル・ジャクソンのムーンウォーク
     case 'breakdance': {
       // 3段階（本物のブレイクダンサー）：トップロック（立ってステップ）→ フットワーク（床技）→ パワームーブ（大技）
       const level = A > 2 ? 2 : A > 1 ? 1 : 0;
@@ -629,11 +783,21 @@ function burstPose(P, sym, t) {
   const s = Math.sin, ch = P.ch;
   switch (sym) {
     case 'dance': motionPose(P, 'dance', t); break;   // 本物の人の踊り（マカレナ）
-    case 'moonwalk':
-      // 本物の人のムーンウォークで、後ろ向きに滑り回る
-      motionPose(P, 'moonwalk', t * 1.6);
-      P.lean -= 0.06; P.roll += 0.08 * s(t * 2.3);
+    case 'moonwalk': {
+      // 暴発：ムーンウォークで後ろへ滑り回り、2秒ごとにくるっと1回転してつま先立ちで決める（マイケル・ジャクソン）
+      const m = t % 2.0;
+      if (m < 1.3) moonwalkPose(P, t, ch, 0.6, 0.26);
+      else {
+        // くるっと回って（0.45秒）、つま先立ちで止まる（0.25秒）
+        const u = m - 1.3, sp = ease(clamp(u / 0.45, 0, 1)), toe = ease(clamp((u - 0.35) / 0.12, 0, 1));
+        moonwalkPose(P, 1.3 + Math.floor(t / 2.0) * 2.0, ch, 0.6, 0.26);
+        P.spin += 2 * Math.PI * sp;
+        const a = toeStand(P, toe);
+        P.la = toArm(P.la, [0.35, 0.75, 0.45, 0], a); P.ra = toArm(P.ra, [0.35, 0.75, 0.45, 0], a);
+        P.head[1] -= 0.12 * a; P.head[2] = 0.18 * a;
+      }
       break;
+    }
     case 'breakdance': motionPose(P, 'bd_seq', t); break;   // 本物のブレイクダンサーの床技〜大技の流れ
     case 'beatbox': {
       // 本物の人のステップでリズムに乗りながら、両手を口元に当てて刻む → 最後に前を指さす
@@ -649,11 +813,14 @@ function burstPose(P, sym, t) {
       break;
     }
     case 'bulb':
-      // 本物の人が伸びをするように体を伸ばし、両腕をまっすぐ上へ（光る）
+      // 参考動画どおり：まっすぐ立って、両腕を V の字に高く上げ（にぎりこぶし）、真っ白に光る。体はゆっくり左右に揺れる
       motionPose(P, 'stretch', Math.min(t, 0.85));
       armsOwn(P);
-      { const k = ease(clamp(t / 0.6, 0, 1)); P.la = toArm(P.la, [3.1, 0.12, 0, 0], k); P.ra = toArm(P.ra, [3.1, 0.12, 0, 0], k); }
-      P.jitter = 0.01; P.y += 0.04 * Math.abs(s(t * 6));
+      { const k = ease(clamp(t / 0.5, 0, 1)), w = 0.08 * s(t * 2.2);
+        P.la = toArm(P.la, [2.75 + w, 0.62, 0.25, 0], k); P.ra = toArm(P.ra, [2.75 - w, 0.62, 0.25, 0], k);
+        P.lfo = P.rfo = -0.5 * k;   // こぶしをにぎる
+        P.lean = lerp(P.lean, -0.08, k); P.head[1] = lerp(P.head[1], -0.25, k); P.side += 0.05 * s(t * 1.3) * k; P.twist += 0.12 * s(t * 0.9) * k; }
+      P.jitter = 0.006;
       break;
     case 'fart': {
       // 本物の人が深くしゃがむ形で踏ん張り、服がふくらむ
@@ -715,7 +882,10 @@ function burstPose(P, sym, t) {
       P.ll = leg; P.rl = leg.slice();
       // 手は胸の上で、腕を横へ大きく開いてから勢いよく打ち合わせる
       const arm = [lerp(0.3, 1.45 - 0.2 * o, lie), lerp(0.5, -0.44 + 1.35 * o, lie), lerp(0.3, 0.3 + 0.6 * o, lie), 0];
-      P.la = arm; P.ra = arm.slice();
+      armsOwn(P); P.la = arm; P.ra = arm.slice();
+      // 手のひらを向かい合わせ、指をのばして打ち合わせる
+      const tw = lerp(0, lerp(BCLAP_TW[0], BCLAP_TW[1], o), lie);
+      P.lh = [0, 0, tw]; P.rh = [0, 0, tw]; P.lfo = P.rfo = CLAP_FING * lie;
       if (up > 0) {
         // 手で床を押して、ひざを曲げながら起き上がる
         const m = s(up * Math.PI);
@@ -738,8 +908,9 @@ function burstPose(P, sym, t) {
 
 // 前のポーズから次のポーズへなめらかにつなぐ（キャラごとに状態を持つ）
 const ARR = ['head', 'la', 'ra', 'll', 'rl', 'chest', 'lc', 'rc', 'lf', 'rf', 'lh', 'rh'];
-const NUMS = ['y', 'pitch', 'pivot', 'x', 'z', 'lean', 'twist', 'side', 'inflate', 'jitter'];
-const ANGS = ['roll', 'spin'];
+const NUMS = ['y', 'pivot', 'x', 'z', 'lean', 'twist', 'side', 'inflate', 'jitter'];
+const ANGS = ['roll', 'spin', 'pitch'];   // 角度（1回転しても、逆に回って戻らないように）
+const FINGS = ['lfo', 'rfo'];   // 指を開く角度（ないときは0）
 const Z4 = [0, 0, 0, 0];
 const wrap = (d) => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 export function blendPose(st, target, anim, dt) {
@@ -749,7 +920,8 @@ export function blendPose(st, target, anim, dt) {
   const rate = st.since < 0.4 ? 11 : 26;
   // 歩き・走りは足が滑らないよう、切り替え直後以外はそのまま使う
   // 拍手の暴発も、倒れたあとはそのまま使う（なめらかにすると打ち合わせる勢いが消え、震えているように見えた）
-  const k = (st.since >= 0.4 && (anim === 'walk' || anim === 'run')) || (anim === 'burst:clap' && st.since >= CLAP.fall + 0.15) ? 1 : 1 - Math.exp(-dt * rate);
+  // 吹っ飛ぶ・倒れる間も、そのまま使う（なめらかにすると回転が遅れて小さくなる）
+  const k = (st.since >= 0.4 && (anim === 'walk' || anim === 'run')) || (anim === 'burst:clap' && st.since >= CLAP.fall + 0.15) || ((anim === 'ragdoll' || anim === 'down') && st.since >= 0.03) ? 1 : 1 - Math.exp(-dt * rate);
   const cur = st.cur;
   for (const n of NUMS) cur[n] += (target[n] - cur[n]) * k;
   for (const n of ANGS) cur[n] += wrap(target[n] - cur[n]) * k;
@@ -760,6 +932,7 @@ export function blendPose(st, target, anim, dt) {
     const len = Math.max(a.length, b.length);
     for (let i = 0; i < len; i++) a[i] = (a[i] || 0) + ((b[i] || 0) - (a[i] || 0)) * k;
   }
+  for (const n of FINGS) cur[n] = (cur[n] || 0) + ((target[n] || 0) - (cur[n] || 0)) * k;
   cur.can = target.can;
   return cur;
 }
@@ -778,18 +951,26 @@ export function drawChar(R, ch, time, lod = 0) {
   const SPH = lod >= 1 || R.shadowPass ? 'sphereLo' : 'sphere';
   const suitBase = SUIT[ch.type] || SUIT.y;
   const smoothBase = SUIT_SMOOTH[ch.type] || SUIT_SMOOTH.y;
-  let emis = null;
+  // 人間電球（参考：OUTLIER）：ゲージがたまるほど、服が中から光るような黄色になる（影は残す）。
+  //  発散（ブルブル）中は電気がチカチカと不安定に光る。暴発は体じゅうが真っ白に光る（長靴・手袋・顔の窓も）
+  let emis = null, tint = null, hot = false;
   if (ch.glow > 0.01) {
-    const fl = 0.85 + 0.15 * Math.sin(time * 23) * Math.sin(time * 7);
-    if (ch.anim === 'burst:bulb') {
-      const hc = HSV((time * 0.8) % 1, 0.55, 1);
-      emis = hc.map((v) => v * 0.9 * fl);
-    } else emis = [1.0 * ch.glow * fl, 0.62 * ch.glow * fl, 0.22 * ch.glow * fl];
+    const g = Math.min(1, ch.glow), a = ch.anim || '';
+    if (a === 'burst:bulb') {
+      hot = true;
+      const fl = 0.93 + 0.07 * Math.sin(time * 31) * Math.sin(time * 9);
+      emis = [1.55 * fl, 1.55 * fl, 1.48 * fl]; tint = [1, 1, 0.97];
+    } else {
+      const rel = a.startsWith('rel') && a.endsWith(':bulb');
+      const fl = rel ? 0.35 + 0.65 * Math.abs(Math.sin(time * 37) * Math.sin(time * 11.3)) : 0.9 + 0.1 * Math.sin(time * 23) * Math.sin(time * 7);
+      emis = [0.6 * g * fl, 0.44 * g * fl, 0.05 * g * fl];
+      tint = [0.98, 0.8, 0.16].map((v, i) => lerp(suitBase.c[i], v, 0.7 * g));
+    }
   }
-  const smooth = emis ? Object.assign({}, smoothBase, { e: emis }) : smoothBase;
+  const smooth = emis ? Object.assign({}, smoothBase, { e: emis }, tint ? { c: tint } : null) : smoothBase;
   // 服の細かい作り：ぬい目・ファスナー・テープ（色は人ごと）・反射テープ・ベルト・胸の番号札（番号は人ごと）・注意シール・汚れ（gl.js）
   const sid = idNum(ch.id);
-  const suit = Object.assign({}, suitBase, emis ? { e: emis } : null, {
+  const suit = Object.assign({}, suitBase, emis ? { e: emis } : null, tint ? { c: tint } : null, {
     suit: lod > 0 || R.shadowPass ? 0.6 : 1,
     acc: ch.type === 'r' ? TAPE_COLORS[2] : TAPE_COLORS[sid % TAPE_COLORS.length],
     tag: (sid * 37 + 11) % 100,
@@ -815,9 +996,10 @@ export function drawChar(R, ch, time, lod = 0) {
   const meshes = bodyMeshes(R);
   const low = lod >= 1 || R.shadowPass;
   R.drawSkinned(low ? meshes.suitLo : meshes.suit, BONE_BUF, suit);
-  R.drawSkinned(low ? meshes.blackLo : meshes.black, BONE_BUF, low ? BLACK_R : BLACK_D);
+  const blk = low ? BLACK_R : BLACK_D;
+  R.drawSkinned(low ? meshes.blackLo : meshes.black, BONE_BUF, hot ? Object.assign({}, blk, { c: [1, 1, 0.97], e: emis }) : blk);
   // 顔：首の付け根まである、上が広く下がすぼまる黒いバイザー（フードの窓にはまっている）
-  R.drawSkinned(low ? meshes.visorLo : meshes.visor, BONE_BUF, VISOR);
+  R.drawSkinned(low ? meshes.visorLo : meshes.visor, BONE_BUF, hot ? Object.assign({}, VISOR, { c: [1, 1, 0.97], e: emis.map((v) => v * 0.9) }) : VISOR);
   // 大きくなったお尻（デカ尻）
   const butt = Math.max(1, ch.butt || 1);
   if (butt > 1.05) {

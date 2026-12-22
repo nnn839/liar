@@ -3554,8 +3554,32 @@ function relFartFx(c, dt) {
   while (acc >= iv) { acc -= iv; emit('gas', c.x - fx * 0.35, 0.72, c.z - fz * 0.35, 1, { speed: 0.4, life: 1.8, size: 0.16 + Math.min(0.14, c.animT * 0.05), grow: 1.8, vx: -fx * 0.5, vz: -fz * 0.5, vy: 0.08 }); }
   emitAcc.set(c.id, acc);
 }
+// 吹っ飛んで床に落ちたとき（chars.js の RF：0.6秒で落ち、0.86秒で弾んでもう一度落ちる）に、ほこりを立てる
+const ragLast = new Map();
+function ragFx(c) {
+  const t = c.animT || 0, t0 = ragLast.get(c.id);
+  ragLast.set(c.id, t);
+  if (t0 === undefined || t0 > t) return;
+  for (const [at, n] of [[0.6, 14], [0.86, 7]]) {
+    if (t0 < at && t >= at) emit('dust', c.x, 0.08, c.z, n, { speed: 1.5, life: 0.9, size: 0.2, grow: 1.6, spread: 0.5, vy: 0.4 });
+  }
+}
+// 人間電球の発散（ブルブル）：手と体から白い電気の火花が小さくはじける
+function relBulbFx(c, dt) {
+  let acc = (emitAcc.get(c.id) || 0) + dt;
+  const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
+  while (acc >= 0.05) {
+    acc -= 0.05;
+    const sd = Math.random() < 0.5 ? 1 : -1, hand = Math.random() < 0.6;
+    const x = c.x + (hand ? rx * 0.32 * sd + fx * 0.15 : (Math.random() - 0.5) * 0.4), z = c.z + (hand ? rz * 0.32 * sd + fz * 0.15 : (Math.random() - 0.5) * 0.4);
+    const y = hand ? 0.95 + Math.random() * 0.2 : 0.8 + Math.random() * 0.8;
+    emit('spark', x, y, z, 3 + Math.floor(Math.random() * 3), { spread: 0.08, speed: 2.2, life: 0.28, size: 0.032, col: [1, 0.97, 0.8], vy: 0.4, g: 6 });
+  }
+  emitAcc.set(c.id, acc);
+}
 // 暴発中のキャラから出すエフェクト
 const emitAcc = new Map();
+let bulbExpo = 0;   // 人間電球の暴発の近さ（0〜1）。画面の明るさを上げる
 const clapAt = new Map();   // キャラごとの、最後に拍手した時刻（ブラウザの時計）
 function burstEffects(c, dt) {
   const sym = c.anim.slice(6), t = c.animT;
@@ -3564,7 +3588,7 @@ function burstEffects(c, dt) {
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
   switch (sym) {
     case 'dance': every(0.05, () => emit('confetti', c.x, 2.6 + Math.random(), c.z, 2, { spread: 2.4, speed: 0.6, g: 2, life: 2.5 })); break;
-    case 'bulb': every(0.04, () => emit('spark', c.x, 1.2, c.z, 1, { spread: 0.8, speed: 1.6, life: 0.7, size: 0.05, col: HSV(Math.random(), 0.5, 1), vy: 0.8 })); break;
+    case 'bulb': every(0.03, () => emit('spark', c.x, 0.6 + Math.random() * 1.4, c.z, 2, { spread: 0.5, speed: 2.4, life: 0.6, size: 0.045, col: [1, 1, 0.92], vy: 0.6, g: 3 })); break;
     // 拍手：あおむけで手を合わせるたびに、胸の上で小さな光がはじける
     case 'clap': if (t > CLAP.fall && t < CLAP.upAt) every(CLAP.burst, () => emit('spark', c.x, 0.85, c.z, 4, { spread: 0.25, speed: 1.3, life: 0.35, size: 0.04, col: [1, 0.95, 0.75], vy: 1.1 })); else acc = 0; break;
     case 'fart': every(t < 1.6 ? 0.05 : 0.25, () => emit('gas', c.x - fx * 0.35, 0.7, c.z - fz * 0.35, 1, { speed: 0.7, life: 2.4, size: 0.35, grow: 2.2, vx: -fx * 0.6, vz: -fz * 0.6, vy: 0.1 })); break;
@@ -5030,8 +5054,16 @@ function frame() {
       drawList.push(c);
       const bsym = c.anim && c.anim.startsWith('burst:') ? c.anim.slice(6) : null;
       if (bsym && MUSIC[bsym]) stageFxG(c, bsym, t / 1000, lights, fx, cam);
-      else if (c.glow > 0.45) {
-        lights.push({ x: c.x, y: (c.gy || 0) + 1.4, z: c.z, r: 2 + 3 * c.glow, c: [1.0 * c.glow, 0.9 * c.glow, 0.5 * c.glow], d: Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]) });
+      else if (bsym === 'bulb') {
+        // 人間電球の暴発：体が真っ白に光り、まわりの床・壁・人を白く照らす（参考：OUTLIER）。近くにいると画面が白くとぶ
+        const d = Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]), on = Math.min(1, (c.animT || 0) / 0.25);
+        lights.push({ x: c.x, y: (c.gy || 0) + 1.1, z: c.z, r: 9, c: [1.45 * on, 1.45 * on, 1.38 * on], d: -1 });
+        lights.push({ x: c.x, y: (c.gy || 0) + 0.35, z: c.z, r: 5.5, c: [1.35 * on, 1.35 * on, 1.28 * on], d: -1 });
+        bulbExpo = Math.max(bulbExpo, on * clamp(1 - d / 16, 0, 1));
+      } else if (c.glow > 0.3) {
+        // ゲージがたまって光っている人：まわりを少し黄色く照らす
+        const g = Math.min(1, c.glow);
+        lights.push({ x: c.x, y: (c.gy || 0) + 1.2, z: c.z, r: 2.2 + 2.3 * g, c: [0.95 * g, 0.72 * g, 0.22 * g], d: Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]) });
       }
     }
     lights.sort((a, b) => a.d - b.d);
@@ -5043,6 +5075,8 @@ function frame() {
     if (!c.anim) continue;
     if (c.anim.startsWith('burst:')) burstEffects(c, dt);
     else if (/^rel[SX]?:fart$/.test(c.anim)) relFartFx(c, dt);
+    else if (/^rel[SX]?:bulb$/.test(c.anim)) relBulbFx(c, dt);
+    else if (c.anim === 'ragdoll' || c.anim === 'down') ragFx(c);
   }
   const near = drawList.filter((c) => {
     const vx = c.x - cam.pos[0], vz = c.z - cam.pos[2];
@@ -5060,6 +5094,7 @@ function frame() {
   R.lightMapOn = !inLobby;
   const outdoor = !inLobby && S.mapId === 'meadow';
   R.outdoor = outdoor;
+  R.setExpo(1 + 0.3 * bulbExpo * bulbExpo); bulbExpo = 0;
   if (outdoor) { R.begin(vp, cam.pos, lights, MEADOW_FOG, [30, 120]); drawSky(cam); }
   else R.begin(vp, cam.pos, lights);
   for (const [mesh, m, mat] of statics) R.draw(mesh, m, mat);
@@ -5177,7 +5212,7 @@ function drawTitle(t, dt) {
   frameNo++;
   R.lightMapOn = true;
   R.outdoor = false;
-  R.begin(vp, eye, [], cfg.fog, cfg.fogR);
+  R.setExpo(1); R.begin(vp, eye, [], cfg.fog, cfg.fogR);
   for (const [mesh, m, mat] of tDraws) R.draw(mesh, m, mat);
   if (tDraws.decals && tDraws.decals.length) { R.blend(true); for (const [mesh, m, mat] of tDraws.decals) if (mat.tex) R.draw(mesh, m, mat); R.blend(false); }
   if (!R.shadowOk) { R.blend(true); for (const c of list) drawBlob(R, c); R.blend(false); }

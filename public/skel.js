@@ -4,12 +4,13 @@ import { Xf } from './gl.js';
 // 体の比は本物の人に合わせてある（身長の比：股関節0.53・ひざ0.285・肩0.82・ひじ0.62・手首0.48。頭は約7.5等身）。
 // 身長（フードのてっぺん）は前と同じ約1.78（BODY_K＝1.1 をかけて約1.96m）。前は脚とすねが短く、頭（フード）が大きすぎた
 export const HIP = 0.91;
-export const NB = 18;
+export const NB = 20;
 // 骨の番号：0 腰 1 おなか（背骨の下） 2 頭 3/4 左の太もも・すね 5/6 右の太もも・すね 7/8 左の上腕・前腕 9/10 右の上腕・前腕
 //  11/12 左右の足（足首から先） 13 胸（背骨の上） 14/15 左右の肩（鎖骨） 16/17 左右の手（手首から先）
+//  18/19 左右の指（4本まとめて。指の付け根で曲がる。拍手・敬礼で手を開く）
 //  11〜17 は本物の人の動き（motions.js）のために足した骨。角度が0なら、前の11本のときとまったく同じ形になる
 export const BONE = { pelvis: 0, torso: 1, head: 2, thighL: 3, shinL: 4, thighR: 5, shinR: 6, upperL: 7, foreL: 8, upperR: 9, foreR: 10,
-  footL: 11, footR: 12, chest: 13, clavL: 14, clavR: 15, handL: 16, handR: 17 };
+  footL: 11, footR: 12, chest: 13, clavL: 14, clavR: 15, handL: 16, handR: 17, fingL: 18, fingR: 19 };
 // 関節の場所（それぞれ親の骨の座標）
 export const CHEST_Y = 0.24;                 // 胸が曲がる所（おなかの骨の上 0.24m）
 export const CLAV = [0.06, 0.415, -0.01];    // 鎖骨の付け根（胸の骨の座標。x は左右で符号が変わる）
@@ -21,6 +22,7 @@ export const HIP_X = 0.09;                   // 股関節の左右の位置（�
 export const SHO = [0.2, 0.43];              // 肩の関節（胴の骨の座標：左右・高さ）
 export const HEAD_AT = [0.66, 0.03];         // 頭（フードの中心）の場所（胴の骨の座標：高さ・前）
 export const HEAD_K = 0.68;                  // 頭（フード・顔の窓）の大きさ（前の大きな頭を1として）
+export const KNUCKLE = WRIST - 0.085;        // 指の付け根（手の骨の座標）
 // 形を作るときの姿勢（腕と脚を少し開く）
 export const REST_P = { twist: 0, side: 0, lean: 0, head: [0, 0], inflate: 1, ll: [0, 0.06, 0], rl: [0, 0.06, 0], la: [0, 0.32, 0, 0], ra: [0, 0.32, 0, 0] };
 
@@ -29,6 +31,7 @@ const Z3 = [0, 0, 0];
 //  P.ll/rl = [前への上げ, 横への開き, ひざ, 太もものひねり]、P.la/ra = [前への上げ, 横への開き, ひじ, 上腕のひねり]
 //  P.chest = [胸のひねり, 横の曲げ, 前の曲げ]（おなかに対して）、P.lc/rc = [肩を上げる, 肩を前へ]
 //  P.lf/rf = [足首（＋でつま先が下）, 足首の横の傾き]、P.lh/rh = [手首（＋で手のひら側へ）, 手首の横]
+//  P.lfo/rfo = 指を開く角度（0＝軽くにぎった形のまま、0.35 くらいでまっすぐ）
 export function boneXfs(root, P, out = new Array(NB)) {
   const inf = P.inflate || 1;
   out[0] = root.clone();
@@ -57,6 +60,8 @@ export function boneXfs(root, P, out = new Array(NB)) {
     out[side > 0 ? 11 : 12] = ft;
     out[side > 0 ? 14 : 15] = inf !== 1 ? cl.clone().s(inf, 1, inf) : cl;
     out[side > 0 ? 16 : 17] = hd;
+    const fo2 = (side > 0 ? P.lfo : P.rfo) || 0;
+    out[side > 0 ? 18 : 19] = fo2 ? hd.clone().t(0, KNUCKLE, 0).rx(-fo2).t(0, -KNUCKLE, 0) : hd;
   }
   out[1] = inf !== 1 ? torso.s(inf, 1, inf) : torso;
   out[13] = inf !== 1 ? chest.s(inf, 1, inf) : chest;

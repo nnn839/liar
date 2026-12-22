@@ -483,6 +483,9 @@ def finish(ch, n, c):
     for k, f in o.get('post_damp', {}).items():
         mu = float(ch[k][m].mean()); ch[k] = mu + (ch[k] - mu) * f
     ch = anatomy(ch)
+    # 腰の上下（走り）：上下の揺れを bob_k 倍に（足を床にとめる foot_lock で、脚の曲がりが合わせて変わる）
+    if 'bob_k' in o:
+        mu = float(ch['y'][m].mean()); ch['y'] = mu + (ch['y'] - mu) * o['bob_k']
     if o.get('foot_lock'): ch = foot_lock(ch, n, o)
     return ch
 

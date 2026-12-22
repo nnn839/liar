@@ -1,6 +1,6 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K } from './chars.js';
 import { createGame } from './core.js';
 import {
   wallTex, vendTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
@@ -4876,6 +4876,7 @@ function cameraFor(px, py, pz, yaw, pitch, lobby = false, state = null) {
 }
 
 const d2xz = (c, cam) => (c.x - cam.pos[0]) ** 2 + (c.z - cam.pos[2]) ** 2;
+const smooth01 = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
 // 監視員：目の高さの一人称
 //  視野は横がいつも約90度（OUTLIER と同じくらい）。横長のスマホでも広がりすぎて人が小さく見えないように、縦の視野を画面の形から決める
 const FP_HFOV = Math.PI / 2;
@@ -5006,7 +5007,8 @@ function frame() {
     for (const ch of S.chars.values()) {
       let c = ch;
       if (ch.id === S.myId && fp) continue;   // 一人称では自分の体は描かない
-      if (ch.id === S.myId && canControlPhase()) {
+      const mine = ch.id === S.myId && canControlPhase();
+      if (mine) {
         c = Object.assign({}, ch, { x: L.x, y: L.y, z: L.z, yaw: L.yaw });
         c.anim = myDisplayAnim(ch);
         c.animT = (t - myAnimStart) / 1000;
@@ -5018,8 +5020,22 @@ function frame() {
       // ふらつきなどに使う時計（自分は移動のよろけと合わせる）
       c.clock = t / 1000 + (ch.id === S.myId ? 0 : (idNum(ch.id) % 13) * 0.37);
       c.gy = gyAt(c.x, c.z);   // 丘の上の人は、その地面の高さに描く（人の y は地面からの高さ）。id は文字なので数にしてから（NaN だと酔っぱらいの人が消えていた）
-      // 前の動きから次の動きへなめらかにつなぐ
-      const st = c === ch ? (ch.ps || (ch.ps = {})) : (L.ps || (L.ps = {}));
+      // 前の動きから次の動きへなめらかにつなぐ（自分は L.ps。前は「c が ch のコピーなら自分」としていて、拍手している人の分まで自分の状態を使っていた）
+      const st = mine ? (L.ps || (L.ps = {})) : (ch.ps || (ch.ps = {}));
+      // 座りはじめ（chars.js の sitDown、約1秒）：立っていた所から、席の前へ向きを変えながら動く（SIT_TURN 秒）。
+      //  そのあと腰を後ろへ引いて座る（体の前後のずれは sitFwd）。サーバーは席の場所へすぐ動かすので、ここで体の場所と向きをなめらかにする
+      if (c.anim === 'sit' && st.sitPrev !== 'sit' && st.dx !== undefined && Math.hypot(st.dx - c.x, st.dz - c.z) < 3 && (c.animT || 0) < SIT_TURN) st.sitFrom = { x: st.dx, z: st.dz, yaw: st.dyaw };
+      else if (c.anim !== 'sit') st.sitFrom = null;
+      st.sitPrev = c.anim;
+      if (st.sitFrom && (c.animT || 0) < SIT_TURN) {
+        const f = st.sitFrom, w = smooth01((c.animT || 0) / SIT_TURN);
+        let dy = c.yaw - f.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+        const yaw = f.yaw + dy * w, fw = BODY_K * sitFwd(c.animT || 0);
+        // 体（腰の真下）の場所：はじめは立っていた所、終わりは席の前
+        const bx = f.x + (c.x + Math.sin(c.yaw) * fw - f.x) * w, bz = f.z + (c.z + Math.cos(c.yaw) * fw - f.z) * w;
+        c = Object.assign({}, c, { x: bx - Math.sin(yaw) * fw, z: bz - Math.cos(yaw) * fw, yaw });
+      } else if (st.sitFrom) st.sitFrom = null;
+      st.dx = c.x; st.dz = c.z; st.dyaw = c.yaw;
       // 歩いた距離で足を運ぶ（足が地面の上で滑らないように）
       if (st.lx !== undefined && dt > 0) {
         const dist = Math.hypot(c.x - st.lx, c.z - st.lz);
@@ -6260,6 +6276,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

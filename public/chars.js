@@ -2,7 +2,7 @@
 import { Xf, M4 } from './gl.js';
 import { drunkLurch, FLYK, WALK_SPEED, DASH_SPEED } from './shared.js';
 import { BODY, QP } from './bodymesh.js';
-import { boneXfs, restInverse, NB, HIP, SHO, UPPER, WRIST, HEAD_K, THIGH, ANKLE, HIP_X } from './skel.js';
+import { boneXfs, restInverse, NB, HIP, SHO, UPPER, WRIST, HEAD_K, THIGH, ANKLE, HIP_X, CLAV } from './skel.js';
 import { MOTIONS, MOTION_FPS, MOTION_CH, MOTION_SCALE } from './motions.js';
 
 // ---- 本物の人の動き（CMU モーションキャプチャを dev/tools/mocap.py で LIAR の骨に移したもの） ----
@@ -132,7 +132,7 @@ const SUIT_SMOOTH = {
   r: { c: [0.78, 0.11, 0.07], s: 0.5, h: 30, r: 0.1, ao: 1, suit: 0.3 },
 };
 // 体の大きさ（骨組みはそのままで、全体を少し大きくして人の背丈にする）
-const BODY_K = 1.1;
+export const BODY_K = 1.1;
 const BLACK = { c: [0.025, 0.025, 0.03], s: 1.1, h: 110, r: 0.7, ao: 1 };
 // 長靴・手袋の細かい作り（靴底・溝・はき口・手袋のふち）。遠くの人と影は省く
 const BLACK_D = { c: [0.035, 0.035, 0.04], s: 0.4, h: 26, r: 0.09, ao: 1, suit: 2 };   // ゴムの長靴・手袋（近くの人）
@@ -304,8 +304,6 @@ export function clapCount(anim, t) {
   if (!anim || anim !== 'burst:clap') return -1;
   return t < CLAP.fall || t > CLAP.upAt ? -1 : Math.floor((t - CLAP.fall) / CLAP.burst);
 }
-// 拍手の手の開き（0＝手が合わさる、1＝いちばん開く）
-const clapOpen = (t, at, per) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (t - at) / per);
 // 暴発の拍手：勢いよく打ち合わせる形（0＝合わさる、1＝いちばん開く）。合わさった瞬間（u=0）から少しくっつけたまま →
 //  大きく開く → 最後に一気に閉じる（閉じる直前がいちばん速い）。前のなめらかな波だと、震えているように見えた
 function clapSnap(t, at, per) {
@@ -348,19 +346,31 @@ function palmTwist(side, A, n) {
 //  SHUT＝手のひらが合わさった形、OPEN＝いちばん開いた形（手と手の間は約35cm）。前腕は前上へ、ひじは少し外へ
 const CLAP_Y = SHO[1] - 0.06, CLAP_Z = 0.34, CLAP_FD = (sd) => [-0.32 * sd, 0.62, 0.72];
 const CLAP_SHUT = solveArmTo(1, [0.034, CLAP_Y, CLAP_Z], CLAP_FD(1), [[0.6, 0.35, 1.7, -0.6], [0.8, 0.2, 1.4, -0.3], [0.5, 0.5, 1.9, -0.9]]);
-const CLAP_OPEN = solveArmTo(1, [0.19, CLAP_Y + 0.015, CLAP_Z - 0.03], [-0.08, 0.66, 0.74], [CLAP_SHUT.slice(), [0.6, 0.4, 1.6, -0.2]]);
-const CLAP_TW = [palmTwist(1, CLAP_SHUT, [-0.98, 0.0, 0.2]), palmTwist(1, CLAP_OPEN, [-0.9, 0.0, 0.43])];
+// 勢いよくたたく（ユーザーの希望）：大きく開いて（手と手の間は約50cm、ひじも外へ）、閉じる直前がいちばん速い
+const CLAP_OPEN = solveArmTo(1, [0.27, CLAP_Y + 0.03, CLAP_Z - 0.06], [0.06, 0.6, 0.8], [CLAP_SHUT.slice(), [0.6, 0.4, 1.6, -0.2], [0.5, 0.6, 1.5, 0]]);
+const CLAP_TW = [palmTwist(1, CLAP_SHUT, [-0.98, 0.0, 0.2]), palmTwist(1, CLAP_OPEN, [-0.82, 0.0, 0.57])];
 const CLAP_FING = 0.42;   // 指をのばす（P.lfo/rfo）
 // 座るときの腕：手のひらを太ももの上に置く（胴の座標）
 const SIT_ARM = solveArmTo(1, [0.14, 0.13, 0.28], [0.04, -0.3, 1], [[0.6, 0.15, 1.0, 0], [0.8, 0.2, 1.2, -0.3]]);
 const SIT_TW = palmTwist(1, SIT_ARM, [0, -1, 0]);
+// 人間電球の暴発の「けのび」：腕をまっすぐ頭の上へ（ひじはのばす）。手のひらの真ん中が体のまん中に来るように内へ倒し、
+//  左手は少し後ろ・右手は少し前にして重ねる（手のひらは前）
+//  腕を真上へ上げると肩も上がる（本物の人の肩甲骨）：鎖骨を STREAM_CLAV だけ上げる（服の肩がとがって見えないように）
+const STREAM_CLAV = 0.55;
+const STREAM_SX = CLAV[0] + (SHO[0] - CLAV[0]) * Math.cos(STREAM_CLAV) - (SHO[1] - CLAV[1]) * Math.sin(STREAM_CLAV);
+const STREAM_A1 = Math.asin((STREAM_SX - 0.01) / (UPPER - WRIST + 0.045)) - STREAM_CLAV;
+const STREAM_L = [Math.PI + 0.03, STREAM_A1, 0, 0], STREAM_R = [Math.PI - 0.03, STREAM_A1, 0, 0];
+const STREAM_TW = [palmTwist(1, STREAM_L, [0, 0, 1]), palmTwist(1, STREAM_R, [0, 0, 1])];
+const STREAM_TOE = 0.62;   // つま先立ちの足首の角度
 const BCLAP_TW = [palmTwist(1, [1.45, -0.44, 0.3, 0], [-1, 0, 0]), palmTwist(1, [1.25, 0.91, 0.9, 0], [-0.7, 0, 0.7])];   // 暴発（あおむけ）の拍手の手のひらの向き
 function clapArms(P, t, A = 1) {
   // ch.clapAge：最後にボタンを押してからの秒数（ゲームの中）。ないとき（本の絵など）は一定のリズムでたたく
   const age = P.ch && Number.isFinite(P.ch.clapAge) ? P.ch.clapAge : null;
   const k = ease(clamp(t / (age !== null ? 0.1 : CLAP.relAt), 0, 1));
-  const o = age !== null ? (age < CLAP.hit ? 1 - ease(age / CLAP.hit) : ease(clamp((age - CLAP.hit) / CLAP.reopen, 0, 1)))
-    : t < CLAP.relAt ? 1 : clapOpen(t, CLAP.relAt, CLAP.rel);
+  // 閉じるときは加速して（当たる瞬間がいちばん速い）、当たったら少しだけくっつけたまま → すばやく開く
+  const o = age !== null ? (age < CLAP.hit ? 1 - Math.pow(age / CLAP.hit, 2.2)
+    : age < CLAP.hit + 0.025 ? 0 : 1 - Math.pow(1 - clamp((age - CLAP.hit - 0.025) / CLAP.reopen, 0, 1), 2))
+    : t < CLAP.relAt ? 1 : clapSnap(t, CLAP.relAt, CLAP.rel);
   const rest = [0.05, 0.12, 0.15, 0];
   const arm = CLAP_SHUT.map((v, i) => lerp(rest[i], lerp(v, CLAP_OPEN[i], o), k));
   armsOwn(P);
@@ -369,6 +379,52 @@ function clapArms(P, t, A = 1) {
   P.lh = [0, 0, tw]; P.rh = [0, 0, tw];
   P.lfo = P.rfo = CLAP_FING * k;
   return o;
+}
+// ---- 座る（座っている形と、立った形から座るまでの約1秒） ----
+//  SIT_TURN 秒で席の前へ向きを変え（足を小さく2歩）、そこから腰を後ろへ引きながら前かがみで下ろし、いすに座ってから体を起こす。
+//  足は座ったときの場所（腰の前 SIT_FWD）から動かさないので、立ちはじめの体（腰の真下）は席より SIT_FWD だけ前（P.z）。
+//  向きを変える間の体の場所は main.js が合わせる（sitFwd を使う）
+export const SIT_IN = 1.0, SIT_TURN = 0.3;
+const SIT_FWD = 0.4, SIT_LEGS = [1.665, 0.1, 1.665, 0];
+const sitS = (t) => clamp((t - SIT_TURN) / (SIT_IN - SIT_TURN), 0, 1);
+// 座りはじめの、体の前へのずれ（席から見て、BODY_K をかける前）
+export function sitFwd(t) { return t >= SIT_IN ? 0 : SIT_FWD * (1 - ease(clamp(sitS(t) * 1.3, 0, 1))); }
+function sitPose(P, t, ch) {
+  P.y = 0.45 - HIP; P.ll = SIT_LEGS.slice(); P.rl = SIT_LEGS.slice();
+  motionPose(P, 'idle', idleT(ch, t), { part: 'upper' });
+  P.lean = 0.06 + 0.5 * P.lean; P.twist *= 0.5;
+  armsOwn(P); P.la = SIT_ARM.slice(); P.ra = SIT_ARM.slice(); P.lh = [0, 0, SIT_TW]; P.rh = [0, 0, SIT_TW];
+}
+function sitDown(P, t, ch) {
+  const S = {}; sitPose(S, SIT_IN, ch);       // 座り終わりの形
+  motionPose(P, 'idle', idleT(ch, t));          // 立った形（本物の人がじっと立つ動き）
+  const s = sitS(t);
+  P.z = sitFwd(t);
+  const yt = ease(clamp((s - 0.05) / 0.95, 0, 1));
+  P.y = lerp(P.y, S.y, yt);
+  // 足首は、座ったときの場所（腰の前・少し開く）から動かさない
+  for (const side of [1, -1]) {
+    const T = { y: P.y }; legTo(T, side, 0.125 * side, 0.07, SIT_FWD + 0.018 - P.z, 0);
+    const L = side > 0 ? T.ll : T.rl, F = side > 0 ? T.lf : T.rf;
+    // 向きを変える間は、足を小さく踏みかえる（左 → 右）
+    const st = side > 0 ? clamp(t / 0.15, 0, 1) : clamp((t - 0.13) / 0.15, 0, 1), up = Math.sin(Math.PI * st) * (t < SIT_TURN ? 1 : 0);
+    L[0] += 0.28 * up; L[2] += 0.55 * up;
+    // 座り終わる直前に、座った形の脚へなめらかにつなぐ
+    const e = ease(clamp((s - 0.8) / 0.2, 0, 1));
+    const out = toArm(L, SIT_LEGS, e), fo = [lerp(F[0] + 0.27 * up, 0, e), 0];
+    if (side > 0) { P.ll = out; P.lf = fo; } else { P.rl = out; P.rf = fo; }
+  }
+  // 上半身：腰を引きながら前かがみ（いちばん深い所で約30度）→ いすに座って体を起こす。顔は前へ
+  const bend = 0.5 * Math.sin(Math.PI * clamp(s * 1.12, 0, 1));
+  P.lean = lerp(P.lean, S.lean, ease(s)) + bend;
+  P.head[1] = lerp(P.head[1], S.head[1], ease(s)) - 0.55 * bend;
+  P.twist = lerp(P.twist, S.twist, ease(s));
+  // 腕：少し前へ出してつり合いをとり、最後に太ももの上へ
+  const ak = ease(s);
+  armsOwn(P, null, ak);
+  P.la = toArm(P.la, SIT_ARM, ak); P.ra = toArm(P.ra, SIT_ARM, ak);
+  P.la[0] += 0.45 * bend; P.ra[0] += 0.45 * bend;
+  P.lh = [0, 0, SIT_TW * ak]; P.rh = [0, 0, SIT_TW * ak];
 }
 // ---- 脚の IK：足首を、足元の座標（体のまわりの回転なし）で target の場所へ。足の向き pitch（＋でつま先が下） ----
 function legTo(P, side, ax, ay, az, pitch = 0) {
@@ -408,12 +464,29 @@ function moonwalkPose(P, t, ch, cyc, amp) {
     const az = bz - MW.ball * Math.cos(p) + MW.sole * Math.sin(p) + MW.ball;
     legTo(P, side, MW.x * side, ay, az, p);
   }
-  // 上半身：まっすぐ少し前へ。腕は軽く曲げて体の前、足に合わせて小さく振る。肩が足の交代に合わせて小さく動く
+  // 上半身：まっすぐ少し前へ。腕はマイケル・ジャクソンの形（mjArms）。肩が足の交代に合わせて小さく動く
   const sw = Math.sin(u * 2 * Math.PI);
   P.lean = 0.07 + 0.3 * (P.lean || 0); P.twist = 0.06 * sw; P.chest = [0.05 * sw, 0, 0];
-  P.la = [0.25 - 0.12 * sw, 0.18, 0.75, -0.2]; P.ra = [0.25 + 0.12 * sw, 0.18, 0.75, -0.2];
-  P.lh = [0, 0, 1.3]; P.rh = [0, 0, 1.3];
-  P.head[1] = (P.head[1] || 0) * 0.3 + 0.03 * pop;
+  mjArms(P, u);
+  P.head[1] = (P.head[1] || 0) * 0.3 + 0.07 + 0.04 * pop;   // 頭は少し前へ。足が入れかわる時に小さくうなずく
+}
+// ムーンウォークの腕（マイケル・ジャクソン）：ひじを曲げて、手は腰の前（ベルトの高さ）。指は軽く開き、手のひらは下・内向き。
+//  歩みに合わせて、手首から先を小さく上下にはずませる（左右は交代）。肩は少しすくめ、頭は少し前へ
+const MJ_LO = solveArmTo(1, [0.13, -0.07, 0.25], [-0.3, -0.15, 1], [[0.5, 0.2, 1.4, -0.3], [0.7, 0.3, 1.2, 0], [0.4, 0.15, 1.7, -0.6]]);
+const MJ_HI = solveArmTo(1, [0.13, 0.01, 0.27], [-0.3, 0.2, 1], [MJ_LO.slice(), [0.6, 0.2, 1.7, -0.3]]);
+const MJ_TW = [palmTwist(1, MJ_LO, [-0.45, -0.88, 0.1]), palmTwist(1, MJ_HI, [-0.45, -0.85, 0.2])];
+// 暴発の決めポーズ：右手で帽子のつば（フードのおでこ）をつまみ、左腕は体の横へ下ろして指を開く
+const MJ_HAT = solveArmTo(1, [0.035, 0.79, 0.17], [-0.85, 0.15, 0.5], [[1.9, 0.9, 1.9, -0.5], [2.1, 0.6, 2.2, 0], [1.6, 1.1, 1.6, -0.8]]);
+const MJ_HAT_TW = palmTwist(1, MJ_HAT, [0, -0.6, -0.8]);
+const MJ_DOWN = [0.12, 0.42, 0.3, 0], MJ_DOWN_TW = palmTwist(1, MJ_DOWN, [0, 0, -1]);
+function mjArms(P, u) {
+  for (const side of [1, -1]) {
+    const w = 0.5 + 0.5 * Math.sin(2 * Math.PI * (u * 2 + (side > 0 ? 0 : 0.5)));   // 1歩ごとに上下（左右は交代）
+    const A = MJ_LO.map((v, i) => lerp(v, MJ_HI[i], w));
+    if (side > 0) { P.la = A; P.lh = [0, 0, lerp(MJ_TW[0], MJ_TW[1], w)]; } else { P.ra = A; P.rh = [0, 0, lerp(MJ_TW[0], MJ_TW[1], w)]; }
+  }
+  P.lfo = P.rfo = 0.16;          // 指は軽く開く
+  P.lc = [0.07, 0]; P.rc = [0.07, 0];   // 肩を少しすくめる
 }
 // つま先立ち（両足のかかとを上げ、ひざを少し曲げて脚をそろえる）。a＝まぜる強さ。まぜた強さを返す
 function toeStand(P, a) {
@@ -558,10 +631,9 @@ export function poseFor(anim, t, ch) {
       // 腰は前と同じ高さ（0.45）。すねが長いので、ひざを少し上げて足の裏を床に
       // 上半身は、本物の人がじっと立っているときの小さな動き（息・小さな体重の移動）だけ。手は太ももの上に置く
       // （前は「高い所に座る」動きの0.9秒をくり返していて、体を前後にゆらし腕も動いて、せわしなく見えた）
-      P.y = 0.45 - HIP; P.ll = [1.665, 0.1, 1.665, 0]; P.rl = [1.665, 0.1, 1.665, 0];
-      motionPose(P, 'idle', idleT(ch, t), { part: 'upper' });
-      P.lean = 0.06 + 0.5 * P.lean; P.twist *= 0.5;
-      armsOwn(P); P.la = SIT_ARM.slice(); P.ra = SIT_ARM.slice(); P.lh = [0, 0, SIT_TW]; P.rh = [0, 0, SIT_TW];
+      // 座りはじめの SIT_IN 秒は、立った形から腰を下ろす（sitDown）
+      if (t < SIT_IN) { sitDown(P, t, ch); break; }
+      sitPose(P, t, ch);
       break;
     case 'salute': {
       // 本物の人の「気をつけ」の立ち方に、敬礼の右腕：右目の上へゆっくり手を上げ、少し止めてから右下へ伸ばす
@@ -793,8 +865,12 @@ function burstPose(P, sym, t) {
         moonwalkPose(P, 1.3 + Math.floor(t / 2.0) * 2.0, ch, 0.6, 0.26);
         P.spin += 2 * Math.PI * sp;
         const a = toeStand(P, toe);
-        P.la = toArm(P.la, [0.35, 0.75, 0.45, 0], a); P.ra = toArm(P.ra, [0.35, 0.75, 0.45, 0], a);
-        P.head[1] -= 0.12 * a; P.head[2] = 0.18 * a;
+        // 決め：右手で帽子のつば（フードのおでこ）をつまみ、左腕は体の横へ下ろして指を開く。頭は少し下げて右へかしげる
+        P.ra = toArm(P.ra, MJ_HAT, a); P.rh = [0, 0, lerp(P.rh ? P.rh[2] : 0, MJ_HAT_TW, a)];
+        P.la = toArm(P.la, MJ_DOWN, a); P.lh = [0, 0, lerp(P.lh ? P.lh[2] : 0, MJ_DOWN_TW, a)];
+        P.rfo = lerp(P.rfo, 0.05, a); P.lfo = lerp(P.lfo, 0.42, a);
+        P.lc = [lerp(P.lc[0], 0, a), 0]; P.rc = [lerp(P.rc[0], 0.12, a), 0];
+        P.head[1] += 0.1 * a; P.head[2] = -0.16 * a;
       }
       break;
     }
@@ -812,16 +888,33 @@ function burstPose(P, sym, t) {
       } else { P.ra = [0.2, 0.6, 0, 0]; P.la = [0.1, 0.2, 0.2, 0]; P.lean -= 0.1; P.head[1] -= 0.15; }
       break;
     }
-    case 'bulb':
-      // 参考動画どおり：まっすぐ立って、両腕を V の字に高く上げ（にぎりこぶし）、真っ白に光る。体はゆっくり左右に揺れる
-      motionPose(P, 'stretch', Math.min(t, 0.85));
+    case 'bulb': {
+      // 水泳の「けのび」の形（ユーザーの希望。前は両腕を V の字に上げていて、ポーズが変と言われた）：
+      //  両腕を頭の上へまっすぐのばして手を重ね（右手が前・左手がその後ろ、手のひらは前、指はのばす）、頭は腕の間。
+      //  脚をそろえてつま先立ちになり、体は1本の棒のようにまっすぐ。光っている間はそのまま止まる（小さく震えるだけ）
+      motionPose(P, 'attention', idleT(ch, t));
       armsOwn(P);
-      { const k = ease(clamp(t / 0.5, 0, 1)), w = 0.08 * s(t * 2.2);
-        P.la = toArm(P.la, [2.75 + w, 0.62, 0.25, 0], k); P.ra = toArm(P.ra, [2.75 - w, 0.62, 0.25, 0], k);
-        P.lfo = P.rfo = -0.5 * k;   // こぶしをにぎる
-        P.lean = lerp(P.lean, -0.08, k); P.head[1] = lerp(P.head[1], -0.25, k); P.side += 0.05 * s(t * 1.3) * k; P.twist += 0.12 * s(t * 0.9) * k; }
-      P.jitter = 0.006;
+      const k = ease(clamp(t / 0.35, 0, 1)), tk = ease(clamp((t - 0.12) / 0.3, 0, 1));
+      P.la = toArm(P.la, STREAM_L, k); P.ra = toArm(P.ra, STREAM_R, k);
+      P.lh = [0, 0, STREAM_TW[0] * k]; P.rh = [0, 0, STREAM_TW[1] * k];
+      P.lfo = P.rfo = 0.42 * k;   // 指をそろえてのばす
+      P.lc = [STREAM_CLAV * k, 0]; P.rc = [STREAM_CLAV * k, 0];
+      P.lean = lerp(P.lean, -0.015, k); P.twist *= 1 - k; P.side *= 1 - k; P.chest = [0, 0, 0];
+      P.head = [lerp(P.head[0], 0, k), lerp(P.head[1], 0.1, k), 0];   // あごを少し引いて、頭を腕の間に
+      P.spin *= 1 - k; P.roll *= 1 - k; P.x *= 1 - k; P.z *= 1 - k;
+      if (tk > 0) {
+        // つま先立ち（かかとを上げ、ひざをのばして脚をそろえる）。少しだけ伸び上がったり戻ったりする
+        const p = STREAM_TOE * tk, ay = 0.07 + MW.sole * (Math.cos(p) - 1) + MW.ball * Math.sin(p) + 0.005;
+        const az = -MW.ball * Math.cos(p) + MW.sole * Math.sin(p) + MW.ball;
+        const T = Object.assign({}, P);
+        T.y = lerp(P.y, ay - 0.08 + 0.006 * s(t * 2.4), tk);
+        legTo(T, 1, 0.055, ay, az, p); legTo(T, -1, -0.055, ay, az, p);
+        P.y = T.y; P.ll = toArm(P.ll, T.ll, tk); P.rl = toArm(P.rl, T.rl, tk);
+        P.lf = [lerp(P.lf ? P.lf[0] : 0, T.lf[0], tk), 0]; P.rf = [lerp(P.rf ? P.rf[0] : 0, T.rf[0], tk), 0];
+      }
+      P.jitter = 0.004;
       break;
+    }
     case 'fart': {
       // 本物の人が深くしゃがむ形で踏ん張り、服がふくらむ
       motionPose(P, 'squat', warp(t, [[0, 0], [0.7, 1.55]]));
@@ -933,6 +1026,7 @@ export function blendPose(st, target, anim, dt) {
     for (let i = 0; i < len; i++) a[i] = (a[i] || 0) + ((b[i] || 0) - (a[i] || 0)) * k;
   }
   for (const n of FINGS) cur[n] = (cur[n] || 0) + ((target[n] || 0) - (cur[n] || 0)) * k;
+  if (anim === 'sit') { cur.x = target.x; cur.z = target.z; }   // 座りはじめの体の前後のずれ（main.js が体の場所を合わせている）
   cur.can = target.can;
   return cur;
 }

@@ -1,14 +1,14 @@
 {
  "_doc": "動きの名前 → CMU の BVH（file）、使うこま（frm〜to、120こま/秒）、loop：くり返す。opts：heading（体の向きの基準）・stride（1周期で進む長さ。モデルの長さ）など。くわしくは mocap.py",
  "walk": {
-  "file": "141_19",
-  "frm": 283,
-  "to": 357,
+  "file": "08_01",
+  "frm": 69,
+  "to": 190,
   "loop": true,
   "opts": {
    "travel_heading": true,
    "loop_xz": true,
-   "stride": 1.4545,
+   "stride": 1.4,
    "fps": 60,
    "center": [
     "spin"
@@ -29,11 +29,12 @@
    },
    "thigh_twist": 0.15,
    "foot_min_x": 0.07,
-   "floor": "plant"
-  },
-  "add": {
-   "lean": 0.05,
-   "h1": 0.06
+   "floor": "plant",
+   "zero_damp": {
+    "la3": 0.15,
+    "ra3": 0.15
+   },
+   "stance_k": 0.997
   }
  },
  "run": {
@@ -64,7 +65,11 @@
     "h2": 0.3
    },
    "thigh_twist": 0.2,
-   "foot_min_x": 0.05
+   "foot_min_x": 0.05,
+   "zero_damp": {
+    "la3": 0.15,
+    "ra3": 0.15
+   }
   },
   "add": {
    "lean": 0.2,
@@ -94,7 +99,11 @@
     "h2": 0.4
    },
    "thigh_twist": 0.15,
-   "floor": "plant"
+   "floor": "plant",
+   "zero_damp": {
+    "la3": 0.15,
+    "ra3": 0.15
+   }
   }
  },
  "dance": {
@@ -256,7 +265,11 @@
     "h2": 0.4
    },
    "thigh_twist": 0.15,
-   "floor": "plant"
+   "floor": "plant",
+   "zero_damp": {
+    "la3": 0.15,
+    "ra3": 0.15
+   }
   }
  },
  "moonwalk": {

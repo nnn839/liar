@@ -29,7 +29,7 @@ const CI = {}; MOTION_CH.forEach((c, k) => { CI[c] = k; });
 const MP_ROOT = ['x', 'y', 'z', 'spin', 'roll', 'pitch'].map((c) => [c, CI[c]]);
 const mpGroup = (list) => list.map(([key, pre, len]) => [key, len, Array.from({ length: len }, (_, k) => CI[pre + k])]);
 const MP_LIMB = mpGroup([['ll', 'll', 4], ['rl', 'rl', 4], ['lf', 'lf', 2], ['rf', 'rf', 2]]);
-const MP_UP = mpGroup([['chest', 'ch', 3], ['head', 'h', 3], ['la', 'la', 4], ['ra', 'ra', 4], ['lc', 'lc', 2], ['rc', 'rc', 2], ['lh', 'lh', 2], ['rh', 'rh', 2]]);
+const MP_UP = mpGroup([['chest', 'ch', 3], ['head', 'h', 3], ['la', 'la', 4], ['ra', 'ra', 4], ['lc', 'lc', 2], ['rc', 'rc', 2], ['lh', 'lh', 3], ['rh', 'rh', 3]]);
 const CI_TW = CI.twist, CI_SD = CI.side, CI_LN = CI.lean, CI_PT = CI.pitch;
 const MP_NO = {};
 export function motionPose(P, name, t, o = MP_NO) {
@@ -201,7 +201,7 @@ const RIFLE_R = solveArm(-1, gunPt(GRIP_PT), [[0.6, 0.6, 1.7, 0.8], [0.6, 0.6, 1
 const RIFLE_L = solveArm(1, gunPt(FORE_PT), [[1.0, 0.1, 0.6, -0.4], [1.0, 0.1, 0.6, 0.4], [0.8, 0.2, 0.9, 0]]);
 
 // 1周期（2歩）で進む長さ（m）。main.js の足の運び（gp）と mocap_clips.json の stride（÷1.1）と同じ
-export const GAIT_CYC = { walk: 1.6, run: 2.4 };
+export const GAIT_CYC = { walk: 1.4, run: 2.4 };   // 1周期（2歩）で進む長さ（m）。歩きは脚の長さで届く歩幅（長いと足がすべる）
 function footPath(p, stroke, beta, lift) {
   p = ((p % 1) + 1) % 1;
   if (p < beta) return { z: stroke / 2 - (p / beta) * stroke, y: 0 };

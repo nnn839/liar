@@ -42,7 +42,8 @@ export function boneXfs(root, P, out = new Array(NB)) {
     const up = cl.clone().t(0.215 * side * inf, 0.455, 0).rz(A[1] * side).rx(-A[0]).ry((A[3] || 0) * side);
     const fo = up.clone().t(0, -0.3, 0).rx(-A[2]);
     const W = (side > 0 ? P.lh : P.rh) || Z3;
-    const hd = W[0] || W[1] ? fo.clone().t(0, WRIST, 0).rx(-W[0]).rz((W[1] || 0) * side).t(0, -WRIST, 0) : fo.clone();
+    // 手首：W[2]＝前腕の向きのまわりのひねり（手のひらの向き。0＝手のひらが後ろ、+1.57＝太ももの方）、W[0]＝曲げ、W[1]＝横の曲げ
+    const hd = W[0] || W[1] || W[2] ? fo.clone().t(0, WRIST, 0).ry((W[2] || 0) * side).rx(-W[0]).rz((W[1] || 0) * side).t(0, -WRIST, 0) : fo.clone();
     const o = side > 0 ? 3 : 5; out[o] = th; out[o + 1] = sh;
     const a = side > 0 ? 7 : 9; out[a] = up; out[a + 1] = fo;
     out[side > 0 ? 11 : 12] = ft;

@@ -12,7 +12,24 @@
    "fps": 60,
    "center": [
     "spin"
-   ]
+   ],
+   "damp_body": {
+    "roll": 0.3,
+    "side": 0.3,
+    "spin": 0.45,
+    "twist": 0.55,
+    "pitch": 0.5,
+    "lean": 0.5,
+    "ch0": 0.25,
+    "ch1": 0.25,
+    "ch2": 0.35,
+    "h0": 0.25,
+    "h1": 0.4,
+    "h2": 0.25
+   },
+   "thigh_twist": 0.15,
+   "foot_min_x": 0.07,
+   "floor": "plant"
   },
   "add": {
    "lean": 0.05,
@@ -31,7 +48,23 @@
    "fps": 60,
    "center": [
     "spin"
-   ]
+   ],
+   "damp_body": {
+    "roll": 0.4,
+    "side": 0.35,
+    "spin": 0.55,
+    "twist": 0.65,
+    "pitch": 0.6,
+    "lean": 0.6,
+    "ch0": 0.3,
+    "ch1": 0.3,
+    "ch2": 0.4,
+    "h0": 0.3,
+    "h1": 0.4,
+    "h2": 0.3
+   },
+   "thigh_twist": 0.2,
+   "foot_min_x": 0.05
   },
   "add": {
    "lean": 0.2,
@@ -39,14 +72,29 @@
   }
  },
  "idle": {
-  "file": "137_28",
-  "frm": 1392,
-  "to": 2748,
+  "file": "111_28",
+  "frm": 20,
+  "to": 410,
   "loop": true,
   "opts": {
-   "mean_heading": true,
    "no_xz": true,
-   "no_spin": true
+   "mean_heading": true,
+   "no_spin": true,
+   "damp_body": {
+    "roll": 0.5,
+    "side": 0.5,
+    "twist": 0.5,
+    "pitch": 0.6,
+    "lean": 0.6,
+    "ch0": 0.4,
+    "ch1": 0.4,
+    "ch2": 0.5,
+    "h0": 0.8,
+    "h1": 0.6,
+    "h2": 0.4
+   },
+   "thigh_twist": 0.15,
+   "floor": "plant"
   }
  },
  "dance": {
@@ -73,7 +121,8 @@
     "RightFoot",
     46
    ],
-   "xz_cap": 0.12
+   "xz_cap": 0.12,
+   "floor": "plant"
   }
  },
  "fall_back": {
@@ -162,7 +211,8 @@
    "to": 2748
   },
   "opts": {
-   "no_xz": true
+   "no_xz": true,
+   "floor": "plant"
   }
  },
  "sip": {
@@ -170,7 +220,8 @@
   "frm": 100,
   "to": 520,
   "opts": {
-   "no_xz": true
+   "no_xz": true,
+   "floor": "plant"
   }
  },
  "stumble": {
@@ -185,12 +236,27 @@
  "attention": {
   "file": "111_28",
   "frm": 20,
-  "to": 500,
+  "to": 410,
   "loop": true,
   "opts": {
    "no_xz": true,
    "mean_heading": true,
-   "no_spin": true
+   "no_spin": true,
+   "damp_body": {
+    "roll": 0.5,
+    "side": 0.5,
+    "twist": 0.5,
+    "pitch": 0.6,
+    "lean": 0.6,
+    "ch0": 0.4,
+    "ch1": 0.4,
+    "ch2": 0.5,
+    "h0": 0.6,
+    "h1": 0.6,
+    "h2": 0.4
+   },
+   "thigh_twist": 0.15,
+   "floor": "plant"
   }
  },
  "moonwalk": {
@@ -232,7 +298,8 @@
   "frm": 120,
   "to": 480,
   "opts": {
-   "xz_cap": 0.15
+   "xz_cap": 0.15,
+   "floor": "plant"
   }
  },
  "dance_chicken": {
@@ -248,7 +315,8 @@
   "frm": 16060,
   "to": 16800,
   "opts": {
-   "xz_cap": 0.15
+   "xz_cap": 0.15,
+   "floor": "plant"
   }
  },
  "angry": {
@@ -258,7 +326,8 @@
   "opts": {
    "xz_cap": 0.15,
    "no_spin": true,
-   "mean_heading": true
+   "mean_heading": true,
+   "floor": "plant"
   }
  },
  "bd_top": {
@@ -306,7 +375,8 @@
    "to": 40
   },
   "opts": {
-   "no_xz": true
+   "no_xz": true,
+   "floor": "plant"
   }
  },
  "stretch": {
@@ -319,7 +389,8 @@
    "to": 357
   },
   "opts": {
-   "no_xz": true
+   "no_xz": true,
+   "floor": "plant"
   }
  }
 }

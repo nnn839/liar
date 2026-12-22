@@ -362,12 +362,17 @@ export function poseFor(anim, t, ch) {
   if (kind === 'relS') { kind = 'rel'; amp = 1.6; P.strong = true; }
   else if (kind === 'relX') { kind = 'rel'; amp = 2.2; P.strong = true; }   // 3段階目（ブレイクダンスの大技）
   switch (kind) {
-    case 'idle':
-      // 本物の人の「待つ」動き（体重を移す・まわりを見る・腕を組む）。人ごとに時間をずらす（NPC も保菌者も同じ）
-      motionPose(P, 'idle', idleT(ch, t));
+    case 'idle': {
+      // 本物の人がじっと立っている動き（息・小さな体重の移動）に、ときどきゆっくり左右を見回す首を足す。
+      // 人ごとに時間をずらす（NPC も保菌者も同じ）
+      const T = idleT(ch, t);
+      motionPose(P, 'idle', T);
+      const look = s(T * 0.23) * s(T * 0.11 + 1.3);
+      P.head[0] += 0.45 * look * Math.abs(look);
       break;
+    }
     case 'look': {
-      // 待つ人の動きに、ゆっくり左右を見回す首と胸の向きを足す
+      // じっと立つ人の動きに、ゆっくり左右を見回す首と胸の向きを足す
       motionPose(P, 'idle', idleT(ch, t));
       const k = ease(clamp(t / 0.5, 0, 1)), sw = s(t * 1.4) * k;
       P.head[0] += 0.7 * sw; P.chest[0] += 0.16 * sw; P.twist += 0.08 * sw;

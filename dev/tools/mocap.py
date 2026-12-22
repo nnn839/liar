@@ -73,6 +73,11 @@ def fk(joints, data):
 
 # ---------------- LIAR の骨（skel.js と同じ並び） ----------------
 CHEST_Y, CLAV, ANKLE, WRIST, THIGH, SHIN_L = 0.24, (0.06, 0.44, -0.01), -0.33, -0.3, 0.42, 0.42
+# どの動きにもかける「ぶれ」のおさえ（1＝そのまま）。動きごとに mocap_clips.json の damp_body・damp・thigh_twist で上書きできる
+#  （元のままだと、鎖骨が上下し・手首がぶらぶらし・太ももがねじれて、ふにゃふにゃして見えた）
+DAMP_BODY = {'roll': 0.7, 'side': 0.6, 'ch0': 0.5, 'ch1': 0.5, 'ch2': 0.6, 'h0': 0.8, 'h1': 0.8, 'h2': 0.5}
+DAMP = {'lc0': 0.4, 'lc1': 0.4, 'rc0': 0.4, 'rc1': 0.4, 'lh0': 0.4, 'lh1': 0.4, 'rh0': 0.4, 'rh1': 0.4}
+THIGH_TWIST = 0.3
 
 def M_t(x, y, z):
     m = np.eye(4); m[:3, 3] = (x, y, z); return m
@@ -172,6 +177,19 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
         twist = twist - neutral['twist']; side = side - neutral['side']; lean = lean - neutral['lean']
         c0 = c0 - neutral['ch0']; c1 = c1 - neutral['ch1']; c2 = c2 - neutral['ch2']
         hh = (hh[0] - neutral['h0'], hh[1] - neutral['h1'], hh[2] - neutral['h2'])
+    # 体のぶれをおさえる（damp_body：腰の回り・左右の傾き・胸・頭の動きを、平均のまわりで小さくする）
+    #  元の人の腰・胸・首は歩くたびに大きく回ったり傾いたりしていて、防護服の大きな体だと、ふにゃふにゃして見えた。
+    #  腕・脚は、小さくした体の向きから測りなおすので、手足の場所（足がつく所）は元のまま
+    db = dict(DAMP_BODY); db.update(opts.get('damp_body', {}))
+    def dmp(a, k):
+        f = db.get(k)
+        if f is None or f == 1: return a
+        m = float(np.mean(a)); return m + (a - m) * f
+    spin = dmp(spin, 'spin'); roll = dmp(roll, 'roll'); pitch = dmp(pitch, 'pitch')
+    twist = dmp(twist, 'twist'); side = dmp(side, 'side'); lean = dmp(lean, 'lean')
+    c0 = dmp(c0, 'ch0'); c1 = dmp(c1, 'ch1'); c2 = dmp(c2, 'ch2')
+    hh = (dmp(hh[0], 'h0'), dmp(hh[1], 'h1'), dmp(hh[2], 'h2'))
+    if neutral or db:
         Rp = rot('Y', np.array(h0)) @ rot('Y', spin) @ rot('Z', roll) @ rot('X', pitch)
         Ra = Rp @ rot('Y', twist) @ rot('Z', side) @ rot('X', lean)
         Rc = Ra @ rot('Y', c0) @ rot('Z', c1) @ rot('X', c2)
@@ -271,13 +289,17 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
             w = min(1.0, max(0.0, (math.sin(knee) - 0.1) / 0.3))
             th = prevTh[nm] + wrap(thk - prevTh[nm]) * w
             th = max(-0.9, min(0.9, th)); prevTh[nm] = th
-            L = [a0, bb * sd, knee, th * sd]
+            L = [a0, bb * sd, knee, th * sd * opts.get('thigh_twist', THIGH_TWIST)]
             # 足首のねらい：腰の真ん中からの場所（スケールした本物の動き）
             # 足首のねらい：本物の「股関節→足首」の向きと長さ（スケール）を、LIAR の股関節から（足の開きが体の幅に合う）
             rel = ((Pp[f, J(c)] - Pp[f, J(a)]) * kleg) @ Ry0.T
             hipj = (rootM @ np.array([0.12 * sd, HIP, 0, 1]))[:3]
             tgt = hipj + rel
             tgt[0] += 0.015 * sd   # 服が太いぶん、ほんの少し外へ
+            if 'foot_min_x' in opts:
+                # 足が体のまん中の線をこえて反対側へ入らないように（元の人は一本の線の上を歩くくせがあり、足が交差して見えた）
+                cx = row['x']
+                if (tgt[0] - cx) * sd < opts['foot_min_x']: tgt[0] = cx + opts['foot_min_x'] * sd
             if 'set_y' in opts:
                 # 腰の高さを決めたとき：足首の高さは床から（元の人の足首の床からの高さを、脚の比でちぢめる）
                 tgt[1] = (HIP - THIGH + ANKLE) + max(0.0, (Pp[f, J(c), 1] - ground) - srcAnk0) * kleg
@@ -312,7 +334,8 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
             rm = root_M(r)
             low = min(ankle_pos(rm, 1, [r['ll0'], r['ll1'], r['ll2'], r['ll3']])[1], ankle_pos(rm, -1, [r['rl0'], r['rl1'], r['rl2'], r['rl3']])[1])
             lowSrc = min(Pp[f, J('LeftFoot'), 1], Pp[f, J('RightFoot'), 1]) - ground
-            fix.append(stand + max(0.0, lowSrc - srcAnk) * kleg - low)
+            # plant：いつもどちらかの足が床についている動き（歩く・立つ）は、低い方の足首をいつも床の高さに（足が浮いて見えないように）
+            fix.append(stand - low if opts.get('floor') == 'plant' else stand + max(0.0, lowSrc - srcAnk) * kleg - low)
         ch['y'] = ch['y'] + np.array(fix)
     # ジャンプ：空中（ballistic の秒の間）は、腰の上下を取りのぞく（高さはゲームの重力の計算で決まる）
     if 'ballistic' in opts:
@@ -322,6 +345,10 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
     for nm in ('spin', 'roll', 'pitch', 'twist', 'side', 'lean', 'ch0', 'ch1', 'ch2', 'h0', 'h1', 'h2', 'la1', 'ra1', 'la3', 'ra3', 'll1', 'rl1'):
         ch[nm] = np.unwrap(ch[nm])
     for nm in opts.get('zero', []): ch[nm] = ch[nm] - ch[nm][0]
+    # 小さくする（damp：鎖骨・手首などの細かい動き。平均のまわりで）
+    dp = dict(DAMP); dp.update(opts.get('damp', {}))
+    for nm, f in dp.items():
+        if f != 1 and nm in ch: m = float(ch[nm].mean()); ch[nm] = m + (ch[nm] - m) * f
     # 左右を入れかえる（左足のキックを右足に、など）
     if opts.get('mirror'):
         for a, b in (('ll', 'rl'), ('la', 'ra'), ('lc', 'rc'), ('lf', 'rf'), ('lh', 'rh')):

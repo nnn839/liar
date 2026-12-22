@@ -201,7 +201,7 @@ const RIFLE_R = solveArm(-1, gunPt(GRIP_PT), [[0.6, 0.6, 1.7, 0.8], [0.6, 0.6, 1
 const RIFLE_L = solveArm(1, gunPt(FORE_PT), [[1.0, 0.1, 0.6, -0.4], [1.0, 0.1, 0.6, 0.4], [0.8, 0.2, 0.9, 0]]);
 
 // 1周期（2歩）で進む長さ（m）。main.js の足の運び（gp）と mocap_clips.json の stride（÷1.1）と同じ
-export const GAIT_CYC = { walk: 1.4, run: 2.4 };   // 1周期（2歩）で進む長さ（m）。歩きは脚の長さで届く歩幅（長いと足がすべる）
+export const GAIT_CYC = { walk: 1.7, run: 2.4 };   // 1周期（2歩）で進む長さ（m）。短いと足の運びが速すぎてちょこちょこ歩きに見え、長いと脚が届かず足がすべる
 function footPath(p, stroke, beta, lift) {
   p = ((p % 1) + 1) % 1;
   if (p < beta) return { z: stroke / 2 - (p / beta) * stroke, y: 0 };

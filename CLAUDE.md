@@ -106,7 +106,7 @@
     mocap_clips.json に足して `python3 dev/tools/mocap.py ~/mocap/cmu/data 名前,名前`（名前を書くとその動きだけ作り直す）。
     opts：`loop`・`loop_xz`（1周期の移動を消す）・`stride`（歩幅をのばす）・`no_xz`・`xz_cap`・`no_spin`・`travel_heading`／`mean_heading`／
     `end_heading`／`face_vec`（前の向き）・`face_add`・`mirror`（左右入れかえ）・`set_y`（腰の高さを決めて足は床へ）・`floor`（false で床合わせなし、'plant' で足をいつも床に）・
-    `damp_body`・`damp`・`zero_damp`・`thigh_twist`・`foot_min_x`・`stance_k`・`wrist_keep`・`clav`・
+    `damp_body`・`damp`・`zero_damp`・`thigh_twist`・`foot_min_x`・`stance_k`・`max_drop`・`both_feet`・`symmetric`・`set_mean`・`post_damp`・`wrist_keep`・`clav`・
     `ballistic`・`fps`。`neutral`：その人のふつうの姿勢（猫背・首のくせを取る。false なら取らない）。
     確かめる：`case 'mo'`（`poseFor('mo:名前', t)`）を dev/tests/pose.html で描く（`python3 dev/tests/pose.py '[{"a":"mo:kick","t":[0,0.3],"view":"sidef","out":"/tmp/a.png"}]' 1500 330`）。
   - **ふにゃふにゃさせない**（ユーザーの希望。見本は OUTLIER の17分の動画 `OUTLIER___2026-12-17_13-51-39.mp4`：体はまっすぐで、歩いても腰・胸・頭がぶれない）：
@@ -119,7 +119,13 @@
     手のひらの向き：skel.js の手首に前腕のまわりのひねり `P.lh[2]/rh[2]` を足した（0＝手のひらが後ろ＝前と同じ形。手袋の形がそうなっている）。
     mocap.py が元の人の手のひら（T ポーズで下向き）から角度を出すので、立つ・歩くと手のひらが太ももを向く。手で作った姿勢（拍手・敬礼・銃）は 0 のまま。
     肩の鎖骨（`P.lc/rc`）はふつう使わない（`clav:true` の動きだけ。元の人の肩の測り方がずれて、片方の肩だけ下がり腕が左右ちがう形になっていた）。
-    歩きの1周期は `GAIT_CYC.walk`＝1.4m（前は1.6m。LIAR の脚では届かず足がすべった）。歩幅（`stride`）は脚の比 `kleg` で測る。
+    歩きの1周期は `GAIT_CYC.walk`＝1.7m（1.4m だと1秒に3.6歩の「ちょこちょこ歩き」でおねえっぽく見えた。長くすると脚が届かないので
+    `max_drop` で腰を下げすぎず、少しだけ足がすべる）。歩幅（`stride`）は脚の比 `kleg` で測る。
+    歩き・走りは `symmetric`（左右の動きを半周期ずらして平均し、左右対称に）。腕は `set_mean`・`post_damp` で
+    体のそばをまっすぐ前後に振る形に（ひじは少し曲げるだけ・手のひらは太ももへ・手首はまっすぐ）。立つは `both_feet`（両足を床に、ひざはほぼまっすぐ）。
+  - **関節の範囲**（ユーザーの希望「人間の実際の構造で変な所がないか」）：mocap.py の `anatomy()` が、ひじ・ひざの逆まがり・足首・股関節・肩・首・胸の
+    曲がりすぎ・手のひらのひねりを、人の体で曲がる範囲に入れる。`dev/tests/anatomy.mjs` で全部の動きを調べる（立つ・歩く・走る・座る・見回すは全部の範囲と左右差、
+    ほかはひじ・ひざの逆まがりと足首・首）。体の骨の長さは人とすこしちがう（すねが短め・前腕が長め。防護服の形に合わせてある）。
   - 元の人と体の比がちがうので、足首は脚の長さの比でちぢめ（`kleg`）、こまごとに低い方の足首を床に合わせる（浮いたり、めりこんだりしないように）。
     起き上がりの動きの人は最後に前かがみで構えるので、最後の0.3秒でまっすぐ立った形へまぜる。
 - `public/sounds/`：mp3。一覧はサーバーがフォルダから自動で作るが、`sounds/list.json` と `sounds/README.txt` も更新する。
@@ -264,6 +270,7 @@ node dev/tests/chattest.mjs    # ロビーのチャット（長さ・回数・�
 node dev/tests/meadowtest.mjs  # 草原（丘の高さ・丘と屋根で弾が止まる・丘のかげ・エリアの形から出発）
 node dev/tests/facetest.mjs    # 体の向き（yaw）・場所が描く体に入っているか（chars.js の root。前に地面の高さを足したとき、向きの部分を消して全員同じ向きになった）
 node dev/tests/motiontest.mjs  # 人の動き（モーションキャプチャ）：全部の動きがあるか・どのポーズも数がこわれていないか・起き上がりの終わりが立っているか
+node dev/tests/anatomy.mjs     # 関節が人の体で曲がる範囲か（ひじ・ひざの逆まがりなど）・立つ／歩く／走るの左右差
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・

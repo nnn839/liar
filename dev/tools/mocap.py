@@ -331,7 +331,7 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
         if opts.get('floor') == 'plant':
             # 足がいつも床につく動き：低い方の足（体重がのっている足）を床の高さに置き、そこへ脚が届くように腰を下げる
             #  （歩幅をのばすと、脚がとどかずに足が浮き、腰の位置だけ下げると足がすべっていた）
-            stand = HIP - THIGH + ANKLE; Lmax = (THIGH - ANKLE) * 0.995
+            stand = HIP - THIGH + ANKLE; Lmax = (THIGH - ANKLE) * 0.999
             low = min(legs, key=lambda g: g[4][1])
             dxz = math.hypot(low[4][0], low[4][2])
             hj = (rootM @ np.array([0.12 * low[1], HIP, 0, 1]))[:3]
@@ -339,9 +339,18 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
             if 'stance_k' in opts:
                 # 体重ののった脚を、ほぼまっすぐに（元の人がひざを曲げて歩くくせがあり、ぐにゃっとして見えた）
                 want = stand + math.sqrt(max(0.0, (Lmax * opts['stance_k']) ** 2 - dxz * dxz))
+            if 'max_drop' in opts:
+                # 歩幅が大きいとき、腰を下げすぎない（上下にはずみすぎないように。足が届かない分は少しすべる）
+                want = max(want, stand + Lmax * opts.get('stance_k', 1.0) - opts['max_drop'])
+            feet = legs if opts.get('both_feet') else [low]
+            if opts.get('both_feet'):
+                # 立つ：両足とも床に置き、両方の脚が（ほぼまっすぐで）届く高さに腰を置く（元の人はひざを少し曲げて立っていた）
+                k = opts.get('stance_k', 1.0)
+                want = min(stand + math.sqrt(max(0.0, (Lmax * k) ** 2 - math.hypot(g[4][0], g[4][2]) ** 2)) for g in legs)
             row['y'] += want - hj[1]
             rootM = root_M(row)
-            low[4] = low[4].copy(); low[4][1] = stand - (rootM @ np.array([0.12 * low[1], HIP, 0, 1]))[1]
+            for g in feet:
+                g[4] = g[4].copy(); g[4][1] = stand - (rootM @ np.array([0.12 * g[1], HIP, 0, 1]))[1]
         for nm, sd, c, L, rv in legs:
             hipj = (rootM @ np.array([0.12 * sd, HIP, 0, 1]))[:3]
             tgt = hipj + rv
@@ -410,6 +419,54 @@ CH = ['x', 'y', 'z', 'spin', 'roll', 'pitch', 'twist', 'side', 'lean', 'ch0', 'c
       'lc0', 'lc1', 'rc0', 'rc1', 'lf0', 'lf1', 'rf0', 'rf1', 'lh0', 'lh1', 'rh0', 'rh1', 'lh2', 'rh2']
 SCALE = {'x': 3000, 'y': 3000, 'z': 3000, 'spin': 300}
 
+# 左右の対になるチャンネル（左右で同じ向きの値）と、左右で逆になるチャンネル（体の横向きの動き）
+PAIRS = [(a + str(i), b + str(i)) for a, b, m in (('ll', 'rl', 4), ('la', 'ra', 4), ('lf', 'rf', 2), ('lh', 'rh', 3), ('lc', 'rc', 2)) for i in range(m)]
+ANTI = ['x', 'spin', 'roll', 'twist', 'side', 'ch0', 'ch1', 'h0', 'h2']
+
+def cyc_shift(a, half):
+    """くり返す動き（最後のこま＝最初のこま）を、半周期ずらした値"""
+    P = len(a) - 1
+    idx = (np.arange(len(a)) + half) % P
+    i0 = np.floor(idx).astype(int); u = idx - i0
+    return a[i0] * (1 - u) + a[(i0 + 1) % P] * u
+
+def symmetrize(ch, n):
+    """歩き・走りを左右対称に：左の脚・腕の動きと、半周期ずらした右の動きを平均して、両方に使う。
+    体の横の動き（腰の左右・ひねりなど）は半周期で反対、前後・上下の動きは半周期で同じになるようにする
+    （元の人の左右のくせ：片方の腕だけ後ろ・片方の手のひらだけ外向き、などをなくす）"""
+    half = (n - 1) / 2
+    out = dict(ch)
+    for l, r in PAIRS:
+        L = (ch[l] + cyc_shift(ch[r], half)) / 2
+        out[l] = L; out[r] = cyc_shift(L, half)
+    for k in ANTI: out[k] = (ch[k] - cyc_shift(ch[k], half)) / 2
+    for k in ('y', 'z', 'pitch', 'lean', 'ch2', 'h1'): out[k] = (ch[k] + cyc_shift(ch[k], half)) / 2
+    return out
+
+def anatomy(ch):
+    """人の体で曲がる範囲に入れる（ひじ・ひざの逆まがり、足首・股関節・肩・首・胸の曲がりすぎをなくす）"""
+    lim = {'la2': (0.03, 2.7), 'ra2': (0.03, 2.7), 'll2': (0.0, 2.65), 'rl2': (0.0, 2.65),
+           'lf0': (-0.85, 1.0), 'rf0': (-0.85, 1.0), 'll1': (-0.3, 9), 'rl1': (-0.3, 9), 'll0': (-0.6, 9), 'rl0': (-0.6, 9),
+           'la0': (-1.0, 9), 'ra0': (-1.0, 9), 'la3': (-1.5, 1.5), 'ra3': (-1.5, 1.5),
+           'h0': (-1.4, 1.4), 'h1': (-0.9, 0.9), 'h2': (-0.6, 0.6), 'ch0': (-0.5, 0.5), 'ch1': (-0.5, 0.5), 'ch2': (-0.5, 0.7)}
+    for k, (lo, hi) in lim.items(): ch[k] = np.clip(ch[k], lo, hi)
+    for k in ('lh2', 'rh2'):
+        a = ch[k]
+        # 手のひらのひねりは、手のひらが後ろ（0）〜前（3）まで。外れたら近い方へ（2πずれた値はもどす）
+        a = (a + 1.7) % (2 * np.pi) - 1.7
+        ch[k] = np.clip(a, -0.4, 3.0)
+    return ch
+
+def finish(ch, n, c):
+    """仕上げ（mocap_clips.json の opts）：symmetric・set_mean（平均をその値に）・post_damp（平均のまわりで小さく）、最後に関節の範囲"""
+    o = c.get('opts', {})
+    if c.get('loop') and o.get('symmetric'): ch = symmetrize(ch, n)
+    m = slice(0, n - 1) if c.get('loop') else slice(0, n)
+    for k, v in o.get('set_mean', {}).items(): ch[k] = ch[k] - float(ch[k][m].mean()) + v
+    for k, f in o.get('post_damp', {}).items():
+        mu = float(ch[k][m].mean()); ch[k] = mu + (ch[k] - mu) * f
+    return anatomy(ch)
+
 def make_loop(ch, n, blend=6):
     """1周期の終わりとはじめをなめらかにつなぐ（終わりの数こまを、はじめに向けて少しずつ寄せる）"""
     for k in CH:
@@ -468,6 +525,7 @@ def main():
         ch, n = retarget(joints, data, c.get('frm', 1), c.get('to'), opts, NEUTRAL[key] if nt else None)
         for k, v in c.get('add', {}).items(): ch[k] = ch[k] + v
         if c.get('loop'): ch = make_loop(ch, n)
+        ch = finish(ch, n, c)
         res[name] = {'n': n, 'loop': bool(c.get('loop')), 'd': pack(ch, n)}
         if opts.get('fps'): res[name]['fps'] = opts['fps']
         print(name, c['file'], n, 'frames', round(n / FPS, 2), 's')

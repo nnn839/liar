@@ -23,7 +23,7 @@ window.shot = (anim, times, view) => {
     R.draw('box', new Xf().t(0,-0.05,0).s(6,0.1,6).m, {c:[0.6,0.6,0.58], s:0.1, h:10});
     const fu = Math.min(1, t / 0.5);   // 飛び蹴り：0.6m の高さで押したときの弧（main.js と同じ）
     const jy = anim.a === 'jump' ? Math.max(0, 4.4 * t - 6 * t * t) : anim.a === 'flykick' ? Math.max(0, (1 - fu) * (0.6 + 0.9 * fu)) : 0;
-    const ch = { clock: t, gs: anim.gs || 0, gp: anim.gs ? t * anim.gs / (anim.a === 'run' ? 2.4 : 1.7) : 0, x: 0, y: jy, z: 0, yaw: 0, type: anim.type || 'y', anim: anim.a, animT: t, glow: 0, butt: 1, sway: anim.sway || 0, flags: 0, id: anim.id || '' };
+    const ch = { clock: t, gs: anim.gs || 0, gp: anim.gs ? t * anim.gs / (anim.a === 'run' ? 3.0 : 1.84) : 0, x: 0, y: jy, z: 0, yaw: 0, type: anim.type || 'y', anim: anim.a, animT: t, glow: 0, butt: 1, sway: anim.sway || 0, flags: 0, id: anim.id || '' };
     if (anim.over) ch.pose = Object.assign(poseFor(anim.a, t, ch), anim.over);   // 姿勢の一部を上書きして確かめる
     drawChar(R, ch, t);
     gl.disable(gl.SCISSOR_TEST);

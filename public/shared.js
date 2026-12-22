@@ -1,7 +1,7 @@
 // サーバーとブラウザの両方で使う定数・マップ・判定関数
 
 export const TICK_HZ = 20;
-export const WALK_SPEED = 2.55;     // 早歩き（m/秒）。NPCも同じ速さで歩く（前の1.7の1.5倍）
+export const WALK_SPEED = 1.8;      // 本物の人の早歩き（m/秒）。NPCも同じ速さで歩く（前は2.55で、ジョギングくらいの速さを歩きで見せていて不自然だった）
 export const DASH_SPEED = 5.0;      // 保菌者・監視員とも同じ（前の4.2の約1.2倍）
 export const CHAR_RADIUS = 0.35;
 export const EYE_HEIGHT = 1.6;

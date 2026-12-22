@@ -28,8 +28,8 @@ const report = {};
 for (const a of anims) for (let t = 0; t <= 8; t += 0.05) for (const type of ['y', 'r']) {
   const lim = STRICT.includes(a) ? LIM : a.endsWith('breakdance') ? { 'll2': [0, 2.72], 'la2': [0, 2.72] } : LOOSE;
   if (type === 'r' && !['idle', 'walk', 'run', 'jump', 'look'].includes(a)) continue;
-  const gs = a === 'run' ? 5 : a === 'walk' ? 2.55 : 0;
-  const P = poseFor(a, t, { clock: t, id: 'c1a2', gs, gp: t * gs / (a === 'run' ? 2.4 : 1.7), type });
+  const gs = a === 'run' ? 5 : a === 'walk' ? 1.8 : 0;
+  const P = poseFor(a, t, { clock: t, id: 'c1a2', gs, gp: t * gs / (a === 'run' ? 3.0 : 1.84), type });
   for (const [k, [lo, hi]] of Object.entries(lim)) {
     for (const side of k.startsWith('l') && /^l[ahlf]\d$/.test(k) ? ['l', 'r'] : ['']) {
       const kk = side ? side + k.slice(1) : k;
@@ -48,8 +48,8 @@ const asym = [];
 for (const a of ['idle', 'walk', 'run']) {
   const sum = { la1: 0, ra1: 0, la2: 0, ra2: 0, lh2: 0, rh2: 0, la0: 0, ra0: 0, ll1: 0, rl1: 0 }; let n = 0;
   for (let t = 0; t < 4; t += 0.02) {
-    const gs = a === 'run' ? 5 : a === 'walk' ? 2.55 : 0;
-    const P = poseFor(a, t, { clock: t, id: 'c1a2', gs, gp: t * gs / (a === 'run' ? 2.4 : 1.7) });
+    const gs = a === 'run' ? 5 : a === 'walk' ? 1.8 : 0;
+    const P = poseFor(a, t, { clock: t, id: 'c1a2', gs, gp: t * gs / (a === 'run' ? 3.0 : 1.84) });
     for (const k of Object.keys(sum)) sum[k] += get(P, k) || 0; n++;
   }
   for (const [l, r] of [['la1', 'ra1'], ['la2', 'ra2'], ['lh2', 'rh2'], ['la0', 'ra0'], ['ll1', 'rl1']]) {

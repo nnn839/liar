@@ -286,14 +286,14 @@ void main(){
     vec3 p = vLP;
     float fine = step(0.9, uSuit);   // 近くの人だけ：ファスナーの歯・ぬい目の点線・番号
     float sx = p.x < 0.0 ? -1.0 : 1.0;
-    // 腕：形を作った姿勢では、肩から外へ少し開いて下へ。as_ は肩からの長さ（0.3 でひじ、0.55 あたりで手袋）
-    vec3 ad = vec3(0.315 * sx, -0.949, 0.0), ap = p - vec3(0.215 * sx, 1.325, 0.0);
+    // 腕：形を作った姿勢では、肩から外へ少し開いて下へ。as_ は肩からの長さ（0.32 でひじ、0.525 あたりで手袋）。骨の場所は skel.js と同じ
+    vec3 ad = vec3(0.315 * sx, -0.949, 0.0), ap = p - vec3(0.2 * sx, 1.39, 0.0);
     float as_ = dot(ap, ad), ar = length(ap - ad * as_);
-    float arm = step(0.17, abs(p.x)) * step(0.02, as_) * step(ar, 0.14) * step(p.y, 1.36);
-    // 脚：ls は腰からの長さ（0.42 でひざ、0.55 あたりで長靴）
+    float arm = step(0.17, abs(p.x)) * step(0.02, as_) * step(ar, 0.14) * step(p.y, 1.43);
+    // 脚：ls は腰からの長さ（0.42 でひざ、0.64 あたりで長靴）
     vec3 ld = vec3(0.06 * sx, -0.998, 0.0);
-    float ls = dot(p - vec3(0.12 * sx, 0.82, 0.0), ld);
-    float leg = step(p.y, 0.86) * step(0.0, ls) * (1.0 - arm);
+    float ls = dot(p - vec3(0.09 * sx, 0.91, 0.0), ld);
+    float leg = step(p.y, 0.95) * step(0.0, ls) * (1.0 - arm);
     vec3 tx = normalize(vTx), tz = normalize(vTz);
     if (uSuit < 1.5) {
       // ゴムの肌：表面の細かいざらつき（光の点がにじむ）と、布のような細かいしわ。光り方はあとの rub で
@@ -301,27 +301,27 @@ void main(){
         float g1 = sNoise(p.xy * 90.0 + p.z * 60.0), g2 = sNoise(p.zy * 80.0 - p.x * 55.0);
         N = normalize(N + (tx * (g1 - 0.5) + tz * (g2 - 0.5)) * 0.05);
       }
-      float onPack = step(p.z, -0.13) * step(0.86, p.y) * step(p.y, 1.5);   // 背中のボンベ入れ
+      float onPack = step(p.z, -0.13) * step(0.95, p.y) * step(p.y, 1.57);   // 背中のボンベ入れ
       // テープ（手首・足首。色は人ごとに違う）
-      float tape = max(arm * band(as_, 0.495, 0.552, 0.004), leg * band(ls, 0.488, 0.548, 0.004));
+      float tape = max(arm * band(as_, 0.468, 0.523, 0.004), leg * band(ls, 0.578, 0.638, 0.004));
       // ぬい目：体の横（胴・腕・脚・フードの横を通る z=0 の線）・ひじ・ひざ・フードのてっぺん
       float seam = lineAt(p.z, 0.0, 0.0022, 0.0015) * (1.0 - onPack);
-      seam = max(seam, arm * lineAt(as_, 0.3, 0.0018, 0.0015));
+      seam = max(seam, arm * lineAt(as_, 0.32, 0.0018, 0.0015));
       seam = max(seam, leg * lineAt(ls, 0.42, 0.0018, 0.0015));
-      seam = max(seam, step(1.58, p.y) * step(p.z, 0.04) * lineAt(p.x, 0.0, 0.0022, 0.0015));
+      seam = max(seam, step(1.65, p.y) * step(p.z, 0.027) * lineAt(p.x, 0.0, 0.0022, 0.0015));
       float stitch = fine * lineAt(abs(p.z), 0.0078, 0.0011, 0.0009) * step(0.5, fract(p.y * 95.0 + abs(p.x) * 60.0)) * (1.0 - onPack);
       // 前のファスナー（胸の真ん中。首の下からまたの上まで）と、両わきの当て布のぬい目
-      float front = step(0.06, p.z) * step(0.95, p.y) * step(p.y, 1.43);
+      float front = step(0.06, p.z) * step(1.04, p.y) * step(p.y, 1.47);
       float zip = front * lineAt(p.x, 0.0, 0.0058, 0.0015);
       float teeth = fine * zip * step(0.45, fract(p.y * 230.0 + step(0.0, p.x) * 0.5));
       seam = max(seam, front * lineAt(abs(p.x), 0.024, 0.0016, 0.0012));
       stitch = max(stitch, fine * front * lineAt(abs(p.x), 0.031, 0.0010, 0.0008) * step(0.5, fract(p.y * 95.0)));
       // ベルト（腰まわり）と前のバックル
-      float belt = band(p.y, 0.9, 0.94, 0.003) * (1.0 - arm) * (1.0 - step(p.z, -0.12));   // 腕とボンベ入れにはかからない
+      float belt = band(p.y, 0.99, 1.03, 0.003) * (1.0 - arm) * (1.0 - step(p.z, -0.12));   // 腕とボンベ入れにはかからない
       float buckle = belt * step(0.05, p.z) * step(abs(p.x), 0.034);
       // 胸の番号札（左胸。白地に黒の2けた・上に赤い線）
       float patch = 0.0, ink = 0.0, red = 0.0;
-      vec2 pp = vec2(p.x - 0.045, p.y - 1.17) / vec2(0.1, 0.072);
+      vec2 pp = vec2(p.x - 0.045, p.y - 1.243) / vec2(0.1, 0.072);
       if (uTag >= 0.0 && p.z > 0.06 && pp.x > 0.0 && pp.x < 1.0 && pp.y > 0.0 && pp.y < 1.0) {
         patch = 1.0;
         ink = step(min(min(pp.x, 1.0 - pp.x), min(pp.y, 1.0 - pp.y)), 0.05);
@@ -336,24 +336,25 @@ void main(){
       // 背中のボンベ入れ：黄色い三角の注意シールと、その下の白いラベル（字のかわりに黒い線）
       float warnY = 0.0, warnK = 0.0, label = 0.0, labelK = 0.0;
       if (p.z < -0.3 && abs(p.x) < 0.2) {
-        vec2 q = vec2(p.x / 0.085, (p.y - 1.16) / 0.15);
+        vec2 q = vec2(p.x / 0.085, (p.y - 1.234) / 0.15);
         float inT = step(0.0, q.y) * step(q.y, 1.0) * step(abs(q.x), 1.0 - q.y);
         float edge = step(min(q.y, (1.0 - q.y - abs(q.x)) * 0.7), 0.1);
         float bang = (step(abs(q.x), 0.07) * step(0.36, q.y) * step(q.y, 0.72)) + step(abs(q.x), 0.07) * step(0.17, q.y) * step(q.y, 0.27);
         warnY = inT; warnK = inT * max(edge, bang);
-        vec2 lq = vec2(p.x / 0.11, (p.y - 1.04) / 0.07);
+        vec2 lq = vec2(p.x / 0.11, (p.y - 1.121) / 0.07);
         label = step(abs(lq.x), 1.0) * step(0.0, lq.y) * step(lq.y, 1.0);
         labelK = label * fine * step(abs(lq.x), 0.82) * step(0.5, fract(lq.y * 3.5)) * step(0.35, sNoise(vec2(lq.x * 9.0, floor(lq.y * 3.5))));
       }
       // フードの顔の窓のまわりのゴムのふち（頭の中心からの形。bodygen の faceOutline と同じ）
-      vec2 hq = vec2(p.x, p.y - 1.54);
-      float fv = clamp((hq.y + 0.035) / 0.205, -1.0, 1.0), frx = 0.152 * (1.0 + 0.16 * fv);
-      float fd = (length(vec2(hq.x / frx, (hq.y + 0.035) / 0.205)) - 1.0) * min(frx, 0.205);
-      float seal = step(0.0, p.z) * step(1.25, p.y) * band(fd, -0.004, 0.017, 0.003);
+      //  頭の中心 1.62・大きさ HEAD_K＝0.68（skel.js）
+      vec2 hq = vec2(p.x, p.y - 1.62);
+      float fv = clamp((hq.y + 0.0238) / 0.1394, -1.0, 1.0), frx = 0.1034 * (1.0 + 0.16 * fv);
+      float fd = (length(vec2(hq.x / frx, (hq.y + 0.0238) / 0.1394)) - 1.0) * min(frx, 0.1394);
+      float seal = step(0.0, p.z) * step(1.4, p.y) * band(fd, -0.003, 0.013, 0.0025);
       // 汚れ：長靴のすぐ上・ひざの前
       float grime = 0.0;
       if (leg > 0.5 && ls > 0.36) {   // 脚の下の方だけ計算する（ほかの所は0）
-        grime = smoothstep(0.42, 0.53, ls) * (0.35 + 0.65 * sNoise(p.xz * 45.0 + p.y * 30.0));
+        grime = smoothstep(0.51, 0.62, ls) * (0.35 + 0.65 * sNoise(p.xz * 45.0 + p.y * 30.0));
         grime = max(grime, step(0.05, p.z) * (1.0 - smoothstep(0.0, 0.05, abs(ls - 0.43))) * 0.6 * sNoise(p.xy * 60.0));
       }
       // 色をぬる（あとから塗ったものが上）
@@ -385,9 +386,9 @@ void main(){
       float sole = 1.0 - step(0.032, p.y);
       float tread = fine * sole * (1.0 - step(0.016, p.y)) * step(0.5, fract(p.z * 55.0 + abs(p.x) * 8.0));
       float rim = band(p.y, 0.288, 0.304, 0.002) * step(p.y, 0.4);
-      float cuff = arm * band(as_, 0.552, 0.566, 0.002);
+      float cuff = arm * band(as_, 0.523, 0.537, 0.002);
       float strap = band(p.y, 0.165, 0.2, 0.002) * step(p.y, 0.4);   // 長靴のベルト（外側に小さなバックル）
-      float sbk = strap * step(abs(abs(p.x) - 0.25), 0.016) * step(abs(p.z - 0.02), 0.03);
+      float sbk = strap * step(abs(abs(p.x) - 0.222), 0.016) * step(abs(p.z - 0.02), 0.03);
       base = mix(base, toLin(vec3(0.13, 0.13, 0.14)), sole);
       base *= 1.0 - 0.6 * tread;
       base = mix(base, toLin(vec3(0.075)), max(rim, cuff));

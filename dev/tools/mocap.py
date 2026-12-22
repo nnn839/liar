@@ -12,7 +12,8 @@
 import sys, os, json, math
 import numpy as np
 
-HIP = 0.82            # skel.js の HIP（太ももの付け根の高さ）
+HIP = 0.91            # skel.js の HIP（太ももの付け根の高さ）。体の比は本物の人と同じ
+HIP_X = 0.09          # skel.js の HIP_X（股関節の左右の位置）
 FPS = 30              # 書き出す1秒あたりのこま数
 
 # ---------------- BVH を読む ----------------
@@ -72,7 +73,7 @@ def fk(joints, data):
     return pos, R
 
 # ---------------- LIAR の骨（skel.js と同じ並び） ----------------
-CHEST_Y, CLAV, ANKLE, WRIST, THIGH, SHIN_L = 0.24, (0.06, 0.44, -0.01), -0.33, -0.3, 0.42, 0.42
+CHEST_Y, CLAV, ANKLE, WRIST, THIGH, SHIN_L = 0.24, (0.06, 0.415, -0.01), -0.42, -0.25, 0.42, 0.42
 # どの動きにもかける「ぶれ」のおさえ（1＝そのまま）。動きごとに mocap_clips.json の damp_body・damp・thigh_twist で上書きできる
 #  （元のままだと、鎖骨が上下し・手首がぶらぶらし・太ももがねじれて、ふにゃふにゃして見えた）
 DAMP_BODY = {'roll': 0.7, 'side': 0.6, 'ch0': 0.5, 'ch1': 0.5, 'ch2': 0.6, 'h0': 0.8, 'h1': 0.8, 'h2': 0.5}
@@ -117,7 +118,7 @@ def root_M(p):
     return m
 
 def leg_M(root, side, L):
-    th = root @ M_t(0.12 * side, HIP, 0) @ M_r('Z', L[1] * side) @ M_r('X', -L[0]) @ M_r('Y', L[3] * side)
+    th = root @ M_t(HIP_X * side, HIP, 0) @ M_r('Z', L[1] * side) @ M_r('X', -L[0]) @ M_r('Y', L[3] * side)
     sh = th @ M_t(0, -THIGH, 0) @ M_r('X', L[2])
     return th, sh
 
@@ -314,7 +315,7 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
             L = [a0, bb * sd, knee, th * sd * opts.get('thigh_twist', THIGH_TWIST)]
             # 足首のねらい：本物の「股関節→足首」の向きと長さ（脚の比でちぢめる）を、LIAR の股関節から（足の開きが体の幅に合う）
             rel = ((Pp[f, J(c)] - Pp[f, J(a)]) * kleg) @ Ry0.T
-            hipj = (rootM @ np.array([0.12 * sd, HIP, 0, 1]))[:3]
+            hipj = (rootM @ np.array([HIP_X * sd, HIP, 0, 1]))[:3]
             tgt = hipj + rel
             tgt[0] += 0.015 * sd   # 服が太いぶん、ほんの少し外へ
             if 'foot_min_x' in opts:
@@ -334,7 +335,7 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
             stand = HIP - THIGH + ANKLE; Lmax = (THIGH - ANKLE) * 0.999
             low = min(legs, key=lambda g: g[4][1])
             dxz = math.hypot(low[4][0], low[4][2])
-            hj = (rootM @ np.array([0.12 * low[1], HIP, 0, 1]))[:3]
+            hj = (rootM @ np.array([HIP_X * low[1], HIP, 0, 1]))[:3]
             want = min(stand - low[4][1], stand + math.sqrt(max(0.0, Lmax * Lmax - dxz * dxz)))
             if 'stance_k' in opts:
                 # 体重ののった脚を、ほぼまっすぐに（元の人がひざを曲げて歩くくせがあり、ぐにゃっとして見えた）
@@ -350,9 +351,9 @@ def retarget(joints, data, frm=0, to=None, opts=None, neutral=None):
             row['y'] += want - hj[1]
             rootM = root_M(row)
             for g in feet:
-                g[4] = g[4].copy(); g[4][1] = stand - (rootM @ np.array([0.12 * g[1], HIP, 0, 1]))[1]
+                g[4] = g[4].copy(); g[4][1] = stand - (rootM @ np.array([HIP_X * g[1], HIP, 0, 1]))[1]
         for nm, sd, c, L, rv in legs:
-            hipj = (rootM @ np.array([0.12 * sd, HIP, 0, 1]))[:3]
+            hipj = (rootM @ np.array([HIP_X * sd, HIP, 0, 1]))[:3]
             tgt = hipj + rv
             def resid(v):
                 LL = [v[0], v[1], v[2], L[3]]
@@ -501,7 +502,7 @@ def foot_lock(ch, n, o):
         fkey = ('lf' if sd > 0 else 'rf')
         P = np.array([ankle_pos(root_M(r), sd, [r[nm + '0'], r[nm + '1'], r[nm + '2'], r[nm + '3']]) for r in rows])
         low = P[:L, 1] < P[:L, 1].min() + o.get('lock_h', 0.012)
-        tx = o.get('foot_x', float(np.mean([P[f, 0] - rows[f]['x'] for f in range(L) if low[f]]))) * sd
+        tx = o['foot_x'] * sd if 'foot_x' in o else float(np.mean([P[f, 0] - rows[f]['x'] for f in range(L) if low[f]]))
         # ついている間（くり返しなので、終わりとはじめはつながる）
         st = [f for f in range(L) if low[f]]
         s0 = next(f for f in range(L) if low[f] and not low[(f - 1) % L])
@@ -517,7 +518,7 @@ def foot_lock(ch, n, o):
         new = {}
         for g, z in tgt.items():
             r = rows[g]; rm = root_M(r)
-            hj = (rm @ np.array([0.12 * sd, HIP, 0, 1]))[:3]
+            hj = (rm @ np.array([HIP_X * sd, HIP, 0, 1]))[:3]
             d = math.hypot(tx + r['x'] - hj[0], z - hj[2])
             y = max(stand, hj[1] - math.sqrt(max(0.0, Lmax * Lmax - d * d)))
             h = y - stand

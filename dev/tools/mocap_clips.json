@@ -8,7 +8,7 @@
   "opts": {
    "travel_heading": true,
    "loop_xz": true,
-   "stride": 1.5455,
+   "stride": 1.6727,
    "fps": 60,
    "center": [
     "spin"
@@ -77,22 +77,22 @@
    "thorax_yaw": 0.085,
    "pelvis_roll": 0.025,
    "foot_lock": true,
-   "foot_x": 0.12
+   "foot_x": 0.095
   },
   "add": {
-   "lean": 0.07,
-   "h1": -0.05
+   "lean": 0.045,
+   "h1": -0.03
   }
  },
  "run": {
-  "file": "143_01",
-  "frm": 11,
-  "to": 53,
+  "file": "16_55",
+  "frm": 104,
+  "to": 177,
   "loop": true,
   "opts": {
    "travel_heading": true,
    "loop_xz": true,
-   "stride": 2.1818,
+   "stride": 2.7273,
    "fps": 60,
    "center": [
     "spin"
@@ -152,8 +152,8 @@
    }
   },
   "add": {
-   "lean": 0.2,
-   "h1": -0.1
+   "lean": 0.06,
+   "h1": -0.06
   }
  },
  "idle": {

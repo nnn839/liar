@@ -1,8 +1,8 @@
 // 防護服キャラクターの組み立てとポーズ
 import { Xf, M4 } from './gl.js';
-import { drunkLurch, FLYK } from './shared.js';
+import { drunkLurch, FLYK, WALK_SPEED, DASH_SPEED } from './shared.js';
 import { BODY, QP } from './bodymesh.js';
-import { boneXfs, restInverse, NB, HIP } from './skel.js';
+import { boneXfs, restInverse, NB, HIP, SHO, UPPER, WRIST, HEAD_K } from './skel.js';
 import { MOTIONS, MOTION_FPS, MOTION_CH, MOTION_SCALE } from './motions.js';
 
 // ---- 本物の人の動き（CMU モーションキャプチャを dev/tools/mocap.py で LIAR の骨に移したもの） ----
@@ -161,7 +161,7 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 //  銃は胴（torso）にくっつけて描く（GUN_POS・GUN_YAW・GUN_TILT）。右手は銃のにぎり、左手は銃身の下をささえる。
 //  腕の角度は、手がその場所に来るように起動時に1回だけ計算する（RIFLE_R・RIFLE_L）
 const AIM_TWIST = -0.5, GUN_YAW = 0.5;                     // 上半身を右へひねる／銃は胴から見て左前へ（＝まっすぐ前）
-const GUN_POS = [-0.08, 0.5, 0.22], GUN_TILT = 0.03;      // 胴から見た銃の後ろの端の位置（右へ・上へ・前へ）。台じりを右肩の前に当てる
+const GUN_POS = [-0.08, SHO[1] + 0.045, 0.22], GUN_TILT = 0.03;      // 胴から見た銃の後ろの端の位置（右へ・上へ・前へ）。台じりを右肩の前に当てる
 const AIM_HEAD = [0.4, 0.22, 0.52];                       // 頭はひねった分だけ前へ向け直し、うつむき気味に、首を右（銃の方）へ約30度かしげてスコープをのぞく
 const AIM_LL = [0.32, 0.12, 0.3], AIM_RL = [-0.22, 0.14, 0.18];   // 立ち止まった時の足：左足を半歩前、右足を少し後ろ（ひざは軽く曲げる）
 const GUN_HOLD = 0.9 / 1.1;                              // 銃の大きさ（BODY_K でかける前。一人称の銃と同じ大きさになる）
@@ -171,7 +171,7 @@ function gunPt(p) {
   return [m[12], m[13], m[14]];
 }
 function handAt(side, A) {
-  const fo = new Xf().t(0.215 * side, 0.455, 0).rz(A[1] * side).rx(-A[0]).ry(A[3] * side).t(0, -0.3, 0).rx(-A[2]).t(0, -0.37, 0).m;
+  const fo = new Xf().t(SHO[0] * side, SHO[1], 0).rz(A[1] * side).rx(-A[0]).ry(A[3] * side).t(0, -UPPER, 0).rx(-A[2]).t(0, WRIST - 0.07, 0).m;
   return [fo[12], fo[13], fo[14]];
 }
 // 手が tgt に来る腕の角度 [前へ, 横へ, ひじ, ねじり]。ひじが体にめりこまないよう、横へ（ひじを外へ）を少し好む
@@ -201,7 +201,7 @@ const RIFLE_R = solveArm(-1, gunPt(GRIP_PT), [[0.6, 0.6, 1.7, 0.8], [0.6, 0.6, 1
 const RIFLE_L = solveArm(1, gunPt(FORE_PT), [[1.0, 0.1, 0.6, -0.4], [1.0, 0.1, 0.6, 0.4], [0.8, 0.2, 0.9, 0]]);
 
 // 1周期（2歩）で進む長さ（m）。main.js の足の運び（gp）と mocap_clips.json の stride（÷1.1）と同じ
-export const GAIT_CYC = { walk: 1.7, run: 2.4 };   // 1周期（2歩）で進む長さ（m）。短いと足の運びが速すぎてちょこちょこ歩きに見え、長いと脚が届かず足がすべる
+export const GAIT_CYC = { walk: 1.84, run: 3.0 };   // 1周期（2歩）で進む長さ（m）。本物の人の歩幅（歩き：1秒に約2歩・走り：1秒に約3.3歩）
 function footPath(p, stroke, beta, lift) {
   p = ((p % 1) + 1) % 1;
   if (p < beta) return { z: stroke / 2 - (p / beta) * stroke, y: 0 };
@@ -210,7 +210,7 @@ function footPath(p, stroke, beta, lift) {
 }
 // 歩き・走り：本物の人の1周期を、進んだ距離 gp で回す（歩幅は GAIT_CYC に合わせてある）。ゆっくりの時は立ち姿へまぜる
 function walkPose(P, ch, t, run) {
-  const gp = ch && ch.gp !== undefined ? ch.gp : t * (run ? 5.0 / GAIT_CYC.run : 2.55 / GAIT_CYC.walk);
+  const gp = ch && ch.gp !== undefined ? ch.gp : t * (run ? DASH_SPEED / GAIT_CYC.run : WALK_SPEED / GAIT_CYC.walk);
   const w = ch && ch.gs !== undefined ? clamp(ch.gs / (run ? 2.0 : 0.8), 0, 1) : 1;
   motionPose(P, run ? 'run' : 'walk', 0, { phase: ((gp % 1) + 1) % 1, w });
 }
@@ -303,10 +303,11 @@ function clapArms(P, t, A = 1) {
 //  全体の 2.6秒は前と同じ。起き上がりながら前へ向き直る（FK_GET）
 //  spin：体を進む向きから90度横へ回す、roll：横向きのまま倒して水平に（頭が後ろ、足が前）
 const FK_SIDE = Math.PI / 2;
-const FK_CHAMBER = { spin: FK_SIDE, roll: -0.9, pitch: 0, y: -0.15, lean: 0.2, head: [0, 0.4], la: [0.6, 0.9, 1.0, 0], ra: [0.9, 0.5, 1.6, 0], ll: [1.2, 0.15, 1.9], rl: [1.55, -0.05, 2.15] };
-const FK_KICK = { spin: FK_SIDE, roll: -1.35, pitch: 0, y: -0.3, lean: 0.15, head: [0, 0.55], la: [0.2, 1.45, 0.3, 0], ra: [0.75, 0.3, 1.45, 0], ll: [1.25, 0.2, 1.95], rl: [0.05, -0.08, 0.02] };
-const FK_CATCH = { spin: FK_SIDE, roll: -1.45, pitch: 0, y: -0.42, lean: 0.3, head: [0, 0.3], la: [0.4, 1.6, 0.1, 0], ra: [1.2, 0.6, 0.6, 0], ll: [0.9, 0.2, 1.5], rl: [0.3, 0, 0.4] };
-const FK_BALL = { spin: FK_SIDE, roll: 0, pitch: 0, y: -0.41, lean: 1.75, head: [0.15, 0.35], la: [1.55, 0.42, 1.35, 0], ra: [1.5, 0.4, 1.4, 0], ll: [0.6, 0.12, 2.17], rl: [0.6, 0.12, 2.17] };
+const FK_DY = 0.82 - HIP;   // 腰の高さ（脚が長くなったぶん下げる。形は前の体で作った）
+const FK_CHAMBER = { spin: FK_SIDE, roll: -0.9, pitch: 0, y: -0.15 + FK_DY, lean: 0.2, head: [0, 0.4], la: [0.6, 0.9, 1.0, 0], ra: [0.9, 0.5, 1.6, 0], ll: [1.2, 0.15, 1.9], rl: [1.55, -0.05, 2.15] };
+const FK_KICK = { spin: FK_SIDE, roll: -1.35, pitch: 0, y: -0.3 + FK_DY, lean: 0.15, head: [0, 0.55], la: [0.2, 1.45, 0.3, 0], ra: [0.75, 0.3, 1.45, 0], ll: [1.25, 0.2, 1.95], rl: [0.05, -0.08, 0.02] };
+const FK_CATCH = { spin: FK_SIDE, roll: -1.45, pitch: 0, y: -0.42 + FK_DY, lean: 0.3, head: [0, 0.3], la: [0.4, 1.6, 0.1, 0], ra: [1.2, 0.6, 0.6, 0], ll: [0.9, 0.2, 1.5], rl: [0.3, 0, 0.4] };
+const FK_BALL = { spin: FK_SIDE, roll: 0, pitch: 0, y: -0.41 + FK_DY, lean: 1.75, head: [0.15, 0.35], la: [1.55, 0.42, 1.35, 0], ra: [1.5, 0.4, 1.4, 0], ll: [0.6, 0.12, 2.17], rl: [0.6, 0.12, 2.17] };
 function fkSet(P, A, B, k) {
   for (const n of ['spin', 'roll', 'pitch', 'y', 'lean']) P[n] = lerp(A[n] || 0, B[n] || 0, k);
   for (const n of ['head', 'la', 'ra', 'll', 'rl']) P[n] = A[n].map((v, i) => lerp(v, B[n][i] || 0, k));
@@ -400,7 +401,8 @@ export function poseFor(anim, t, ch) {
     }
     case 'sit':
       // 座る：脚はいすに合わせた形、上半身は本物の人が座っている動き（人ごとに時間をずらす）
-      P.y = -0.37; P.ll = [1.57, 0.1, 1.57, 0]; P.rl = [1.57, 0.1, 1.57, 0];
+      // 腰は前と同じ高さ（0.45）。すねが長いので、ひざを少し上げて足の裏を床に
+      P.y = 0.45 - HIP; P.ll = [1.665, 0.1, 1.665, 0]; P.rl = [1.665, 0.1, 1.665, 0];
       motionPose(P, 'sit', idleT(ch, t), { part: 'upper', fold: true });
       P.lean = clamp(P.lean, -0.1, 0.3);
       break;
@@ -825,23 +827,23 @@ export function drawChar(R, ch, time, lod = 0) {
   const torso = xs[13], head = xs[2];   // 胸の物は胸の骨（13）に付ける
   if (detail) {
     // 胸の排気弁（黒い丸に、まわりの輪）。前は胸の中にうもれて見えなかった
-    R.draw('cyl', torso.clone().t(0, 0.36, 0.142).rx(Math.PI / 2 - 0.2).s(0.07, 0.022, 0.07).m, RUBBER);
-    R.draw(SPH, torso.clone().t(0, 0.36, 0.165).rx(-0.2).s(0.052, 0.052, 0.022).m, BLACK);
+    R.draw('cyl', torso.clone().t(0, 0.34, 0.142).rx(Math.PI / 2 - 0.2).s(0.07, 0.022, 0.07).m, RUBBER);
+    R.draw(SPH, torso.clone().t(0, 0.34, 0.165).rx(-0.2).s(0.052, 0.052, 0.022).m, BLACK);
     // 右胸の線量計（黄色い小箱に黒い画面）
-    R.draw('box', torso.clone().t(-0.1, 0.33, 0.148).rx(-0.12).ry(-0.25).s(0.05, 0.07, 0.022).m, DOSI);
-    R.draw('box', torso.clone().t(-0.1, 0.342, 0.16).rx(-0.12).ry(-0.25).s(0.036, 0.03, 0.004).m, DOSI_SCR);
+    R.draw('box', torso.clone().t(-0.1, 0.312, 0.148).rx(-0.12).ry(-0.25).s(0.05, 0.07, 0.022).m, DOSI);
+    R.draw('box', torso.clone().t(-0.1, 0.324, 0.16).rx(-0.12).ry(-0.25).s(0.036, 0.03, 0.004).m, DOSI_SCR);
     // 腰の小物入れ（ベルトの両わき、少し後ろ）
-    for (const sd of [1, -1]) R.draw('box', xs[0].clone().t(0.2 * sd, 0.905, -0.03).ry(0.3 * sd).s(0.05, 0.08, 0.095).m, POUCH);
+    for (const sd of [1, -1]) R.draw('box', xs[0].clone().t(0.195 * sd, HIP + 0.085, -0.03).ry(0.3 * sd).s(0.05, 0.08, 0.095).m, POUCH);
     if (ch.type === 'r') {
-      R.draw('box', torso.clone().t(0.12, 0.42, 0.13).rx(-0.3).s(0.12, 0.08, 0.02).m, BADGE);
-      R.draw(SPH, head.clone().t(0, 0.2, 0.13).s(0.06).m, LAMP);
+      R.draw('box', torso.clone().t(0.12, 0.395, 0.13).rx(-0.3).s(0.12, 0.08, 0.02).m, BADGE);
+      R.draw(SPH, head.clone().t(0, 0.2 * HEAD_K, 0.13 * HEAD_K).s(0.05).m, LAMP);
     }
   }
   // 手に持つもの・指
   for (const side of [1, -1]) {
     const el = xs[side > 0 ? 16 : 17];   // 手の骨（手首から先）
-    if ((side < 0 && P.fingR) || (side > 0 && P.fingL)) R.draw('cyl', el.clone().t(0, -0.47, 0.02).s(0.035, 0.15, 0.035).m, BLACK);
-    if (P.can && side < 0) R.draw('cyl', el.clone().t(0, -0.38, 0.06).s(0.08, 0.14, 0.08).m, CAN);
+    if ((side < 0 && P.fingR) || (side > 0 && P.fingL)) R.draw('cyl', el.clone().t(0, WRIST - 0.17, 0.0).s(0.035, 0.15, 0.035).m, BLACK);
+    if (P.can && side < 0) R.draw('cyl', el.clone().t(0, WRIST - 0.08, -0.05).s(0.08, 0.14, 0.08).m, CAN);
   }
   // 監視員の銃：一人称の画面の銃と同じ麻酔銃を、胸の前に両手で構える（胴にくっつけて描くので、腕と一緒に動く）
   if (armed && ch.anim !== 'ragdoll') drawTranqGun(R, xs[13].clone().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).ry(GUN_YAW).rx(GUN_TILT).s(GUN_HOLD), detail);

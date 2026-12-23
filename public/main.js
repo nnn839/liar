@@ -3633,7 +3633,7 @@ function connect() {
   clearTimeout(connShowTimer);
   connShowTimer = setTimeout(() => { if (!S.connected) $('connScreen').classList.remove('hidden'); }, 1500);
   ws.onopen = () => {
-    S.connected = true; S.needPos = true;
+    S.connected = true; S.needPos = true; netReset();
     $('connScreen').classList.add('hidden');
     ws.send(JSON.stringify({ t: 'hello', token, name: S.name }));
   };
@@ -3689,9 +3689,10 @@ function onMessage(m) {
       updateScreens();
       break;
     case 'lobby': S.lobby = m; renderLobby(); break;
-    case 'phase': onPhase(m); break;
+    case 'phase': netFlush(); onPhase(m); break;
     case 'me': S.me = m.me || {}; break;
-    case 'snap': onSnap(m); break;
+    case 'snap': onSnapMsg(m); break;
+    case 'po': onPong(m); break;
     case 'ev': onEvent(m); break;
     default: break;
   }
@@ -3719,7 +3720,10 @@ function onPhase(m) {
     held.dash = false;
     L.burstUntil = 0; L.drinkUntil = 0; L.relHold = false; L.saluteUntil = 0; L.knock = null; L.stam = 1; L.tired = false; held.dash = false;
     L.relLv = 0; L.selLv = 0; L.qPending = false; L.endureHeld = false; L.kickUntil = 0; L.stumbleUntil = 0; L.ragdollUntil = 0; L.ragdoll = null; L.flyUntil = 0;
-    if (m.phase === 'countdown') { L.introStart = now(); startCountdown(m.endsIn ?? (RULES.countdownLead + RULES.countdown) * 1000, !!m.inGame); }
+    if (m.phase === 'countdown') {
+      L.introStart = now(); startCountdown(m.endsIn ?? (RULES.countdownLead + RULES.countdown) * 1000, !!m.inGame);
+      if (m.role === 'watcher') L.camPitch = 0.1;   // 一人称になったときの目線（まっすぐ少し下）
+    }
     if (m.phase !== 'countdown' && m.phase !== 'game') stopCountdown();
     if (m.phase === 'game') { L.gameStartAt = now(); L.camPitch = m.role === 'watcher' ? 0.1 : 0.34; }   // 保菌者は少し上から見下ろす
     if (prev === 'game') L.camPitch = clamp(L.camPitch, -0.35, 0.75);
@@ -3739,6 +3743,104 @@ function onPhase(m) {
   }
   updateScreens();
   buildTouchButtons();
+}
+
+// ------------------------------------------------------------
+// 通信：ほかの人の動きをなめらかに・通信の速さ
+// ------------------------------------------------------------
+// 届いた場所を、サーバーが送った時刻（ts）つきでためておき、少し前（INTERP ミリ秒前）の場所を一定の速さで描く。
+//  電波がゆれて届く間かくがばらついても、人がカクッと止まったり急に進んだりしない（前は、いちばん新しい場所を追いかけていた）。
+//  動き（anim）も同じ時刻に切りかえる（届いたスナップショットを NET.q にためて、その時刻が来たら onSnap）。
+//  撃つ・蹴るときは、画面に映していた時刻（viewTs）をサーバーへ送り、サーバーはその時の場所で当たりを決める（core.js の histAt）
+//  どれだけ前を描くか（delay）は、届く時間のばらつき（jit）に合わせて 70〜250ミリ秒で決める（電波がよければ短く、悪ければ長く）
+const NET = { off: null, offS: 0, q: [], buf: new Map(), rtt: 0, rttN: 0, pingAt: 0, pongAt: 0, jit: 40, delay: 100 };
+function netReset() { NET.off = null; NET.q.length = 0; NET.buf.clear(); NET.rtt = 0; NET.rttN = 0; NET.pongAt = 0; NET.jit = 40; NET.delay = 100; }
+const netDelayWant = () => clamp(60 + NET.jit, 70, 250);
+// 画面に映しているほかの人の時刻（サーバーの時計で）。まだわからなければ null
+const viewTs = () => (NET.off === null ? null : Math.round(now() - NET.offS - NET.delay));
+function onSnapMsg(m) {
+  if (!Number.isFinite(m.ts)) { onSnap(m); return; }
+  // off：サーバーの時計との差＋届くまでの時間。いちばん速く届いたときの値を使う（遅く届いた便があっても、描く時刻はゆれない）
+  const off = now() - m.ts;
+  if (NET.off === null) NET.offS = off;
+  if (NET.off === null || off < NET.off) NET.off = off;
+  NET.jit = Math.max(off - NET.off, NET.jit * 0.993);   // ばらつき：いちばん速い便より、どれだけ遅れて届いたか（大きい値をゆっくり忘れる）
+  for (const a of m.c) {
+    let b = NET.buf.get(a[0]);
+    if (!b) NET.buf.set(a[0], (b = []));
+    b.push([m.ts, a[2], a[3], a[4], a[5]]);
+    if (b.length > 30) b.shift();
+  }
+  NET.q.push(m);
+}
+// ためておいたスナップショットを、すぐ全部使う（試合の場面が変わるとき）
+function netFlush() { while (NET.q.length) onSnap(NET.q.shift()); }
+// 毎フレーム：時刻が来たスナップショットを使い、描く時刻を返す
+function netFrame(dt) {
+  if (NET.off === null) return null;
+  NET.off += dt * 10;   // 届くのが遅くなったときは、1秒に10ミリ秒ずつ描く時刻を遅らせる（速い便が来たらすぐ戻る）
+  // 描く時刻（offS・delay）は、ゆっくり変える（急に変えると、ほかの人が一瞬速く・遅く動く）
+  if (Math.abs(NET.off - NET.offS) > 400) NET.offS = NET.off;   // 大きくずれたとき（画面にもどった時など）は、すぐ合わせる
+  NET.offS += (NET.off - NET.offS) * Math.min(1, dt * 2);
+  NET.delay += (netDelayWant() - NET.delay) * Math.min(1, dt * 1.5);
+  const rs = now() - NET.offS - NET.delay;
+  while (NET.q.length && (NET.q[0].ts <= rs || NET.q.length > 20)) onSnap(NET.q.shift());
+  for (const [id, b] of NET.buf) if (!S.chars.has(id) && b.length && b[b.length - 1][0] < rs - 2000) NET.buf.delete(id);
+  return rs;
+}
+// rs の時刻の場所 [x, y, z, yaw]。一度に大きく動いた（座る・押し出されるなど。秒速12mより速い）ときは、間をとらずにとぶ
+function sampleBuf(b, rs) {
+  const n = b.length;
+  if (rs <= b[0][0]) return b[0];
+  for (let i = n - 1; i > 0; i--) {
+    const a = b[i - 1], c = b[i];
+    if (rs < a[0]) continue;
+    if (rs >= c[0]) {
+      // いちばん新しい場所より先：次がまだ届かないときは、60ミリ秒までは今の速さで進める（それより先は止める）。とんだときは先読みしない
+      const span = Math.max(1, c[0] - a[0]);
+      if (Math.hypot(c[1] - a[1], c[3] - a[3]) > 0.012 * span) return c;
+      const e = Math.min(rs - c[0], 60) / span;
+      return [rs, c[1] + (c[1] - a[1]) * e, c[2], c[3] + (c[3] - a[3]) * e, c[4]];
+    }
+    if (Math.hypot(c[1] - a[1], c[3] - a[3]) > 0.012 * Math.max(1, c[0] - a[0])) return a;
+    const k = (rs - a[0]) / Math.max(1, c[0] - a[0]);
+    return [rs, a[1] + (c[1] - a[1]) * k, a[2] + (c[2] - a[2]) * k, a[3] + (c[3] - a[3]) * k, a[4] + angleDiff(c[4], a[4]) * k];
+  }
+  return b[n - 1];
+}
+// 通信の速さ：2秒ごとに測る（行って帰ってくるまでの時間）
+function netPing(t) {
+  if (!S.ws || !S.connected || t - NET.pingAt < 2000) return;
+  NET.pingAt = t; send({ t: 'pi', c: Math.round(t) });
+}
+function onPong(m) {
+  if (!Number.isFinite(m.c)) return;
+  const r = now() - m.c;
+  if (r < 0 || r > 10000) return;
+  NET.rtt = NET.rttN ? NET.rtt * 0.7 + r * 0.3 : r; NET.rttN++; NET.pongAt = now();
+  updateNetInfo();
+}
+// 通信が悪いか（遅い、または5秒以上返事がない）
+function netBad() {
+  if (OFFLINE || !S.connected || !NET.rttN) return false;
+  return NET.rtt > 250 || now() - NET.pongAt > 5000;
+}
+// ≡メニューの「通信」の表示と、悪いときだけ出す小さなしるし（≡ ボタンの左）
+function updateNetInfo() {
+  const el = $('netInfo');
+  if (el) {
+    if (OFFLINE || !NET.rttN) { el.textContent = ''; el.className = 'netInfo'; }
+    else {
+      const ms = Math.round(NET.rtt), lv = netBad() ? 'bad' : ms > 130 ? 'mid' : 'good';
+      el.textContent = `通信 ${ms}ms（${lv === 'good' ? 'よい' : lv === 'mid' ? 'ふつう' : 'わるい'}）`;
+      el.className = 'netInfo ' + lv;
+    }
+  }
+  const w = $('netWarn');
+  if (w) {
+    w.classList.toggle('hidden', !netBad() || titleOn());
+    w.classList.toggle('solo', $('menuBtn').classList.contains('hidden'));   // ≡ ボタンがない（PC）ときは右上のすみに
+  }
 }
 
 function onSnap(m) {
@@ -3957,7 +4059,14 @@ function lockPointer() {
     if (p && p.catch) p.catch(() => { try { canvas.requestPointerLock(); } catch { /* */ } });
   } catch { try { canvas.requestPointerLock(); } catch { /* */ } }
 }
-function fpMode() { return S.role === 'watcher' && S.inGame && S.alive && (S.phase === 'game' || S.phase === 'countdown'); }
+function fpMode() { return S.role === 'watcher' && S.inGame && S.alive && (S.phase === 'game' || S.phase === 'countdown') && watcherIntroU(now()) >= 1; }
+// 監視員のカウントダウン（ユーザーの希望）：はじめは保菌者と同じ三人称で、カメラがぐるっと1周（W_ORBIT の割合まで）→
+//  頭の後ろからカメラが入りこんで一人称へ。カウントダウンが終わる少し前（0.3秒前）に一人称になる。0〜1、ふつうは1
+const W_ORBIT = 0.7;
+function watcherIntroU(t) {
+  if (S.phase !== 'countdown' || S.role !== 'watcher' || !S.inGame || !S.alive || !L.introStart) return 1;
+  return clamp((t - L.introStart) / ((RULES.countdownLead + RULES.countdown) * 1000 - 300), 0, 1);
+}
 function turnCam(dx, dy) {
   L.camYaw -= dx;
   // 一人称は上下に広く、三人称は天井や床に入り込まない範囲
@@ -4543,14 +4652,14 @@ function doKick() {
   if (t < L.kickCdUntil || (S.phase === 'game' && (S.me.kcd || 0) > 0)) return;
   if (L.y > 0.05) { startFlyKick(t); return; }   // ジャンプ中なら飛び蹴り
   L.kickUntil = t + 650; L.kickCdUntil = t + RULES.kickCd * 1000; L.saluteUntil = 0;
-  send({ t: 'kick' });
+  send({ t: 'kick', vt: viewTs() });
 }
 // 飛び蹴り：叫びながら、体の向きへ水平に飛ぶ → 床に落ちて丸まる → 起き上がる（動きは updateLocal、姿は chars.js の flykick）
 function startFlyKick(t) {
   if (L.relHold) releaseUp();
   Object.assign(L, { flyStart: t, flyUntil: t + FLYK.end * 1000, flyY0: L.y, flyYaw: L.yaw, flyLanded: false });
   L.kickCdUntil = t + FLYK.end * 1000; L.kickUntil = 0; L.saluteUntil = 0; L.vy = 0; L.landUntil = 0;
-  send({ t: 'kick', fly: 1, yaw: +L.yaw.toFixed(3) });
+  send({ t: 'kick', fly: 1, yaw: +L.yaw.toFixed(3), vt: viewTs() });
   play('flyKick', L.x, L.z, { near: 4, far: 30, vol: 1.2 });
   play('kickSwing', L.x, L.z, { small: true, delay: 0.05 });
 }
@@ -4565,7 +4674,7 @@ function doShoot() {
   if ((S.me.b || 0) <= 0) { toast('弾がありません'); return; }
   if ((S.me.scd || 0) > 0) return;
   const [ox, oy, oz] = lastCam.pos, [dx, dy, dz] = lastCam.f;
-  send({ t: 'shoot', ox, oy, oz, dx, dy, dz });
+  send({ t: 'shoot', ox, oy, oz, dx, dy, dz, vt: viewTs() });
 }
 
 // ------------------------------------------------------------
@@ -4724,7 +4833,7 @@ function updateLocal(dt) {
     const lat = sw * (0.22 * Math.sin(T * 1.6) + 1.2 * lu.k * lu.dir);
     mx += Math.cos(L.yaw) * lat; mz -= Math.sin(L.yaw) * lat;
   }
-  if (fpMode()) L.yaw = L.camYaw;   // 一人称は体の向き＝視線
+  if (fpMode() || watcherIntroU(now()) < 1) L.yaw = L.camYaw;   // 一人称は体の向き＝視線（監視員のカウントダウンの1周の間も。最後に頭の後ろから入りこむので）
   if (L.knock) {
     const k = Math.min(dt, L.knock.left) / 0.25;
     mx += (L.knock.dx * k) / dt; mz += (L.knock.dz * k) / dt;
@@ -4925,8 +5034,9 @@ function drawViewGun(cam, t, dt) {
   const G = GUNCFG, k = gunKick * gunKick;
   const bob = L.moving ? Math.sin(t / 140) * 0.008 : Math.sin(t / 900) * 0.002;
   const sway = L.moving ? Math.sin(t / 280) * 0.006 : 0;
+  const gin = ease(clamp((t - (L.fpStartAt || 0)) / 450, 0, 1));   // 一人称になったら、銃を下から構える
   const g = new Xf().t(cam.pos[0], cam.pos[1], cam.pos[2]).ry(L.camYaw).rx(L.camPitch)
-    .t(-G.x + sway, -G.y + bob, G.z - k * 0.05).ry(G.yaw).rx(G.pitch - k * 0.1).s(G.sc);
+    .t(-G.x + sway, -G.y + bob - 0.2 * (1 - gin), G.z - k * 0.05).ry(G.yaw).rx(G.pitch - k * 0.1 + 0.5 * (1 - gin)).s(G.sc);
   R.clearDepth();
   drawTranqGun(R, g, true);
   // 銃口の位置（弾の線はここから出す）
@@ -4958,9 +5068,14 @@ function frame() {
   drawCountdown(t);
   updateLocal(dt);
 
-  // 他キャラの補間
+  // 他キャラの補間：時刻つきの場所から、少し前（INTERP）の場所を描く（netFrame・sampleBuf）
+  netPing(t);
+  if (hudTimer === 0 || frameNo % 30 === 0) updateNetInfo();
+  const rs = netFrame(dt);
   const k = Math.min(1, dt * 12);
   for (const ch of S.chars.values()) {
+    const b = rs !== null ? NET.buf.get(ch.id) : null;
+    if (b && b.length) { const p = sampleBuf(b, rs); ch.x = p[1]; ch.y = p[2]; ch.z = p[3]; ch.yaw = p[4]; continue; }
     ch.x += (ch.tx - ch.x) * k; ch.z += (ch.tz - ch.z) * k; ch.y += (ch.ty - ch.y) * k;
     ch.yaw += angleDiff(ch.tyaw, ch.yaw) * k;
   }
@@ -4984,7 +5099,26 @@ function frame() {
   L.sx += (L.x - L.sx) * ck; L.sz += (L.z - L.sz) * ck;
   L.camDt = dt;
   const fp = fpMode() && !spectating && !finaleActive();
+  if (fp && !L.wasFp) L.fpStartAt = t;   // 一人称になった時刻（銃を下から構える）
+  L.wasFp = fp;
   if (!cam && fp) cam = fpCamera();
+  L.hideSelf = false;
+  const wu = !cam && !spectating ? watcherIntroU(t) : 1;
+  if (!cam && wu < 1) {
+    // 監視員のカウントダウン：ぐるっと1周（背中から始まって、横・正面・反対の横を回って背中へ）→ 頭の後ろから入りこんで一人称へ
+    if (L.sgy === undefined) L.sgy = gyAt(L.sx, L.sz);
+    L.sgy += (gyAt(L.sx, L.sz) - L.sgy) * Math.min(1, dt * 10);
+    const ou = clamp(wu / W_ORBIT, 0, 1), off = Math.PI * 2 * (1 - ease(ou));
+    const c3 = cameraFor(L.sx, L.y + L.sgy, L.sz, L.camYaw + off, 0.22, false, L);
+    if (wu <= W_ORBIT) cam = c3;
+    else {
+      const k = ease((wu - W_ORBIT) / (1 - W_ORBIT)), c1 = fpCamera();
+      const f = [0, 1, 2].map((i) => c3.f[i] + (c1.f[i] - c3.f[i]) * k), fl = Math.hypot(...f) || 1;
+      const pos = [0, 1, 2].map((i) => c3.pos[i] + (c1.pos[i] - c3.pos[i]) * k);
+      cam = { pos, f: f.map((v) => v / fl), tgt: [pos[0] + f[0] / fl, pos[1] + f[1] / fl, pos[2] + f[2] / fl], d: c3.d * (1 - k), fov: 1.05 + (c1.fov - 1.05) * k };
+      L.hideSelf = k > 0.72;   // 頭に入ったら自分の体は描かない
+    }
+  }
   if (!cam) {
     // カウントダウンの間に、自分の正面から背中側へカメラが回り込む（スタートの時には後ろにいる）
     const intro = S.phase === 'countdown' && S.inGame ? clamp((t - (L.introStart || t)) / ((RULES.countdownLead + RULES.countdown) * 1000 - 300), 0, 1) : 1;
@@ -5032,7 +5166,7 @@ function frame() {
   if (showWorld) {
     for (const ch of S.chars.values()) {
       let c = ch;
-      if (ch.id === S.myId && fp) continue;   // 一人称では自分の体は描かない
+      if (ch.id === S.myId && (fp || L.hideSelf)) continue;   // 一人称では自分の体は描かない（カウントダウンで頭に入りこんだあとも）
       const mine = ch.id === S.myId && canControlPhase();
       if (mine) {
         c = Object.assign({}, ch, { x: L.x, y: L.y, z: L.z, yaw: L.yaw });
@@ -5806,7 +5940,7 @@ function updateHud(specTarget) {
     const rb = $('tbRoll'); if (rb) { rb.classList.toggle('cd', me.rcd > 0); setNum(rb, me.rcd > 0 ? Math.ceil(me.rcd / 1000) : ''); }
     const sb = $('tbShoot'); if (sb) sb.classList.toggle('cd', b <= 0);
   }
-  $('cross').classList.toggle('hidden', !(playing && S.role === 'watcher'));
+  $('cross').classList.toggle('hidden', !(playing && S.role === 'watcher' && fpMode()));   // カウントダウンの1周の間は出さない
   // 下の中央：今できること（PC）
   let pr = '';
   const P = (k, label, on, off) => `<div class="pr${on ? ' on' : ''}${off ? ' off' : ''}">${kb(k)}<span>${label}</span></div>`;
@@ -6302,6 +6436,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

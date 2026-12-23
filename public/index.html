@@ -271,6 +271,14 @@
   #keyhints .side { position: absolute; right: 0; bottom: 64px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
   #menuBtn, #recBtn { position: absolute; top: calc(8px + env(safe-area-inset-top, 0px)); pointer-events: auto; background: rgba(13,15,16,0.85); border: 1px solid rgba(255,255,255,0.15); color: #fff; font-weight: 800; padding: 6px 12px; border-radius: 4px; }
   #menuBtn { right: calc(10px + env(safe-area-inset-right, 0px)); font-size: 16px; }
+  /* 通信が悪いときだけ出す小さなしるし（≡ ボタンの左。文字は出さない） */
+  #netWarn { position: absolute; top: calc(14px + env(safe-area-inset-top, 0px)); right: calc(58px + env(safe-area-inset-right, 0px)); display: flex; align-items: flex-end; gap: 2px; height: 16px; pointer-events: none; opacity: 0.9; }
+  #netWarn i { display: block; width: 4px; background: #e2483d; border-radius: 1px; }
+  #netWarn i:nth-child(1) { height: 6px; } #netWarn i:nth-child(2) { height: 10px; opacity: 0.35; } #netWarn i:nth-child(3) { height: 15px; opacity: 0.35; }
+  #netWarn.solo { right: calc(12px + env(safe-area-inset-right, 0px)); }
+  body.titleOn #netWarn, body.finale #netWarn { display: none !important; }
+  .netInfo { font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.55); white-space: nowrap; align-self: flex-end; margin-left: 10px; }
+  .netInfo.good { color: #7fd18b; } .netInfo.mid { color: var(--pGold, #e3b341); } .netInfo.bad { color: #ff6a5f; }
   #recBtn { right: calc(62px + env(safe-area-inset-right, 0px)); font-size: 12px; }
   body.touch #prompts, body.touch #keyhints { display: none; }
   @media (max-width: 1100px) { #keyhints { display: none; } #prompts { left: auto; right: calc(14px + env(safe-area-inset-right, 0px)); transform: none; } }
@@ -897,6 +905,7 @@
   <div id="prompts"></div>
   <div id="keyhints"></div>
   <button id="menuBtn" class="hidden">≡</button>
+  <div id="netWarn" class="hidden" title="通信が不安定です"><i></i><i></i><i></i></div>
   <button id="recBtn" class="hidden">記録</button>
   <div id="cross" class="hidden"></div>
 
@@ -1111,7 +1120,7 @@
 </div>
 <div id="menuScreen" class="hidden">
   <div class="menuCard pnl">
-    <div class="pHd"><div class="grow"><div class="eyebrow">SYSTEM / MENU</div><h2>メニュー</h2></div></div>
+    <div class="pHd"><div class="grow"><div class="eyebrow">SYSTEM / MENU</div><h2>メニュー</h2></div><div id="netInfo" class="netInfo"></div></div>
     <div class="pBd mList">
       <button id="mResume">再開</button>
       <button id="mHowto">遊び方</button>

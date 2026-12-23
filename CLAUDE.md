@@ -187,6 +187,21 @@
 - `README.txt`（同じ Wi-Fi で遊ぶ説明・操作・ルール）、`ネットで遊ぶ方法.txt`（Render の説明）。
   仕様を変えたら、この2つと遊び方の本（`symdata.js`）の文も直す。
 
+- **通信・ラグ対策**（2026-12-23。ユーザー：「プレイしやすくする工夫やラグ対策」→ おすすめの3つ）：
+  - サーバー（core.js）：スナップショットに送った時刻 `ts`。送った場所を id ごとに1.5秒覚える（`POS_HIST`・`recordHist`）。
+    撃つ（`onShoot`）・蹴る（`onKick`・飛び蹴りの `stepFlyKick`）は、メッセージの `vt`（その人の画面に映っていた時刻）の場所（`histAt`）で当たりを決める（ラグ補正）。
+    `vt` は今から `MAX_REWIND`＝0.5秒前まで。ないとき（ボット）は今の場所。一度に大きく動いた所（秒速12mより速い）は間をとらない。
+    ping：`{t:'pi', c}` に `{t:'po', c}` を返す（1秒に2回まで）。
+  - ブラウザ（main.js の `NET`）：スナップショットをためて（`onSnapMsg`・`NET.q`）、描く時刻 rs（サーバーの時計で少し前）が来たら `onSnap` する（動きの切りかえも同じ時刻）。
+    場所は id ごとの `NET.buf` から `sampleBuf()` でなめらかに（新しい場所がまだ届かないときは60ミリ秒まで先読み）。
+    rs ＝ 今 − `NET.offS`（いちばん速く届いた便の時計の差。ゆっくり合わせる）− `NET.delay`（＝60＋届く時間のばらつき `jit`、70〜250ミリ秒）。
+    撃つ・蹴るときに `viewTs()` を `vt` として送る。試合の場面が変わるとき（phase）は `netFlush()`、つなぎ直したら `netReset()`。
+    通信の速さ：2秒ごとに ping（`netPing`・`onPong`）。≡メニューの右上 `#netInfo`（「通信 85ms（よい）」）。
+    悪いとき（250ミリ秒より遅い・5秒返事がない、`netBad()`）だけ、右上に赤い電波のしるし `#netWarn`（文字は出さない。PC は右上のすみ `.solo`）。
+  - テスト：`node dev/tests/lagtest.mjs`（撃つ・蹴るのラグ補正、0.5秒より前は使わない、ts と ping）、
+    `python3 dev/tests/interp.py`（3100 のサーバー。届く時間を0〜90ミリ秒ばらつかせても、描く場所の速さがほぼ一定。前のやり方の半分以下のゆれ）。
+  - テスト用：`__hl.net`（`NET`・`onSnapMsg`・`netFrame`・`sampleBuf`・`viewTs`）。
+
 ## ユーザーが決めた仕様（変えるときは確認する）
 - 画面の真ん中に文を出さない（「暴発！」「〜が確保された！」など）。試合中のトーストも出さない。
 - マップの中の文字は英語だけ（日本語を書かない）。UI は日本語。
@@ -251,6 +266,11 @@
     （ユーザーは「銃を持った手の方の足を半歩前」と言った。本物の構えに合わせて左足にしてある。右足にするなら AIM_LL と AIM_RL を入れかえる）銃は胴にくっつけて描く（`GUN_POS`・`GUN_TILT`・`GUN_HOLD`）。右手は銃のにぎり（`GRIP_PT`）、左手は銃身の下（`FORE_PT`）。腕の角度は起動時に
     `solveArm()` で手がそこへ来るように1回だけ計算する（`RIFLE_R`・`RIFLE_L`）。倒れた時・吹っ飛ぶ時は構えない。
   - 視野は横に約90度（`fpFov()`・`FP_HFOV`。縦の視野は画面の形から決める。横長のスマホで広がりすぎないように）。
+  - カウントダウン（ユーザーの希望）：はじめは保菌者と同じ三人称で、背中からカメラがぐるっと1周（`W_ORBIT`＝0.7 の割合まで）→
+    頭の後ろからカメラが入りこんで一人称へ（main.js の `watcherIntroU()`。入りこんだら自分の体は描かない `L.hideSelf`）。
+    カウントダウンが終わる0.3秒前に一人称。その間 `fpMode()` は false、体の向きは視線の向き、照準は出さない。
+    一人称になったら、銃を下から構える（`L.fpStartAt`、0.45秒）。テストで見るには、時計を止めて1こまずつ進める。
+  - 監視員の「役職（係）」は作らない（2026-12-23。案を出したあと、ユーザーが「係制度はやめ」）。
   - 照準は細い十字（真ん中は少しあける）。時計は「03:56」（分:秒。真ん中の「:」は少し暗い）。
 - マップは「施設」「LIAR HOME」「草原」。ロビーの PC のマッチ設定の「マップ ＜ ＞」でホストが選ぶ（はじめは施設）。
   草原（参考：OUTLIER の草原マップ）：真ん中に鐘楼、まわりの丘の上に中に入れる家が5けん、外周は高いコンクリートの壁と東西南北の大きな鉄の門、
@@ -329,10 +349,11 @@ node dev/tests/facetest.mjs    # 体の向き（yaw）・場所が描く体に�
 node dev/tests/motiontest.mjs  # 人の動き（モーションキャプチャ）：全部の動きがあるか・どのポーズも数がこわれていないか・起き上がりの終わりが立っているか
 node dev/tests/anatomy.mjs     # 関節が人の体で曲がる範囲か（ひじ・ひざの逆まがりなど）・立つ／歩く／走るの左右差
 node dev/tests/standtest.mjs   # 席から立ち上がる（NPC・ボットが0.5秒かけて、とばずに前へ動き、席の前の点まで歩く）
+node dev/tests/lagtest.mjs     # ラグ補正（撃つ・蹴るは画面に映っていた場所で当たる。0.5秒より前は使わない）・ts・ping
 ```
 サーバーを使うもの：
-- `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`（`public/offline.html` を使う。
+- `PORT=3100 node server.mjs --no-open`（1部屋モード。`srvtest.mjs` は前のテストの試合が残っていると失敗するので、その前に立ち上げ直す）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`（`public/offline.html` を使う。
   `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）

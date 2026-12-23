@@ -61,6 +61,36 @@ function navFor(id) {
 
 export function createGame(opts = {}) {
 const log = opts.log || (() => {});
+// ---- ラグ補正：みんなに送った場所を、送った時刻つきで少し前まで覚えておく（id → [[時刻, x, z], ...]）。
+//  撃つ・蹴るときは、その人の画面に映っていた時刻（メッセージの vt）の場所で当たりを決める（画面でねらった通りに当たる）
+const POS_HIST = new Map();
+const HIST_KEEP = 1500;    // 覚えておく長さ（ミリ秒）
+const MAX_REWIND = 500;    // さかのぼるのは最大0.5秒まで（通信がとても遅い人でも、それ以上は前の場所にしない）
+let histPruneAt = 0;
+function recordHist(id, now, x, z) {
+  let h = POS_HIST.get(id);
+  if (!h) { h = []; POS_HIST.set(id, h); }
+  h.push([now, x, z]);
+  while (h.length && h[0][0] < now - HIST_KEEP) h.shift();
+}
+// vt（サーバーの時刻）のときの場所。覚えていなければ今の場所
+function histAt(id, vt, x, z) {
+  const h = POS_HIST.get(id);
+  if (!h || !h.length || !Number.isFinite(vt) || vt >= h[h.length - 1][0]) return [x, z];
+  if (vt <= h[0][0]) return [h[0][1], h[0][2]];
+  for (let i = h.length - 1; i > 0; i--) {
+    const a = h[i - 1], b = h[i];
+    if (vt >= a[0]) {
+      // 一度に大きく動いた（席に座る・押し出されるなど）ときは、間をとらずに前の場所
+      if (Math.hypot(b[1] - a[1], b[2] - a[2]) > 0.6) return [a[1], a[2]];
+      const k = (vt - a[0]) / Math.max(1, b[0] - a[0]);
+      return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+    }
+  }
+  return [x, z];
+}
+// メッセージの vt を、今から MAX_REWIND までの間に入れる（なければ今）
+const viewTime = (m, now) => (m && Number.isFinite(m.vt) ? Math.max(now - MAX_REWIND, Math.min(now, m.vt)) : now);
 // 今のマップの道のグラフ（enterMap で入れかわる）
 let NODES, GRID_COUNT, LIVE, BYZONE;
 const liveNode = () => LIVE[Math.floor(Math.random() * LIVE.length)];
@@ -287,6 +317,10 @@ function handle(p, m) {
       }
       break;
     case 'st': onState(p, m, now); break;
+    case 'pi':
+      // 通信の速さを測る（ブラウザの時刻 c をそのまま返す）。1秒に2回まで
+      if (p.conn && Number.isFinite(m.c) && now - (p.pingAt || 0) > 450) { p.pingAt = now; p.conn.send({ t: 'po', c: m.c }); }
+      break;
     case 'sit': onSit(p); break;
     case 'stand': freeSeat(p); break;
     case 'vend': onVend(p, now); break;
@@ -478,11 +512,15 @@ function onChat(p, m, now) {
   broadcast({ t: 'ev', k: 'chat', id: p.char.id, name: p.name, text });
 }
 // キックで蹴れる相手：試合中は保菌者だけ（NPC・監視員には当たらない）。ロビーではだれでも
-function kickTargets(p, now) {
+// vt：蹴った人の画面に映っていた時刻（ラグ補正。その時の場所で当たりを決める）
+function kickTargets(p, now, vt = now) {
   const lob = G.phase === 'lobby', cand = [];
   for (const q of players.values()) {
     if (q === p || now < (q.ragdollUntil || 0)) continue;
-    if (lob ? (q.conn || q.bot) : (q.inGame && q.alive && q.role === 'hazmat' && now >= q.burstUntil)) cand.push({ q, x: q.char.x, z: q.char.z });
+    if (lob ? (q.conn || q.bot) : (q.inGame && q.alive && q.role === 'hazmat' && now >= q.burstUntil)) {
+      const [x, z] = histAt(q.char.id, vt, q.char.x, q.char.z);
+      cand.push({ q, x, z });
+    }
   }
   return cand;
 }
@@ -495,7 +533,7 @@ function onKick(p, now, m = {}) {
   p.kickCdUntil = now + RULES.kickCd * 1000; p.kickUntil = now + 650;
   const c = p.char, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
   const lob = G.phase === 'lobby';
-  const cand = kickTargets(p, now);
+  const cand = kickTargets(p, now, viewTime(m, now));
   let best = null, bd = RULES.kickRange;
   for (const o of cand) {
     const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz);
@@ -523,7 +561,7 @@ function startFlyKick(p, now, m) {
   const c = p.char;
   const yaw = Number.isFinite(m.yaw) ? m.yaw : c.yaw;
   p.kickCdUntil = now + FLYK.end * 1000; p.flyUntil = now + FLYK.end * 1000; p.kickUntil = 0;
-  p.flyKick = { t0: now, yaw, hit: false, landed: false };
+  p.flyKick = { t0: now, yaw, hit: false, landed: false, vd: now - viewTime(m, now) };   // vd：画面が何ミリ秒前を映しているか
   if (G.phase !== 'lobby') { setReleasing(p, false, now); freeSeat(p); }
   broadcast({ t: 'ev', k: 'kick', id: c.id, hit: false, fly: 1 });
   emitSound('flyKick', c.x, c.z, { id: c.id });
@@ -537,7 +575,7 @@ function stepFlyKick(p, now) {
   if (f.hit || t > FLYK.air + 0.12) return;
   const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
   let best = null, bd = FLYK.reach;
-  for (const o of kickTargets(p, now)) {
+  for (const o of kickTargets(p, now, now - (f.vd || 0))) {
     const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz);
     if (d > bd || (d > 0.3 && (dx * fx + dz * fz) / d < 0.2)) continue;   // 前にいる相手だけ（重なるほど近ければ向きは問わない）
     bd = d; best = o;
@@ -628,11 +666,14 @@ function onShoot(p, m, now) {
       if (y >= g && y <= g + h) { hitT = t; hit = obj; return; }
     }
   };
+  // 監視員の画面に映っていた時刻（vt）の場所で当たりを決める（ラグ補正。ボットの弾は今の場所）
+  const vt = viewTime(m, now);
   for (const q of players.values()) {
     if (!q.inGame || q === p || !q.alive) continue;
-    test({ kind: 'player', p: q }, q.char.x, q.char.z, false);
+    const [hx, hz] = histAt(q.char.id, vt, q.char.x, q.char.z);
+    test({ kind: 'player', p: q }, hx, hz, false);
   }
-  for (const n of G.npcs) test({ kind: 'npc', n }, n.x, n.z, now < n.knockUntil);
+  for (const n of G.npcs) { const [hx, hz] = histAt(n.id, vt, n.x, n.z); test({ kind: 'npc', n }, hx, hz, now < n.knockUntil); }
   const ex = ox + dx * hitT, ey = oy + dy * hitT, ez = oz + dz * hitT;
   broadcast({ t: 'ev', k: 'shot', ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez });
   if (hit && hit.kind === 'player' && hit.p.role === 'hazmat' && hit.p.god) {
@@ -1439,7 +1480,13 @@ function sendSnapshots(now) {
     chars.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   }
   // みんなに同じ内容（位置）を送るので、1つの文字列にしておく（サーバーで1回だけ圧縮できる）
-  const snapStr = `{"t":"snap","ph":"${G.phase}","c":${JSON.stringify(chars)}}`;
+  for (const a of chars) recordHist(a[0], now, a[2], a[4]);
+  if (now - histPruneAt > 3000) {   // もういない人（前の試合の NPC など）を忘れる
+    histPruneAt = now;
+    for (const [id, h] of POS_HIST) if (!h.length || h[h.length - 1][0] < now - HIST_KEEP) POS_HIST.delete(id);
+  }
+  // ts：送った時刻（ブラウザは、これで少し前の場所をなめらかに描き、撃つ・蹴るときに「画面に映っていた時刻」を返す）
+  const snapStr = `{"t":"snap","ts":${now},"ph":"${G.phase}","c":${JSON.stringify(chars)}}`;
   const timeLeft = G.phase === 'game' ? Math.max(0, G.endsAt - now) : (G.phase === 'countdown' || G.phase === 'result') ? Math.max(0, G.phaseEnd - now) : 0;
   const frenzy = G.phase === 'game' && timeLeft <= RULES.frenzyTime * 1000;
   let hzAlive = 0, hzAll = 0;

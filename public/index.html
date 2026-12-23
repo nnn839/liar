@@ -590,6 +590,59 @@
   .bigIn:focus { outline: none; border-color: #d65b4e; box-shadow: 0 0 0 1px #d65b4e inset; }
   .pHint { margin-top: 12px; text-align: center; font-size: 12px; color: rgba(255,255,255,0.55); line-height: 1.6; }
   .pHint.err { color: #ff7a6b; }
+  /* ショップ */
+  #shopPanel, #wcodePanel { z-index: 57; }
+  #wcodePanel { z-index: 58; }
+  .shopPts { display: flex; align-items: baseline; gap: 8px; color: #d6ad62; white-space: nowrap; }
+  .shopPts span { font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.55); }
+  .shopPts b { font-size: 30px; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .shopPts i { font-style: normal; font-size: 14px; font-weight: 800; }
+  .shopBd { padding-top: 18px; }
+  .segTabs.shopTabs { grid-template-columns: repeat(5, 1fr); }
+  .shopNote { margin: 6px 0 12px; font-size: 12px; color: rgba(255,255,255,0.5); }
+  .shopList { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .shopItem { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.02); }
+  .shopItem.own { border-color: rgba(214,173,98,0.45); }
+  .shopItem.on { border-color: #d6ad62; background: rgba(214,173,98,0.1); }
+  .siPrev { flex: none; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; background: #0e1112; overflow: hidden; }
+  .siPrev img { width: 64px; height: 64px; display: block; }
+  .siTitle { font-size: 11px; font-weight: 900; color: #d6ad62; text-align: center; line-height: 1.25; padding: 3px; border: 1px solid rgba(214,173,98,0.5); }
+  .siFx { display: block; width: 52px; height: 6px; transform: rotate(-25deg); border-radius: 3px; }
+  .siFx.wf1 { background: #3fb8ff; box-shadow: 0 0 8px #3fb8ff; }
+  .siFx.wf2 { background: #ff6fa8; box-shadow: 0 0 10px #ff6fa8; }
+  .siFx.wf3 { height: 18px; background: radial-gradient(circle, #f2bd12 2px, transparent 3px) 0 0 / 9px 9px, radial-gradient(circle, #ff5a8a 2px, transparent 3px) 4px 4px / 9px 9px, radial-gradient(circle, #59d27a 2px, transparent 3px) 2px 6px / 9px 9px; }
+  .siFx.wf4 { background: linear-gradient(90deg, #ff4b4b, #ffb03b, #f2e33a, #4bd36a, #3fa8ff, #9a5bff); }
+  .siFx.wf5 { height: 16px; background: linear-gradient(135deg, transparent 40%, #bfe6ff 40%, #ffffff 50%, transparent 52%) 0 0 / 13px 16px repeat-x; filter: drop-shadow(0 0 4px #7fd0ff); }
+  .siTxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .siTxt b { font-size: 15px; font-weight: 800; }
+  .siTxt span { font-size: 13px; font-weight: 700; color: #d6ad62; }
+  .shopItem.own .siTxt span { color: rgba(255,255,255,0.55); }
+  .shopItem.on .siTxt span { color: #d6ad62; }
+  .siBtn { min-width: 84px; min-height: 44px; font-size: 15px; padding: 6px 10px; }
+  .shopMsg { color: #d6ad62 !important; font-size: 13px !important; font-weight: 700; }
+  .shopMsg.err { color: #ff7a6b !important; }
+  .wcRow { display: flex; gap: 10px; align-items: stretch; margin-bottom: 12px; }
+  .wcRow b { font-size: 18px; font-weight: 800; }
+  .wcText { flex: 1; min-width: 0; background: #0b0c0d; border: 1px solid rgba(255,255,255,0.18); border-radius: 0; color: #f1f1ef; padding: 8px 10px; font: 12px/1.4 ui-monospace, Menlo, monospace; resize: none; word-break: break-all; }
+  /* 結果：もらったポイント */
+  .ptsBox { margin-top: 12px; padding: 12px 16px; border: 1px solid rgba(214,173,98,0.45); background: rgba(214,173,98,0.06); }
+  .ptsHead { display: flex; align-items: baseline; justify-content: space-between; }
+  .ptsHead span { font-size: 13px; font-weight: 800; color: rgba(255,255,255,0.7); }
+  .ptsHead b { font-size: 26px; font-weight: 900; color: #d6ad62; font-variant-numeric: tabular-nums; }
+  .ptsBox ul { list-style: none; margin: 6px 0; padding: 0; columns: 2; column-gap: 24px; }
+  .ptsBox li { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; color: rgba(255,255,255,0.75); break-inside: avoid; }
+  .ptsFoot { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; font-size: 12px; color: rgba(255,255,255,0.55); }
+  .rTi { font-style: normal; margin-left: 8px; font-size: 11px; font-weight: 800; color: #d6ad62; }
+  .nTag .ti { font-size: 10px; font-weight: 800; color: #d6ad62; background: rgba(12,14,15,0.6); padding: 1px 6px; letter-spacing: 0.04em; margin-bottom: -3px; }
+  @media (max-height: 460px) {
+    .shopBd { padding-top: 8px; } .shopPts b { font-size: 22px; }
+    .shopNote { margin: 3px 0 6px; font-size: 11px; }
+    .shopList { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+    .shopItem { padding: 4px 6px; gap: 8px; } .siPrev, .siPrev img { width: 48px; height: 48px; }
+    .siTxt b { font-size: 13px; } .siTxt span { font-size: 11px; } .siBtn { min-width: 64px; min-height: 34px; font-size: 13px; }
+    .ptsBox { margin-top: 6px; padding: 6px 10px; } .ptsHead b { font-size: 20px; } .ptsBox li { font-size: 11px; }
+    .wcRow { margin-bottom: 6px; } .wcRow b { font-size: 14px; }
+  }
 
   /* マッチ設定 */
   .modeBox { display: flex; align-items: center; gap: 22px; }
@@ -668,6 +721,16 @@
   #resultScreen .plist { margin: 14px 0 0; }
   #resultScreen .plist li { font-size: 16px; padding: 9px 4px; border-bottom-color: rgba(255,255,255,0.08); }
   #resultScreen .tag { font-size: 12px; padding: 3px 8px; }
+  /* 横向きのスマホ：ポイントを一覧の右にならべて、スクロールしなくても見えるように */
+  @media (max-height: 460px) and (min-width: 700px) {
+    #resultScreen .pnl { width: min(860px, 100%); }
+    #resultScreen .pBd.hasPts { display: grid; grid-template-columns: 1fr 290px; column-gap: 16px; align-items: start; }
+    #resultScreen .pBd.hasPts .pLead { grid-column: 1 / -1; }
+    #resultScreen .pBd.hasPts .plist { margin-top: 4px; }
+    #resultScreen .pBd.hasPts .ptsBox { margin-top: 4px; }
+    #resultScreen .pBd.hasPts .ptsBox ul { columns: 1; }
+    #resultScreen .plist li { font-size: 14px; padding: 5px 4px; }
+  }
 
   /* ロビーの準備完了バー */
   #readyBar { gap: 10px; }
@@ -1088,8 +1151,36 @@
 <div id="resultScreen" class="pOverlay hidden">
   <div class="pnl">
     <div class="pHd"><div class="grow"><div class="eyebrow">MATCH / RESULT</div><h2 id="resultTitle"></h2></div></div>
-    <div class="pBd"><div class="pLead" id="resultSub"></div><ul class="plist" id="resultList"></ul></div>
+    <div class="pBd"><div class="pLead" id="resultSub"></div><ul class="plist" id="resultList"></ul><div id="resultPts" class="ptsBox hidden"></div></div>
     <div class="pFt"><span class="note">まもなくロビーに戻ります</span></div>
+  </div>
+</div>
+
+<!-- ショップ（ロビーのお店）：ポイントで品物を買う・つける -->
+<div id="shopPanel" class="pOverlay hidden">
+  <div class="pnl wide">
+    <div class="pHd"><div class="grow"><div class="eyebrow">STORE / LIAR SHOP</div><h2>ショップ</h2></div><div class="shopPts"><span>所持ポイント</span><b id="shopPts">0</b><i>pt</i></div></div>
+    <div class="pBd shopBd">
+      <div id="shopTabs" class="segTabs shopTabs"></div>
+      <div id="shopNote" class="shopNote"></div>
+      <div id="shopList" class="shopList"></div>
+    </div>
+    <div class="pFt"><span id="shopMsg" class="note shopMsg"></span><button class="pBtn" id="shopCode">引きつぎコード</button><button class="pBtn red" id="shopClose">閉じる</button></div>
+  </div>
+</div>
+<!-- 引きつぎコード：ポイントと買った物を別の端末へ -->
+<div id="wcodePanel" class="pOverlay hidden">
+  <div class="pnl">
+    <div class="pHd"><div class="grow"><div class="eyebrow">DATA / TRANSFER CODE</div><h2>引きつぎコード</h2></div></div>
+    <div class="pBd">
+      <div class="wcRow"><b id="wcodeNow"></b></div>
+      <div class="eyebrow sm">この端末のコード（メモ帳などに貼って保存）</div>
+      <div class="wcRow"><textarea id="wcodeOut" class="wcText" readonly rows="2"></textarea><button class="pBtn" id="wcodeCopy">コピー</button></div>
+      <div class="eyebrow sm grp">べつの端末のコードを読みこむ</div>
+      <div class="wcRow"><input id="wcodeIn" class="wcText" autocomplete="off" placeholder="ここにコードを貼りつけ"><button class="pBtn red" id="wcodeLoad">読みこむ</button></div>
+      <div class="pHint" id="wcodeHint"></div>
+    </div>
+    <div class="pFt"><span class="note">読みこむと、この端末のポイントと品物は、コードのものに置きかわります</span><button class="pBtn" id="wcodeBack">戻る</button></div>
   </div>
 </div>
 

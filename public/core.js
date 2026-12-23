@@ -2,7 +2,7 @@
 import {
   TICK_HZ, WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, SYMPTOM_KEYS, PRESETS, BOXES, SEATS, VENDING, BLOCKS, DOORS,
   segmentBlocked, segBox, rayWallDist, angleDiff, inBox, collide, LOBBY, HALF_W, HALF_D, NPC_MIN, NPC_MAX, drunkAmount, sweepCollide, BODY_GAP, MAX_PLAYERS,
-  MAPS, useMap, zoneOf, DECOR, FLYK, groundY, STAND, standDist,
+  MAPS, useMap, zoneOf, DECOR, FLYK, groundY, STAND, standDist, PTS, SHOP_BY_ID, shopSlot,
 } from './shared.js';
 
 // ------------------------------------------------------------
@@ -89,6 +89,53 @@ function histAt(id, vt, x, z) {
   }
   return [x, z];
 }
+// ---- ポイントと買った物（財布）：{ i: 財布の id, p: ポイント, o: 持っている品物の id, e: つけている物（場所 → id）, n: 何回目か } ----
+//  サーバーが署名した文字列（token）をブラウザに渡し、端末に保存してもらう（書きかえると署名が合わず、使えない）。
+//  引きつぎコード＝この token。署名は opts.sign / opts.verify（server.mjs が秘密の鍵で作る）。オフライン（ブラウザだけ）では簡単な計算
+function simpleSign(s) {   // オフライン用（本物のサーバーでは使わない）
+  let h1 = 0x811c9dc5, h2 = 0x1234567;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 + c, 2246822519) ^ (h2 >>> 13); }
+  return ((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36));
+}
+const wSign = opts.sign || simpleSign;
+const wVerify = opts.verify || ((b, sig) => simpleSign(b) === sig);
+const b64e = (s) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = (s) => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+function walletNew() { return { i: Math.random().toString(36).slice(2, 10), p: 0, o: [], e: {}, n: 0 }; }
+function walletToken(w) {
+  const b = b64e(JSON.stringify({ i: w.i, p: Math.max(0, Math.round(w.p)), o: w.o.join(','), e: w.e, n: w.n }));
+  return b + '.' + wSign(b);
+}
+// token → 財布（署名がちがう・形がおかしいときは null）
+function walletParse(tok) {
+  if (typeof tok !== 'string' || tok.length > 4000) return null;
+  const k = tok.lastIndexOf('.');
+  if (k <= 0) return null;
+  const b = tok.slice(0, k), sig = tok.slice(k + 1);
+  if (!wVerify(b, sig)) return null;
+  let j;
+  try { j = JSON.parse(b64d(b)); } catch { return null; }
+  if (!j || typeof j.i !== 'string' || !Number.isFinite(j.p) || j.p < 0 || !Number.isFinite(j.n)) return null;
+  const o = String(j.o || '').split(',').filter((id) => SHOP_BY_ID[id]);
+  const e = {};
+  for (const [slot, id] of Object.entries(j.e || {})) if (SHOP_BY_ID[id] && o.includes(id) && shopSlot(SHOP_BY_ID[id]) === slot) e[slot] = id;
+  return { i: j.i.slice(0, 16), p: Math.floor(j.p), o, e, n: Math.floor(j.n) };
+}
+function sendWallet(p) {
+  if (!p.conn || !p.wallet) return;
+  const w = p.wallet;
+  p.conn.send({ t: 'wallet', w: walletToken(w), p: w.p, o: w.o, e: w.e });
+}
+// 入ってきた token を使うか。メモリの財布があれば、同じ財布でより新しいときだけ（古いのを出してポイントを戻すのを少しふせぐ）
+function adoptWallet(p, tok) {
+  const w = walletParse(tok);
+  if (!w) return false;
+  if (!p.wallet || w.i !== p.wallet.i || w.n > p.wallet.n) p.wallet = w;
+  return true;
+}
+// つけている物（ほかの人に見せる）
+const eqOf = (p, slot) => (p.wallet && p.wallet.e[slot]) || '';
+
 // メッセージの vt を、今から MAX_REWIND までの間に入れる（なければ今）
 const viewTime = (m, now) => (m && Number.isFinite(m.vt) ? Math.max(now - MAX_REWIND, Math.min(now, m.vt)) : now);
 // 今のマップの道のグラフ（enterMap で入れかわる）
@@ -195,6 +242,7 @@ function lobbyInfo() {
       pid: p.pid, name: p.name, ready: p.ready, ww: p.wantWatcher, conn: !!p.conn || !!p.bot, host: p.host, inGame: p.inGame, bot: !!p.bot,
       // ロビーの間だけ、キャラの id（頭の上に名前を出すため）。試合中は出さない（だれがどのキャラか分かってしまうので）
       cid: G.phase === 'lobby' ? p.char.id : undefined,
+      ti: eqOf(p, 'title') || undefined,   // 称号（お店で買った物）
     })),
   };
 }
@@ -225,7 +273,7 @@ function sendPhase(p) {
     // 保菌者には、ほかの保菌者が誰か教える（白い光で縁どって見せる）
     if (p.inGame && p.role === 'hazmat') msg.mates = [...players.values()].filter((q) => q !== p && q.inGame && q.role === 'hazmat').map((q) => q.char.id);
     // 同じ陣営の仲間の名前（頭の上に出す）。保菌者には保菌者だけ、監視員には監視員だけ
-    if (p.inGame && p.role) msg.team = [...players.values()].filter((q) => q !== p && q.inGame && q.role === p.role).map((q) => ({ id: q.char.id, name: q.name }));
+    if (p.inGame && p.role) msg.team = [...players.values()].filter((q) => q !== p && q.inGame && q.role === p.role).map((q) => ({ id: q.char.id, name: q.name, ti: eqOf(q, 'title') || undefined }));
   }
   if (G.phase === 'result') msg.result = G.result;
   if (G.phase === 'lobby') { msg.charId = p.char.id; msg.x = p.char.x; msg.z = p.char.z; msg.yaw = p.char.yaw; }
@@ -273,7 +321,11 @@ function connect(conn) {
       }
       p.host = !!conn.isLocal;
       p.lastSeen = Date.now();
+      // ポイントと買った物：端末に保存してある token（m.w）を読む。なければ新しい財布
+      if (m.w) adoptWallet(p, m.w);
+      if (!p.wallet) p.wallet = walletNew();
       conn.send({ t: 'welcome', pid: p.pid, name: p.name, host: p.host, offline: !!opts.offline });
+      sendWallet(p);
       sendPhase(p);
       broadcastLobby();
       return;
@@ -301,6 +353,15 @@ function handle(p, m) {
   const now = Date.now();
   switch (m.t) {
     case 'name': { const n = cleanName(m.name); if (n) { p.name = n; broadcastLobby(); } break; }
+    case 'buy': onBuy(p, m); break;
+    case 'equip': onEquip(p, m); break;
+    case 'wimport': {
+      // 引きつぎコードを読みこむ：この端末の財布は、コードの財布に置きかわる
+      const w = walletParse(String(m.w || '').trim());
+      if (!w) { p.conn && p.conn.send({ t: 'ev', k: 'walletBad' }); break; }
+      p.wallet = w; sendWallet(p); broadcastLobby();
+      break;
+    }
     case 'ready': if (G.phase === 'lobby') { p.ready = !!m.v; broadcastLobby(); checkStart(); } break;
     case 'quit': quitMatch(p, '試合から抜けた'); break;
     case 'leave': p.left = true; quitMatch(p, '部屋を出た'); break;   // ≡ →「部屋を出る」（このあと接続が切れる）
@@ -675,11 +736,12 @@ function onShoot(p, m, now) {
   }
   for (const n of G.npcs) { const [hx, hz] = histAt(n.id, vt, n.x, n.z); test({ kind: 'npc', n }, hx, hz, now < n.knockUntil); }
   const ex = ox + dx * hitT, ey = oy + dy * hitT, ez = oz + dz * hitT;
-  broadcast({ t: 'ev', k: 'shot', ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez });
+  broadcast({ t: 'ev', k: 'shot', ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez, fx: eqOf(p, 'wf') || undefined, hit: hit ? 1 : 0 });
   if (hit && hit.kind === 'player' && hit.p.role === 'hazmat' && hit.p.god) {
     hit.p.conn && hit.p.conn.send({ t: 'ev', k: 'toast', msg: '撃たれた！（テスト：捕まらない設定）' });
   } else if (hit && hit.kind === 'player' && hit.p.role === 'hazmat') {
     const q = hit.p;
+    if (p.pt) p.pt.catch++;
     setReleasing(q, false, now); q.alive = false; q.enduring = false; q.endureUntil = 0; freeSeat(q);
     // 撃たれた保菌者は、キックされたときのように撃たれた向きへ吹っ飛び、あおむけに倒れる（起き上がらない）
     const hl = Math.hypot(dx, dz) || 1, ux = dx / hl, uz = dz / hl;
@@ -776,6 +838,8 @@ function startCountdown() {
 
 function startGame() {
   G.endsAt = Date.now() + G.settings.time * 1000;
+  G.gameStartAt = Date.now();
+  for (const p of players.values()) ptReset(p);
   log('ゲーム開始');
   setPhase('game');
 }
@@ -790,10 +854,11 @@ function endGame(winner) {
   G.result = {
     winner, practice: !!G.practice,
     list: [...players.values()].filter((p) => p.inGame || p.quit).map((p) => ({
-      name: p.name, role: p.role, sym: p.sym ? SYMPTOMS[p.sym].name : '', alive: p.alive, quit: !!p.quit,
+      name: p.name, role: p.role, sym: p.sym ? SYMPTOMS[p.sym].name : '', alive: p.alive, quit: !!p.quit, ti: eqOf(p, 'title') || undefined,
     })),
   };
   G.phaseEnd = Date.now() + RULES.resultTime * 1000;
+  awardPoints(winner);
   log(`ゲーム終了：${winner === 'hazmat' ? '保菌者の勝ち' : winner === 'watcher' ? '監視員の勝ち' : '中断'}`);
   setPhase('result');
 }
@@ -1253,6 +1318,7 @@ function emitSound(s, x, z, extra = {}) {
 
 function startBurst(p, now) {
   const S = SYMPTOMS[p.sym];
+  if (p.pt && G.phase === 'game') p.pt.burst++;
   setReleasing(p, false, now);
   p.burstUntil = now + S.burst * 1000;
   p.gauge = 100; p.drainLeft = 0; p.releasing = false; p.enduring = false; p.endureUntil = 0; p.drinkStart = 0; p.soberAt = 0;
@@ -1291,6 +1357,22 @@ function updateHazmat(p, dt, now, watchers, frenzy) {
   if (!p.conn && !p.bot) return; // 切断中はゲージを止める
   const S = SYMPTOMS[p.sym];
   const c = p.char;
+  const pt = G.phase === 'game' ? p.pt : null;   // ポイント（試合の間だけ数える）
+  // 監視員の近く（near）・視界の中（seen）。どちらかならゲージ2倍。ポイントは別々に数える（暴発の間も）
+  let near = false, seen = false;
+  for (const w of watchers) {
+    const dx = c.x - w.char.x, dz = c.z - w.char.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= RULES.nearWatcher) near = true;
+    if (!seen && d <= RULES.viewDist) {
+      const ang = Math.atan2(dx, dz);
+      if (Math.abs(angleDiff(ang, w.char.cy)) <= RULES.viewHalfAngle &&
+          !segmentBlocked(w.char.x, w.char.z, c.x, c.z, 1.7)) seen = true;
+    }
+    if (near && seen) break;
+  }
+  const watched = near || seen;
+  if (pt) { pt.alive += dt; if (near) pt.near += dt; if (seen) pt.view += dt; }
   // 酔っぱらいは自販機のドリンクで酔いが抜ける（暴発もここで終わる）
   if (p.soberAt && now >= p.soberAt) {
     p.soberAt = 0; p.gauge = 0;
@@ -1301,17 +1383,6 @@ function updateHazmat(p, dt, now, watchers, frenzy) {
   if (p.releasing && S.maxHold && now - p.relStart > S.maxHold * 1000) setReleasing(p, false, now);
   if (p.enduring && now >= p.endureUntil) endEndure(p, now);
 
-  let watched = false;
-  for (const w of watchers) {
-    const dx = c.x - w.char.x, dz = c.z - w.char.z;
-    const d = Math.hypot(dx, dz);
-    if (d <= RULES.nearWatcher) { watched = true; break; }
-    if (d <= RULES.viewDist) {
-      const ang = Math.atan2(dx, dz);
-      if (Math.abs(angleDiff(ang, w.char.cy)) <= RULES.viewHalfAngle &&
-          !segmentBlocked(w.char.x, w.char.z, c.x, c.z, 1.7)) { watched = true; break; }
-    }
-  }
   let mul = (c.dash ? RULES.dashMul : 1) * (watched ? RULES.watchMul : 1) * (frenzy ? RULES.frenzyMul : 1);
   mul = Math.min(RULES.maxMul, mul);
   // 発散している間は、ゲージは上がらない（症状暴走や監視員の近くでも、発散したぶんだけ減る）
@@ -1322,8 +1393,11 @@ function updateHazmat(p, dt, now, watchers, frenzy) {
   const enduring = now < p.endureUntil;
   let rate = relieving || enduring ? 0 : RULES.gaugeBase * S.rate * mul * (drinkActive(p, now) ? 0.5 : 1);
   rate -= relief;
+  const g0 = p.gauge;
   p.gauge = Math.max(0, Math.min(100, p.gauge + rate * dt));
   if (p.drainLeft > 0) { const d = Math.min(p.drainLeft, p.drainRate * dt); p.drainLeft -= d; p.gauge = Math.max(0, p.gauge - d); }
+  // バレそうな発散：監視員の近く・視界の中で、発散してゲージがへったぶん
+  if (pt && watched && relieving && p.gauge < g0) pt.risky += g0 - p.gauge;
   p.x2 = watched || frenzy; p.mul = mul;
 
   if (p.gauge >= 100 && !enduring) { startBurst(p, now); return; }
@@ -1450,6 +1524,62 @@ function separateBodies() {
   }
 }
 
+// ---- お店：買う・つける（ロビーの間だけ） ----
+function onBuy(p, m) {
+  const it = SHOP_BY_ID[m.id];
+  if (!it || !p.wallet || G.phase !== 'lobby' || p.bot) return;
+  const w = p.wallet;
+  if (w.o.includes(it.id)) return;
+  if (w.p < it.price) { p.conn && p.conn.send({ t: 'ev', k: 'shopNo', id: it.id }); return; }
+  w.p -= it.price; w.o.push(it.id); w.n++;
+  w.e[shopSlot(it)] = it.id;   // 買ったらすぐつける
+  sendWallet(p); broadcastLobby();
+}
+function onEquip(p, m) {
+  if (!p.wallet || G.phase !== 'lobby' || p.bot) return;
+  const w = p.wallet, slot = String(m.slot || '');
+  if (m.id) {
+    const it = SHOP_BY_ID[m.id];
+    if (!it || !w.o.includes(it.id) || shopSlot(it) !== slot) return;
+    w.e[slot] = it.id;
+  } else delete w.e[slot];   // はずす
+  w.n++;
+  sendWallet(p); broadcastLobby();
+}
+
+// ---- ポイント：試合の間に数え（p.pt）、終わったら足す ----
+function ptReset(p) { p.pt = { alive: 0, near: 0, view: 0, risky: 0, burst: 0, catch: 0 }; }
+function awardPoints(winner) {
+  if (winner === 'none') return;   // 中断した試合はポイントなし
+  const now = Date.now(), played = Math.max(0, (now - (G.gameStartAt || now)) / 1000);
+  const humans = [...players.values()].filter((p) => (p.inGame || p.quit) && !p.bot).length;
+  for (const p of players.values()) {
+    if (!p.inGame || p.quit || p.bot || !p.wallet || !p.role) continue;
+    const t = p.pt || {};
+    const rows = [];
+    let k = 1, why = '';
+    if (p.role === 'hazmat') {
+      rows.push(['生きのこった時間', (t.alive || 0) * PTS.aliveRate]);
+      rows.push(['監視員の近くにいた', (t.near || 0) * PTS.nearRate]);
+      rows.push(['監視員の視界に入った', (t.view || 0) * PTS.viewRate]);
+      rows.push(['バレそうな発散', (t.risky || 0) * PTS.riskyRelief]);
+      rows.push([`暴発 ×${t.burst || 0}`, (t.burst || 0) * PTS.burst]);
+      if (p.alive) why = '生きのこった（100%）'; else { k = PTS.caughtK; why = '撃破された（50%）'; }
+    } else {
+      rows.push(['見はった時間', played * PTS.wTime]);
+      rows.push([`撃破 ×${t.catch || 0}`, (t.catch || 0) * PTS.wCatch]);
+      if (winner === 'watcher') why = '勝ち（100%）'; else { k = PTS.wLoseK; why = '負け（75%）'; }
+    }
+    // 1人の練習（ボット相手）は3割。オフライン（ボットだけ）も同じ
+    if (G.practice || humans < 2) { k *= PTS.practiceK; why += '・練習（3割）'; }
+    for (const r of rows) r[1] = Math.round(r[1]);   // 行ごとに丸めて、足すと小計になるように
+    const sum = rows.reduce((a, r) => a + r[1], 0), total = Math.round(sum * k);
+    p.wallet.p += total; p.wallet.n++;
+    p.conn && p.conn.send({ t: 'pts', rows, sum, k, why, total, bal: p.wallet.p });
+    sendWallet(p);
+  }
+}
+
 function sendSnapshots(now) {
   const chars = [];
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -1457,7 +1587,11 @@ function sendSnapshots(now) {
     for (const p of players.values()) {
       if (!p.conn && !p.bot) continue;
       const c = p.char;
-      chars.push([c.id, 'y', r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), c.anim, 0, 1, 0, 0]);
+      const e = [c.id, 'y', r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), c.anim, 0, 1, 0, 0];
+      // 12番目：見た目（お店で買った物）。ロビーでは帽子（試合では送らない。だれがどのキャラか分かってしまうので）
+      const la = eqOf(p, 'la');
+      if (la) e.push(la);
+      chars.push(e);
     }
   } else {
     for (const p of players.values()) {
@@ -1472,8 +1606,11 @@ function sendSnapshots(now) {
         if (now < p.endureUntil) flags |= 1;
         if (bursting) flags |= 2;
       }
-      chars.push([c.id, p.role === 'watcher' ? 'r' : 'y', r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), playerAnim(p, now),
-        Math.round(glow * 100) / 100, Math.round(butt * 100) / 100, Math.round(sway * 100) / 100, flags]);
+      const e = [c.id, p.role === 'watcher' ? 'r' : 'y', r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), playerAnim(p, now),
+        Math.round(glow * 100) / 100, Math.round(butt * 100) / 100, Math.round(sway * 100) / 100, flags];
+      // 監視員の見た目（装備.銃の色）。監視員はだれでも見て分かるので、試合でも送る（保菌者の物は送らない）
+      if (p.role === 'watcher') { const wa = eqOf(p, 'wa'), ws = eqOf(p, 'ws'); if (wa || ws) e.push(wa + '.' + ws); }
+      chars.push(e);
     }
     for (const n of G.npcs) chars.push([n.id, 'y', r2(n.x), 0, r2(n.z), r2(n.yaw), n.anim, 0, 1, 0, 0]);
     // 保菌者とNPCを区別できないように並びを混ぜる

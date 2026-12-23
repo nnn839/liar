@@ -240,10 +240,21 @@ server.on('upgrade', (req, socket) => {
 // ------------------------------------------------------------
 // ゲーム本体（public/core.js をサーバーとオフライン版で共用）。部屋ごとに1つずつ動かす
 // ------------------------------------------------------------
+// ポイントと買った物（財布）の署名。秘密の鍵は環境変数 LIAR_SECRET（なければ Render のサービスの id から作る）。
+//  GitHub は公開なので、鍵をコードに書かない。鍵を変えても前の鍵の署名は読める（WALLET_KEYS の2つ目以降）
+//  同じ Wi-Fi で遊ぶとき（start.bat）は、そのPCの中だけなので決まった鍵（その鍵は Render では使わない）
+const WALLET_KEYS = [process.env.LIAR_SECRET, process.env.RENDER_SERVICE_ID && 'liar-wallet:' + process.env.RENDER_SERVICE_ID].filter(Boolean);
+if (!WALLET_KEYS.length) WALLET_KEYS.push('liar-wallet:local:' + os.hostname());
+const hmac = (key, s) => crypto.createHmac('sha256', key).update(s).digest('base64url').slice(0, 24);
+const walletSign = (s) => hmac(WALLET_KEYS[0], s);
+const walletVerify = (s, sig) => WALLET_KEYS.some((k) => {
+  const a = Buffer.from(hmac(k, s)), b = Buffer.from(String(sig));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+});
 const rooms = new Map();   // 部屋番号 → { code, game, hostToken, emptySince, hostGoneSince }
 function makeRoom(code) {
   const room = { code, game: null, hostToken: null, emptySince: Date.now(), hostGoneSince: 0 };
-  room.game = createGame({ log: (m) => console.log(code ? `[部屋 ${code}] ${m}` : m) });
+  room.game = createGame({ log: (m) => console.log(code ? `[部屋 ${code}] ${m}` : m), sign: walletSign, verify: walletVerify });
   rooms.set(code, room);
   return room;
 }

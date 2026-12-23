@@ -283,6 +283,24 @@ export function signTex(kind) {
     x.fillStyle = '#2b3136'; x.fillRect(0, 0, W, H);
     x.fillStyle = '#7fd3ff'; x.font = `900 76px ${FONT}`; x.fillText('RECORDS', W / 2, 100);
     x.fillStyle = '#fff'; x.font = `800 28px ${FONT}`; x.fillText('SYMPTOM FILES ▼', W / 2, 186);
+  } else if (kind === 'shop') {
+    // ロビーのお店（ポイントで品物を買う）
+    x.fillStyle = '#c8221a'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#f2bd12'; x.fillRect(0, H - 56, W, 56);
+    x.fillStyle = '#fff'; x.font = `900 108px ${FONT}`; x.fillText('SHOP', W / 2, 92);
+    x.fillStyle = '#111'; x.font = `900 30px ${FONT}`; x.fillText('POINTS ▶ ITEMS', W / 2, H - 28);
+  } else if (kind === 'shopscr') {
+    // お店の画面（並んだ品物の絵）
+    x.fillStyle = '#0d1418'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#f2bd12'; x.font = `900 40px ${FONT}`; x.fillText('LIAR STORE', W / 2, 40);
+    const cols = ['#d44a3c', '#7fd3ff', '#f2bd12', '#8fe07a', '#e58ad6', '#ffffff'];
+    for (let i = 0; i < 6; i++) {
+      const cx = 64 + (i % 3) * 192, cy = 120 + Math.floor(i / 3) * 84;
+      x.fillStyle = '#1d2a31'; x.fillRect(cx - 58, cy - 32, 116, 66);
+      x.fillStyle = cols[i]; x.beginPath(); x.arc(cx - 26, cy, 18, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#fff'; x.font = `800 22px ${FONT}`; x.fillText(String(150 * (i + 1)), cx + 22, cy - 6);
+      x.fillStyle = '#9fb3bd'; x.font = `700 15px ${FONT}`; x.fillText('PT', cx + 22, cy + 16);
+    }
   } else if (kind.startsWith('lab')) {
     x.fillStyle = '#2b3136'; x.fillRect(0, 0, W, H);
     x.fillStyle = '#fff'; x.font = `900 110px ${FONT}`; x.fillText(kind.toUpperCase().replace('LAB', 'LAB-'), W / 2, H / 2 + 6);

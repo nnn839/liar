@@ -14,19 +14,21 @@ import {
 import { initAudio, play, setListener, burstMusic, speakHey, rageLoop, fartStart, fartStop, setAmbience, titleMusic, setSoundHook, hearGain, getListener, isMuted } from './audio.js';
 import { ICONS } from './icons.js';
 import { SYMINFO, ROW_ICON } from './symdata.js';
-import { symptomPortrait, crowdPortrait } from './portrait.js';
+import { symptomPortrait, crowdPortrait, shopPortrait } from './portrait.js';
 import { HOWTO } from './howto.js';
 import {
   WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, PRESETS, BOXES, VENDING, BLOCKS, HALF_W, HALF_D, WALL_H, NPC_MIN, NPC_MAX,
-  collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, ZONES, zoneOf,
+  collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, LOBBY_SHOP, ZONES, zoneOf,
   drunkAmount, drunkLurch, sweepCollide, rayWallDist, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
-  MAP_LIST, MAPS, useMap, DECOR, FLYK, segmentBlocked, groundY, hasGround, STAND, standDist,
+  MAP_LIST, MAPS, useMap, DECOR, FLYK, segmentBlocked, groundY, hasGround, STAND, standDist, SHOP, SHOP_CATS, SHOP_BY_ID, shopSlot,
 } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const isTouch = params.has('touch') || matchMedia('(pointer: coarse)').matches;
 const OFFLINE = params.has('offline') || !!window.HL_OFFLINE;
+// ポイントと買った物（サーバーが署名した文字列）を保存する場所。オフライン（ボットだけのテスト）は別の場所（本物を書きかえない）
+const WALLET_KEY = OFFLINE ? 'liar_wallet_off' : 'liar_wallet';
 let reconnectTimer = null, connShowTimer = null, localGame = null;
 const now = () => performance.now();
 // 地面の高さ（草原の丘）。ロビーの部屋はいつも0（ロビーは別の場所）
@@ -199,6 +201,8 @@ function loadTextures() {
   const rep = { repeat: true };
   const jobs = [
     ['l_signs', () => R.texture(labSignsTex())], ['l_decals', () => R.texture(labDecalTex())],   // タイトルの駐車場にも出るので先に
+    // ロビーの看板（部屋に入って最初に見る所なので早めに）
+    ...['lobby', 'setting', 'howto', 'tolab', 'bio', 'disinfect', 'exit', 'staff', 'wash', 'records', 'shop', 'shopscr'].map((k) => ['sign:' + k, () => R.texture(signTex(k))]),
     ['f_back', () => R.texture(backFloorTex(), rep)], ['w_back', () => R.texture(backWallTex(), rep)],
     ['f_hall', () => R.texture(hallFloorTex(), rep)], ['w_hall', () => R.texture(hallWallTex(), rep)],
     ['f_hosp', () => R.texture(hospFloorTex(), rep)], ['w_hosp', () => R.texture(hospWallTex(), rep)],
@@ -221,7 +225,6 @@ function loadTextures() {
     ...[1, 2, 3, 4].map((n) => ['h_lane' + n, () => R.texture(laneTex(n))]),
     ...[0, 1, 2].map((k) => ['h_art' + k, () => R.texture(artTex(k))]),
     ['h_boards', () => R.texture(homeBoardsTex())], ['h_tags', () => R.texture(priceTagsTex())], ['h_arts', () => R.texture(artAtlasTex())],
-    ...['lobby', 'setting', 'howto', 'tolab', 'bio', 'disinfect', 'exit', 'staff', 'wash', 'records'].map((k) => ['sign:' + k, () => R.texture(signTex(k))]),
     // 草原
     ['m_sky', () => R.texture(skyTex())], ['m_grass', () => R.texture(grassTex(), rep)], ['m_asphalt', () => R.texture(asphaltTex(), rep)], ['m_gravel', () => R.texture(gravelTex(), rep)],
     ['m_paver', () => R.texture(paverTex(), rep)], ['m_siding', () => R.texture(sidingTex(), rep)], ['m_shingle', () => R.texture(shingleTex(), rep)], ['m_wallpaper', () => R.texture(wallpaperTex(), rep)],
@@ -3298,6 +3301,9 @@ const LMAT = {
   chair: { c: [0.44, 0.3, 0.2], s: 0.4, h: 40, r: 0.15 },
   book: useTex({ c: [1, 1, 1], s: 0.2, h: 20, r: 0.05, ns: 1, e: [0.12, 0.11, 0.09] }, 'book'),
   bookCover: { c: [0.55, 0.12, 0.1], s: 0.5, h: 40, r: 0.15 },
+  shopBody: { c: [0.62, 0.1, 0.08], s: 0.5, h: 40, r: 0.15 },
+  shopTop: { c: [0.85, 0.64, 0.1], s: 0.7, h: 60, r: 0.2 },
+  shopStripe: { c: [0.95, 0.85, 0.7], s: 0.3, h: 20 },
 };
 const lobbyDraws = [];
 (function buildLobby() {
@@ -3357,6 +3363,16 @@ const lobbyDraws = [];
       const top = new Xf().t(b.x, 1.04, b.z).rx(-0.55);
       add('box', top.clone().s(0.5, 0.03, 0.36), MAT.dark);
       add('quad', top.clone().t(0, 0.02, 0).ry(Math.PI).rx(-Math.PI / 2).s(0.44, 0.31, 1), LMAT.tablet);
+    } else if (b.kind === 'shop') {
+      // ショップ（西の壁ぎわのお店）：赤い台に黄色い天板、奥の壁に光る画面、上に「SHOP」の看板。部屋の中央（+x）を向く
+      const fx = b.x + b.w / 2;   // お店の前の面
+      add('box', new Xf().t(b.x + 0.12, 0.5, b.z).s(0.72, 1.0, b.d), LMAT.shopBody);
+      add('box', new Xf().t(b.x + 0.14, 1.03, b.z).s(0.8, 0.06, b.d + 0.08), LMAT.shopTop);
+      add('box', new Xf().t(fx - 0.24, 0.5, b.z).s(0.02, 0.6, b.d - 0.3), LMAT.shopStripe);
+      add('box', new Xf().t(b.x - 0.38, 1.55, b.z).s(0.12, 1.1, b.d), MAT.dark);
+      add('quad', new Xf().t(b.x - 0.315, 1.55, b.z).ry(Math.PI / 2).s(b.d - 0.16, 0.95, 1), signMat('shopscr'));
+      add('quad', new Xf().t(-LOBBY.hw + 0.008, 2.55, b.z).ry(Math.PI / 2).s(1.7, 0.85, 1), signMat('shop'));
+      for (const sz of [-1, 1]) add('cyl', new Xf().t(b.x + 0.2, 1.06, b.z + sz * 0.55).s(0.12, 0.18, 0.12), LMAT.shopTop);
     } else if (b.kind === 'pedestal') {
       // 準備できた人数の表示台
       add('cyl', new Xf().t(b.x, 0, b.z).s(0.55, 0.9, 0.55), MAT.dark);
@@ -3454,6 +3470,39 @@ function stageFx(c, sym, ts, lights, fx, cam) {
   }
 }
 const CAN_MAT = { c: [0.08, 0.08, 0.09], s: 0.8, h: 60, r: 0.4, ns: 1 };
+// 弾の線（お店の弾のエフェクトで、色・太さ・形が変わる）
+const TRACER_MAT = { wf1: { c: [0.35, 0.8, 1.4], u: 1, a: 0.95 }, wf2: { c: [1.4, 0.55, 0.85], u: 1, a: 0.9 }, wf5: { c: [1.3, 1.45, 1.6], u: 1, a: 1 } };
+function tracerSeg(ax, ay, az, bx, by, bz, w, mat) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.hypot(dx, dy, dz);
+  if (l < 0.001) return;
+  const yaw = Math.atan2(dx, dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  R.draw('box', new Xf().t((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2).ry(yaw).rx(Math.PI / 2 - pitch).s(w, l, w).m, mat);
+}
+function drawTracer(tr, ox, oy, oz, ex, ey, ez, len, t) {
+  const fx = tr.fx;
+  if (fx === 'wf4') {   // にじ：0.8m ごとに色が1周する（銃の後ろから見ても色が分かるように）
+    const n = Math.max(6, Math.min(90, Math.round(len / 0.14)));
+    for (let i = 0; i < n; i++) {
+      const a = i / n, b = (i + 1) / n;
+      tracerSeg(ox + (ex - ox) * a, oy + (ey - oy) * a, oz + (ez - oz) * a, ox + (ex - ox) * b, oy + (ey - oy) * b, oz + (ez - oz) * b, 0.05, { c: HSV(((a * len) / 0.8) % 1, 0.85, 1.3), u: 1, a: 0.95 });
+    }
+    return;
+  }
+  if (fx === 'wf5') {   // いなずま：ジグザグの線（形は撃つたびにちがう）
+    const n = Math.max(4, Math.min(12, Math.round(len / 1.2)));
+    let px = ox, py = oy, pz = oz, sd = tr.seed;
+    const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280 - 0.5; };
+    for (let i = 1; i <= n; i++) {
+      const k = i / n, j = i === n ? 0 : 0.35;
+      const qx = ox + (ex - ox) * k + rnd() * j, qy = oy + (ey - oy) * k + rnd() * j, qz = oz + (ez - oz) * k + rnd() * j;
+      tracerSeg(px, py, pz, qx, qy, qz, 0.035, TRACER_MAT.wf5);
+      px = qx; py = qy; pz = qz;
+    }
+    return;
+  }
+  tracerSeg(ox, oy, oz, ex, ey, ez, fx === 'wf1' ? 0.022 : fx === 'wf2' ? 0.045 : 0.035, TRACER_MAT[fx] || MAT.tracer);
+  if (fx === 'wf1') tracerSeg(ox, oy, oz, ex, ey, ez, 0.07, { c: [0.1, 0.35, 0.8], u: 1, a: 0.35 });   // まわりの光
+}
 function drawStageFx(fx, camPos) {
   for (const b of fx.balls) {
     R.draw('cyl', new Xf().t(b.x, b.y + 0.2, b.z).s(0.02, Math.max(0.6, (hasGround() ? b.y + 1.4 : WALL_H) - b.y - 0.2), 0.02).m, MAT.dark);
@@ -3618,7 +3667,7 @@ function connect() {
     const h = localGame.connect(conn);
     S.ws = { readyState: 1, send: (str) => h.onMessage(str), close() {} };
     S.connected = true; S.needPos = true;
-    S.ws.send(JSON.stringify({ t: 'hello', token, name: S.name }));
+    S.ws.send(JSON.stringify({ t: 'hello', token, name: S.name, w: storeGet(WALLET_KEY) || undefined }));
     return;
   }
   let q = params.has('guest') ? '?guest=1' : '';
@@ -3635,7 +3684,7 @@ function connect() {
   ws.onopen = () => {
     S.connected = true; S.needPos = true; netReset();
     $('connScreen').classList.add('hidden');
-    ws.send(JSON.stringify({ t: 'hello', token, name: S.name }));
+    ws.send(JSON.stringify({ t: 'hello', token, name: S.name, w: storeGet(WALLET_KEY) || undefined }));
   };
   ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onMessage(m); };
   ws.onclose = () => {
@@ -3691,6 +3740,8 @@ function onMessage(m) {
     case 'lobby': S.lobby = m; renderLobby(); break;
     case 'phase': netFlush(); onPhase(m); break;
     case 'me': S.me = m.me || {}; break;
+    case 'wallet': onWallet(m); break;
+    case 'pts': S.lastPts = m; renderResultPts(); break;
     case 'snap': onSnapMsg(m); break;
     case 'po': onPong(m); break;
     case 'ev': onEvent(m); break;
@@ -3720,6 +3771,7 @@ function onPhase(m) {
     held.dash = false;
     L.burstUntil = 0; L.drinkUntil = 0; L.relHold = false; L.saluteUntil = 0; L.knock = null; L.stam = 1; L.tired = false; held.dash = false;
     L.relLv = 0; L.selLv = 0; L.qPending = false; L.endureHeld = false; L.kickUntil = 0; L.stumbleUntil = 0; L.ragdollUntil = 0; L.ragdoll = null; L.flyUntil = 0;
+    if (m.phase === 'prep' || m.phase === 'countdown') S.lastPts = null;   // 前の試合のポイントは出さない
     if (m.phase === 'countdown') {
       L.introStart = now(); startCountdown(m.endsIn ?? (RULES.countdownLead + RULES.countdown) * 1000, !!m.inGame);
       if (m.role === 'watcher') L.camPitch = 0.1;   // 一人称になったときの目線（まっすぐ少し下）
@@ -3855,6 +3907,7 @@ function onSnap(m) {
     ch.type = type; ch.tx = x; ch.ty = y; ch.tz = z; ch.tyaw = yaw;
     if (ch.anim !== anim) { ch.anim = anim; ch.animStart = t; }
     ch.glow = glow; ch.butt = butt; ch.sway = sway; ch.flags = flags;
+    ch.lk = a[11] || '';   // お店で買った見た目（ロビーの帽子・監視員の装備と銃の色）
     seen.add(id);
   }
   for (const id of [...S.chars.keys()]) if (!seen.has(id)) S.chars.delete(id);
@@ -3906,9 +3959,17 @@ function onEvent(m) {
       const mine = fpMode() && L.muzzle && Math.hypot(m.ox - L.x, m.oz - L.z) < 1.2;
       if (mine) gunKick = 1;
       const o = mine ? L.muzzle : [m.ox, m.oy, m.oz];
-      S.tracers.push({ o, e: [m.ex, m.ey, m.ez], until: t + 160 });
-      emit('spark', o[0], o[1], o[2], 8, { speed: 1.5, life: 0.18, size: mine ? 0.04 : 0.07, col: [1, 0.75, 0.3], abs: 1 });
+      // 弾のエフェクト（お店の品物 m.fx）：線の色・形と、当たった所の火花
+      const fx = SHOP_BY_ID[m.fx] ? m.fx : '';
+      const FXC = { wf1: [0.25, 0.72, 1], wf2: [1, 0.42, 0.68], wf5: [0.75, 0.9, 1] };
+      const sc = FXC[fx] || [1, 0.75, 0.3];
+      S.tracers.push({ o, e: [m.ex, m.ey, m.ez], until: t + (fx ? 240 : 160), fx, seed: Math.random() * 1000 });
+      emit('spark', o[0], o[1], o[2], 8, { speed: 1.5, life: 0.18, size: mine ? 0.04 : 0.07, col: sc, abs: 1 });
       emit('dust', m.ex, m.ey, m.ez, 4, { speed: 0.8, life: 0.6, size: 0.06, grow: 2, abs: 1 });
+      if (fx === 'wf1' || fx === 'wf5') emit('spark', m.ex, m.ey, m.ez, 14, { speed: 2.2, life: 0.35, size: 0.06, col: sc, abs: 1 });
+      if (fx === 'wf2') emit('spark', m.ex, m.ey, m.ez, 22, { speed: 1.2, life: 0.9, size: 0.11, col: sc, vy: 0.8, abs: 1 });
+      if (fx === 'wf3') emit('confetti', m.ex, m.ey, m.ez, 36, { speed: 2.4, life: 1.8, size: 0.06, g: 3, vy: 1.6, spread: 0.3, abs: 1 });
+      if (fx === 'wf4') for (let i = 0; i < 6; i++) emit('spark', m.ex, m.ey, m.ez, 4, { speed: 1.8, life: 0.5, size: 0.07, col: HSV(i / 6, 0.85, 1), abs: 1 });
       play('gun', m.ox, m.oz, { near: 8, far: 60, minGain: 0.3 });
       break;
     }
@@ -3946,6 +4007,8 @@ function onEvent(m) {
     case 'seat': L.seat = m.seat; L.x = m.x; L.z = m.z; L.yaw = m.yaw; L.seatFace = m.yaw; L.y = 0; L.vy = 0; L.standFrom = null; L.standUntil = 0; break;
     case 'drink': L.drinkUntil = t + m.dur; L.yaw = m.yaw; L.saluteUntil = 0; break;
     case 'toast': toast(m.msg); break;
+    case 'shopNo': if (shopOpen()) shopMsg('ポイントが足りません', true); break;
+    case 'walletBad': wcodeWait = false; if (wcodeOpen()) wcodeHint('コードがちがいます。全部コピーできているか確かめてください', true); break;
     default: break;
   }
 }
@@ -3964,7 +4027,7 @@ function typing() {
 }
 // 遊び方・症状記録・メニュー・設定・ボタン配置の画面を開いているか（開いている間はゲームの操作キーを受けつけない）
 function uiOpen() {
-  return howtoOpen() || recordOpen() || menuOpen() || optOpen() || layoutEditing || !$('settingsModal').classList.contains('hidden') || titleOn();
+  return howtoOpen() || recordOpen() || menuOpen() || optOpen() || layoutEditing || !$('settingsModal').classList.contains('hidden') || titleOn() || shopOpen() || wcodeOpen();
 }
 window.addEventListener('keydown', (e) => {
   if (typing() && e.code !== 'Escape') return;
@@ -3989,7 +4052,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyV': if (S.phase === 'lobby' && S.welcomed && !$('readyBar').classList.contains('hidden')) toggleWatcher(); break;
     case 'KeyT': if (S.phase === 'lobby' && S.welcomed) { e.preventDefault(); openChat(); } break;   // ロビーのチャット
     case 'Escape':
-      if (howtoOpen()) closeHowto(); else if (recordOpen()) closeRecord(); else if (optOpen()) closeOpt(); else if (menuOpen()) closeMenu();
+      if (wcodeOpen()) closeWCode(); else if (shopOpen()) closeShop(); else if (howtoOpen()) closeHowto(); else if (recordOpen()) closeRecord(); else if (optOpen()) closeOpt(); else if (menuOpen()) closeMenu();
       else if (!$('settingsModal').classList.contains('hidden')) closeSettings();
       else if (titleOn()) { if (!$('namePanel').classList.contains('hidden')) nameBack(); else closeTitlePanels(); }
       break;
@@ -4553,6 +4616,7 @@ function actionInfo() {
     if (Math.hypot(L.x - LOBBY_PC.ax, L.z - LOBBY_PC.az) < 1.5) return { label: '設定', kind: 'pc' };
     if (Math.hypot(L.x - LOBBY_BOOK.ax, L.z - LOBBY_BOOK.az) < 1.4) return { label: '遊び方', kind: 'book' };
     if (Math.hypot(L.x - LOBBY_TABLET.ax, L.z - LOBBY_TABLET.az) < 1.3) return { label: '記録', kind: 'rec' };
+    if (Math.hypot(L.x - LOBBY_SHOP.ax, L.z - LOBBY_SHOP.az) < 1.4) return { label: 'ショップ', kind: 'shop' };
     return null;
   }
   if (S.phase !== 'game' || S.role !== 'hazmat') return null;
@@ -4567,6 +4631,7 @@ function doAction() {
   if (a.kind === 'pc') { openSettings(); return; }
   if (a.kind === 'book') { openHowto(); return; }
   if (a.kind === 'rec') { openRecord(); return; }
+  if (a.kind === 'shop') { openShop(); return; }
   if (a.kind === 'stand') { standUp(); return; }
   if (a.kind === 'vend') { if (a.off) toast('まだ飲めません'); else send({ t: 'vend' }); return; }
   send({ t: 'sit' });
@@ -5038,7 +5103,7 @@ function drawViewGun(cam, t, dt) {
   const g = new Xf().t(cam.pos[0], cam.pos[1], cam.pos[2]).ry(L.camYaw).rx(L.camPitch)
     .t(-G.x + sway, -G.y + bob - 0.2 * (1 - gin), G.z - k * 0.05).ry(G.yaw).rx(G.pitch - k * 0.1 + 0.5 * (1 - gin)).s(G.sc);
   R.clearDepth();
-  drawTranqGun(R, g, true);
+  drawTranqGun(R, g, true, S.wallet && S.wallet.e.ws);   // 銃の色（お店）
   // 銃口の位置（弾の線はここから出す）
   const mz = g.clone().t(0, 0, GUN_MUZZLE).m;
   L.muzzle = [mz[12], mz[13], mz[14]];
@@ -5171,10 +5236,10 @@ function frame() {
       if (mine) {
         c = Object.assign({}, ch, { x: L.x, y: L.y, z: L.z, yaw: L.yaw });
         c.anim = myDisplayAnim(ch);
-        c.animT = (t - myAnimStart) / 1000;
+        c.animT = Math.max(0, (t - myAnimStart) / 1000);
         c.clapAge = L.lastClap ? (t - L.lastClap) / 1000 : undefined;
       } else {
-        c.animT = (t - ch.animStart) / 1000;
+        c.animT = Math.max(0, (t - ch.animStart) / 1000);   // スナップショットはこのフレームの時刻より少しあとに入ることがある（マイナスにしない）
         if (clapAt.has(ch.id)) c = Object.assign({}, ch, { animT: c.animT, clapAge: (t - clapAt.get(ch.id)) / 1000 });
       }
       // ふらつきなどに使う時計（自分は移動のよろけと合わせる）
@@ -5282,6 +5347,7 @@ function frame() {
     R.draw('disc', new Xf().t(LOBBY_PC.ax, 0.02, LOBBY_PC.az).s(1.5 * pulse, 1, 1.5 * pulse).m, LMAT.marker);
     R.draw('disc', new Xf().t(LOBBY_BOOK.ax, 0.02, LOBBY_BOOK.az).s(1.3 * pulse, 1, 1.3 * pulse).m, LMAT.marker);
     R.draw('disc', new Xf().t(LOBBY_TABLET.ax, 0.02, LOBBY_TABLET.az).s(1.2 * pulse, 1, 1.2 * pulse).m, LMAT.marker);
+    R.draw('disc', new Xf().t(LOBBY_SHOP.ax, 0.02, LOBBY_SHOP.az).s(1.3 * pulse, 1, 1.3 * pulse).m, LMAT.marker);
     R.blend(false);
   } else if (outdoor) drawTowerClock(); else drawClockHands();
   if (showWorld) {
@@ -5313,8 +5379,7 @@ function frame() {
       const [ox, oy, oz] = tr.o, [ex, ey, ez] = tr.e;
       const dx = ex - ox, dy = ey - oy, dz = ez - oz, len = Math.hypot(dx, dy, dz);
       if (len < 0.01) continue;
-      const yaw = Math.atan2(dx, dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
-      R.draw('box', new Xf().t((ox + ex) / 2, (oy + ey) / 2, (oz + ez) / 2).ry(yaw).rx(Math.PI / 2 - pitch).s(0.035, len, 0.035).m, MAT.tracer);
+      drawTracer(tr, ox, oy, oz, ex, ey, ez, len, t);
     }
     if (fp) { R.blend(false); drawViewGun(cam, t, dt); }   // 一人称の銃はいちばん最後に、いつも手前に
   }
@@ -5502,8 +5567,9 @@ function tagFor(id) {
     const el = document.createElement('div'); el.className = 'nTag';
     const bub = document.createElement('div'); bub.className = 'bub'; bub.style.display = 'none';
     const nm = document.createElement('div'); nm.className = 'nm';
-    el.append(bub, nm); $('nameTags').appendChild(el);
-    g = { el, nm, bub, name: null, text: '', cls: 'nTag' };
+    const ti = document.createElement('div'); ti.className = 'ti'; ti.style.display = 'none';   // 称号（お店で買った物）
+    el.append(bub, ti, nm); $('nameTags').appendChild(el);
+    g = { el, nm, bub, ti, title: '', name: null, text: '', cls: 'nTag' };
     TAGS.set(id, g);
   }
   return g;
@@ -5511,9 +5577,9 @@ function tagFor(id) {
 function tagList() {
   const out = [];
   if (S.phase === 'lobby' && S.welcomed && S.lobby) {
-    for (const p of S.lobby.players) if (p.cid && p.conn) out.push({ id: p.cid, name: p.name, cls: p.cid === S.myId ? 'me' : '' });
+    for (const p of S.lobby.players) if (p.cid && p.conn) out.push({ id: p.cid, name: p.name, ti: p.ti, cls: p.cid === S.myId ? 'me' : '' });
   } else if ((S.phase === 'game' || S.phase === 'countdown') && S.inGame && S.team) {
-    for (const p of S.team) out.push({ id: p.id, name: p.name, cls: 'mate' });
+    for (const p of S.team) out.push({ id: p.id, name: p.name, ti: p.ti, cls: 'mate' });
   }
   return out;
 }
@@ -5541,6 +5607,8 @@ function updateNameTags(vp, cam, t) {
     const g = tagFor(w.id);
     seen.add(w.id);
     if (g.name !== w.name) { g.name = w.name; g.nm.textContent = w.name; }
+    const ttl = titleName(w.ti);
+    if (g.title !== ttl) { g.title = ttl; g.ti.textContent = ttl; g.ti.style.display = ttl ? '' : 'none'; }
     const cls = 'nTag' + (w.cls ? ' ' + w.cls : '');
     if (g.cls !== cls) { g.cls = cls; g.el.className = cls; }
     const b = game ? null : BUBBLES.get(w.id);
@@ -5747,7 +5815,7 @@ function startPlay(create, code = '') {
   enterSlowTimer = setTimeout(() => { if (titleEntering) setTitleStatus('サーバーに接続しています…（しばらく使われていないと、起きるまで1分ほどかかります）'); }, 2500);
   if (!ROOMS) {
     S.needPos = true;
-    if (S.ws && S.ws.readyState === 1) send({ t: 'hello', token, name: S.name });
+    if (S.ws && S.ws.readyState === 1) send({ t: 'hello', token, name: S.name, w: storeGet(WALLET_KEY) || undefined });
     else { roomStop = false; connect(); }
     return;
   }
@@ -6423,9 +6491,118 @@ function renderResult() {
     $('resultSub').textContent = quitN && !hzLeft ? '保菌者がいなくなった' : quitN && !wLeft ? '監視員がいなくなった' : hz ? '時間切れまで逃げ切った' : '保菌者を全員確保した';
   }
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  $('resultList').innerHTML = r.list.map((p) => `<li><span class="n">${esc(p.name)}</span>` +
+  $('resultList').innerHTML = r.list.map((p) => `<li><span class="n">${esc(p.name)}${p.ti ? `<i class="rTi">${esc(titleName(p.ti))}</i>` : ''}</span>` +
     (p.role === 'watcher' ? '<span class="tag w">監視員</span>' : `<span class="tag">${esc(p.sym)}</span>`) +
     (p.quit ? '<span class="tag off">途中で抜けた</span>' : p.role === 'watcher' ? '' : p.alive ? '<span class="tag ok">逃げ切り</span>' : '<span class="tag off">確保</span>') + '</li>').join('');
+  renderResultPts();
+}
+
+// ------------------------------------------------------------
+// ポイントとショップ（ロビーのお店）
+// ------------------------------------------------------------
+//  ポイントと買った物はサーバーが署名した文字列（S.wallet.w）で、端末に保存する（WALLET_KEY）。部屋に入るとサーバーへ送る。
+//  買う・つける・はずすはサーバーに頼み、返ってきた財布（'wallet'）で画面を作りなおす。ロビーの間だけ
+S.wallet = { p: 0, o: [], e: {}, w: '' };
+const titleName = (id) => (id && SHOP_BY_ID[id] ? SHOP_BY_ID[id].name : '');
+function onWallet(m) {
+  if (m.w) storeSet(WALLET_KEY, m.w);
+  S.wallet = { p: m.p || 0, o: m.o || [], e: m.e || {}, w: m.w || '' };
+  if (wcodeWait) { wcodeWait = false; wcodeHint('読みこみました'); }
+  if (shopOpen()) renderShop();
+  if (wcodeOpen()) renderWCode();
+  if (S.phase === 'result') renderResultPts();
+}
+let shopCat = 'title', shopMsgTimer = 0;
+const PREV = new Map();   // 品物の絵（id → 画像のアドレス）
+function shopOpen() { return !$('shopPanel').classList.contains('hidden'); }
+function openShop() {
+  if (document.pointerLockElement) { suppressMenu = true; try { document.exitPointerLock(); } catch { /* */ } }
+  $('shopPanel').classList.remove('hidden');
+  $('shopMsg').textContent = '';
+  renderShop();
+}
+function closeShop() { $('shopPanel').classList.add('hidden'); }
+function shopMsg(text, err) {
+  const el = $('shopMsg');
+  el.textContent = text; el.classList.toggle('err', !!err);
+  clearTimeout(shopMsgTimer); shopMsgTimer = setTimeout(() => { el.textContent = ''; }, 3500);
+}
+function renderShop() {
+  const w = S.wallet, lobby = S.phase === 'lobby';
+  $('shopPts').textContent = Math.max(0, w.p).toLocaleString();
+  $('shopTabs').innerHTML = SHOP_CATS.map((c) => `<button data-c="${c.id}" class="${c.id === shopCat ? 'on' : ''}">${c.name}</button>`).join('');
+  $('shopTabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { shopCat = b.dataset.c; renderShop(); }; });
+  const cat = SHOP_CATS.find((c) => c.id === shopCat);
+  $('shopNote').textContent = cat.note + (lobby ? '' : '（買う・つけるはロビーで）');
+  const list = $('shopList');
+  list.innerHTML = '';
+  for (const it of SHOP.filter((q) => q.cat === shopCat)) {
+    const own = w.o.includes(it.id), on = w.e[shopSlot(it)] === it.id;
+    const el = document.createElement('div');
+    el.className = 'shopItem' + (own ? ' own' : '') + (on ? ' on' : '');
+    const pv = document.createElement('div'); pv.className = 'siPrev';
+    if (it.cat === 'title') pv.innerHTML = `<span class="siTitle"></span>`, pv.firstChild.textContent = it.name;
+    else if (it.cat === 'wf') pv.innerHTML = `<span class="siFx ${it.id}"></span>`;
+    else {
+      const img = document.createElement('img'); img.alt = '';
+      pv.appendChild(img);
+      const u = PREV.get(it.id);
+      if (u) img.src = u;
+      else setTimeout(() => { const url = shopPortrait(it.cat, it.id); if (url) { PREV.set(it.id, url); img.src = url; } }, 0);
+    }
+    const tx = document.createElement('div'); tx.className = 'siTxt';
+    const nm = document.createElement('b'); nm.textContent = it.name;
+    const pr = document.createElement('span'); pr.textContent = on ? 'つけている' : own ? '持っている' : `${it.price.toLocaleString()} pt`;
+    tx.append(nm, pr);
+    const bt = document.createElement('button'); bt.className = 'pBtn siBtn' + (own ? '' : ' red');
+    bt.textContent = on ? 'はずす' : own ? 'つける' : '買う';
+    bt.disabled = !lobby || (!own && w.p < it.price);
+    bt.onclick = () => {
+      if (!own) { if (w.p < it.price) { shopMsg('ポイントが足りません', true); return; } send({ t: 'buy', id: it.id }); shopMsg(`「${it.name}」を買いました（つけました）`); }
+      else if (on) send({ t: 'equip', slot: shopSlot(it), id: null });
+      else send({ t: 'equip', slot: shopSlot(it), id: it.id });
+    };
+    el.append(pv, tx, bt);
+    list.appendChild(el);
+  }
+}
+$('shopClose').addEventListener('click', closeShop);
+$('shopCode').addEventListener('click', () => openWCode());
+// 引きつぎコード：この端末の財布の文字列を見せてコピー／別の端末のコードを読みこむ
+function wcodeOpen() { return !$('wcodePanel').classList.contains('hidden'); }
+function openWCode() { $('wcodePanel').classList.remove('hidden'); $('wcodeIn').value = ''; $('wcodeHint').textContent = ''; renderWCode(); }
+function closeWCode() { $('wcodePanel').classList.add('hidden'); }
+function renderWCode() {
+  $('wcodeOut').value = S.wallet.w || '';
+  $('wcodeNow').textContent = `この端末：${Math.max(0, S.wallet.p).toLocaleString()} pt・品物 ${S.wallet.o.length}こ`;
+}
+function wcodeHint(text, err) { const el = $('wcodeHint'); el.textContent = text; el.classList.toggle('err', !!err); }
+$('wcodeCopy').addEventListener('click', async () => {
+  const v = S.wallet.w || '';
+  if (!v) return;
+  try { await navigator.clipboard.writeText(v); wcodeHint('コピーしました。メモ帳などに貼って保存してください'); }
+  catch { const ta = $('wcodeOut'); ta.focus(); ta.select(); try { document.execCommand('copy'); wcodeHint('コピーしました'); } catch { wcodeHint('長押しして「コピー」を選んでください'); } }
+});
+$('wcodeLoad').addEventListener('click', () => {
+  const v = $('wcodeIn').value.trim();
+  if (!v) { wcodeHint('コードを貼りつけてください', true); return; }
+  wcodeWait = true; send({ t: 'wimport', w: v });
+  wcodeHint('読みこんでいます…');
+});
+let wcodeWait = false;
+$('wcodeBack').addEventListener('click', closeWCode);
+// 試合のあと：もらったポイントの内訳（結果の画面）
+function renderResultPts() {
+  const box = $('resultPts'), m = S.lastPts;
+  if (!box) return;
+  const on = !!m && S.phase === 'result';
+  box.classList.toggle('hidden', !on);
+  box.parentElement.classList.toggle('hasPts', on);
+  if (!on) return;
+  const rows = m.rows.filter((r) => r[1] > 0 || /暴発|撃破/.test(r[0]) === false);
+  box.innerHTML = `<div class="ptsHead"><span>獲得ポイント</span><b>+${m.total.toLocaleString()} pt</b></div>` +
+    `<ul>${rows.map((r) => `<li><span>${r[0]}</span><b>${r[1].toLocaleString()}</b></li>`).join('')}</ul>` +
+    `<div class="ptsFoot"><span>${m.why}</span><span>所持 ${Math.max(0, S.wallet.p).toLocaleString()} pt</span></div>`;
 }
 
 // ------------------------------------------------------------
@@ -6436,6 +6613,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

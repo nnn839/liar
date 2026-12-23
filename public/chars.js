@@ -763,6 +763,7 @@ function beatSmall(P, t) {
 //  part：'upper' なら上半身だけ（歩きながら）
 const DANCE_MOVES = [['dance_twist', 0.4], ['dance_chicken', 0.0], ['dance_cabbage', 0.8]];
 function danceMove(P, t, A, part) {
+  t = Math.max(0, t || 0);   // 通信のゆれで始まる前の時刻（マイナス）が来ても止まらないように
   const sp = A > 1 ? 1.2 : 1, m = Math.floor(t / 2), u = t - m * 2;
   const [nm, f0] = DANCE_MOVES[m % 3];
   if (m > 0 && u < 0.3) {
@@ -1158,8 +1159,136 @@ export function drawChar(R, ch, time, lod = 0) {
     if ((side < 0 && P.fingR) || (side > 0 && P.fingL)) R.draw('cyl', el.clone().t(0, WRIST - 0.17, 0.0).s(0.035, 0.15, 0.035).m, BLACK);
     if (P.can && side < 0) R.draw('cyl', el.clone().t(0, WRIST - 0.08, -0.05).s(0.08, 0.14, 0.08).m, CAN);
   }
+  // お店で買った見た目（ch.lk）：ロビーの帽子（'la1'）、監視員の装備と銃の色（'wa2.ws5'。どちらかは空のことも）
+  let skin = '';
+  if (ch.lk) {
+    const [acc, s] = String(ch.lk).split('.');
+    if (acc) drawShopAcc(R, acc, head, torso, time, low);
+    skin = s || '';
+  }
   // 監視員の銃：一人称の画面の銃と同じ麻酔銃を、胸の前に両手で構える（胴にくっつけて描くので、腕と一緒に動く）
-  if (armed && ch.anim !== 'ragdoll') drawTranqGun(R, xs[13].clone().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).ry(GUN_YAW).rx(GUN_TILT).s(GUN_HOLD), detail);
+  if (armed && ch.anim !== 'ragdoll') drawTranqGun(R, xs[13].clone().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).ry(GUN_YAW).rx(GUN_TILT).s(GUN_HOLD), detail, skin);
+}
+// ---- お店で買った見た目 ----
+// 帽子・装備の素材
+const ACC = {
+  pink: { c: [0.95, 0.32, 0.58], s: 0.4, h: 30 },
+  white: { c: [0.95, 0.95, 0.93], s: 0.3, h: 20 },
+  yellow: { c: [0.98, 0.78, 0.14], s: 0.5, h: 40 },
+  black: { c: [0.04, 0.04, 0.05], s: 0.7, h: 70, r: 0.2 },
+  earPink: { c: [0.95, 0.56, 0.66], s: 0.2, h: 16 },
+  red: { c: [0.78, 0.07, 0.06], s: 0.8, h: 70, r: 0.2 },
+  gold: { c: [0.86, 0.62, 0.16], s: 1.5, h: 140, r: 0.7 },
+  halo: { c: [1, 0.88, 0.45], e: [0.75, 0.6, 0.2], s: 1.0, h: 60 },
+  leaf: { c: [0.18, 0.5, 0.2], s: 0.3, h: 20 },
+  navy: { c: [0.05, 0.07, 0.17], s: 0.5, h: 40 },
+  silver: { c: [0.62, 0.64, 0.68], s: 1.3, h: 120, r: 0.55 },
+  tank: { c: [0.9, 0.78, 0.12], s: 1.0, h: 90, r: 0.3 },
+  gemR: { c: [0.85, 0.05, 0.1], e: [0.2, 0, 0.02], s: 1.6, h: 160, r: 0.6 },
+  gemB: { c: [0.1, 0.25, 0.9], e: [0, 0.04, 0.2], s: 1.6, h: 160, r: 0.6 },
+};
+const FLOWER = [[0.98, 0.55, 0.7], [1, 0.92, 0.3], [0.95, 0.95, 0.95], [0.75, 0.55, 0.98], [1, 0.6, 0.3]];
+// 頭の大きさ：フードは頭の骨のまわりの だ円（横 0.188・たて 0.238・前 0.2 に HEAD_K をかけた大きさ）
+const HTOP = 0.245 * HEAD_K, HSIDE = 0.188 * HEAD_K;
+// ヘッドホン（バンドと耳あて）。mic：監視員のヘッドセット（口の前へのびるマイク）
+function headphones(R, head, cup, band, SPH, mic) {
+  for (let i = 0; i <= 8; i++) {   // 頭の上をこえるバンド（小さな箱を弧に並べる）
+    const a = -Math.PI / 2 + (i / 8) * Math.PI, rx = HSIDE + 0.025, ry = HTOP - 0.005;
+    R.draw('box', head.clone().t(Math.sin(a) * rx, Math.cos(a) * ry * 0.95 - 0.005, -0.005).rz(-a).s(0.03, 0.026, 0.035).m, band);
+  }
+  for (const sd of [1, -1]) {
+    const f = head.clone().t(sd * (HSIDE + 0.012), -0.01, 0.0).rz(Math.PI / 2);
+    R.draw('cyl', f.clone().t(0, -0.035 * sd - 0.015, 0).s(0.095, 0.04, 0.095).m, cup);
+    R.draw('cyl', f.clone().t(0, sd > 0 ? 0.005 : -0.03, 0).s(0.075, 0.025, 0.075).m, band);
+  }
+  if (mic) {
+    const m = head.clone().t(HSIDE + 0.03, -0.035, 0.02).ry(-0.55).rx(0.35);
+    R.draw('cyl', m.clone().rx(Math.PI / 2).s(0.012, 0.14, 0.012).m, band);
+    R.draw(SPH, m.clone().t(0, 0, 0.145).s(0.032).m, cup);
+  }
+}
+function drawShopAcc(R, id, head, torso, time, low) {
+  const SPH = low ? 'sphereLo' : 'sphere';
+  switch (id) {
+    case 'la1': {   // パーティー帽：ピンクの円すいに黄色い帯、てっぺんに白いぽんぽん
+      const f = head.clone().t(0.015, HTOP - 0.03, -0.012).rz(-0.2).rx(-0.08);
+      R.draw('cone', f.clone().s(0.14, 0.23, 0.14).m, ACC.pink);
+      R.draw('cyl', f.clone().t(0, 0.02, 0).s(0.126, 0.022, 0.126).m, ACC.yellow);
+      R.draw(SPH, f.clone().t(0, 0.235, 0).s(0.05).m, ACC.white);
+      break;
+    }
+    case 'la2':   // ねこみみ：黒い三角の耳、内側はピンク
+      for (const sd of [1, -1]) {
+        const f = head.clone().t(sd * 0.075, HTOP - 0.035, -0.01).rz(-sd * 0.38);
+        R.draw('cone', f.clone().s(0.1, 0.11, 0.055).m, ACC.black);
+        R.draw('cone', f.clone().t(0, 0.012, 0.018).s(0.06, 0.075, 0.025).m, ACC.earPink);
+      }
+      break;
+    case 'la3': headphones(R, head, ACC.red, ACC.black, SPH, false); break;   // ヘッドホン（赤い耳あて）
+    case 'la4': {   // 花かんむり：頭の上のほうを花と葉でひとまわり
+      const y = 0.13 * HEAD_K, rx = 0.165 * HEAD_K, rz = 0.18 * HEAD_K;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2, x = Math.sin(a) * rx, z = Math.cos(a) * rz - 0.012;
+        R.draw(SPH, head.clone().t(x, y, z).ry(a).s(0.05, 0.022, 0.03).m, ACC.leaf);
+        if (i % 2 === 0) R.draw(SPH, head.clone().t(x * 1.04, y + 0.008, z * 1.04).s(0.042).m, { c: FLOWER[(i / 2) % FLOWER.length], s: 0.3, h: 20 });
+      }
+      break;
+    }
+    case 'la5': {   // 天使の輪：頭の上にうかぶ光る輪（少しゆれる）
+      const y = HTOP + 0.075 + 0.008 * Math.sin(time * 2.2);
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2;
+        R.draw(SPH, head.clone().t(Math.sin(a) * 0.105, y, Math.cos(a) * 0.105 - 0.01).s(0.034, 0.024, 0.034).m, ACC.halo);
+      }
+      break;
+    }
+    case 'la6': {   // 王冠：金の輪にとがった先と、赤と青の宝石
+      const f = head.clone().t(0, HTOP - 0.045, -0.01);
+      R.draw('cyl', f.clone().s(0.17, 0.05, 0.17).m, ACC.gold);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        R.draw('cone', f.clone().t(Math.sin(a) * 0.072, 0.048, Math.cos(a) * 0.072).s(0.045, 0.06, 0.045).m, ACC.gold);
+        R.draw(SPH, f.clone().t(Math.sin(a) * 0.087, 0.026, Math.cos(a) * 0.087).s(0.022).m, i % 2 ? ACC.gemB : ACC.gemR);
+      }
+      break;
+    }
+    case 'wa1': headphones(R, head, ACC.black, ACC.black, SPH, true); break;   // ヘッドセット（黒・マイクつき）
+    case 'wa2': {   // 警察帽：紺の帽子に黒いつばと金のバッジ
+      const f = head.clone().t(0, HTOP - 0.05, -0.005).rx(-0.08);
+      R.draw('cyl', f.clone().s(0.25, 0.06, 0.26).m, ACC.navy);
+      R.draw('cyl', f.clone().t(0, 0.055, -0.008).s(0.29, 0.03, 0.3).m, ACC.navy);
+      R.draw('cyl', f.clone().t(0, 0.015, 0).s(0.255, 0.012, 0.265).m, ACC.black);
+      R.draw('box', f.clone().t(0, 0.004, 0.14).rx(0.3).s(0.2, 0.012, 0.085).m, ACC.black);
+      R.draw('box', f.clone().t(0, 0.05, 0.142).s(0.04, 0.04, 0.008).m, ACC.gold);
+      break;
+    }
+    case 'wa3': {   // アンテナ：頭の上に細い棒、先の赤い玉が点滅
+      const f = head.clone().t(0.035, HTOP - 0.01, -0.03).rz(-0.08);
+      R.draw('cyl', f.clone().s(0.012, 0.24, 0.012).m, ACC.silver);
+      R.draw('cyl', f.clone().s(0.035, 0.02, 0.035).m, ACC.black);
+      const on = Math.sin(time * 6) > 0 ? 1 : 0.15;
+      R.draw(SPH, f.clone().t(0, 0.25, 0).s(0.045).m, { c: [0.9, 0.1, 0.08], e: [1.4 * on, 0.1 * on, 0.06 * on], s: 1, h: 80 });
+      break;
+    }
+    case 'wa4':   // 酸素ボンベ：背中の背負い板の外に、黄色いボンベ2本と銀の弁
+      for (const sd of [1, -1]) {
+        const f = torso.clone().t(sd * 0.07, 0.02, -0.43);
+        R.draw('cyl', f.clone().s(0.105, 0.38, 0.105).m, ACC.tank);
+        R.draw(SPH, f.clone().t(0, 0.38, 0).s(0.105, 0.07, 0.105).m, ACC.tank);
+        R.draw('cyl', f.clone().t(0, 0.4, 0).s(0.035, 0.06, 0.035).m, ACC.silver);
+      }
+      for (const y of [0.12, 0.34]) R.draw('box', torso.clone().t(0, y, -0.43).s(0.27, 0.035, 0.12).m, ACC.black);   // 留め具
+      break;
+    case 'wa5': {   // 肩の回転灯：右肩に赤いランプ。中の光がくるくる回る
+      const f = torso.clone().t(-0.16, 0.53, -0.1);
+      R.draw('cyl', f.clone().s(0.14, 0.045, 0.14).m, ACC.black);
+      const a = time * 9, k = 0.5 + 0.5 * Math.max(0, Math.cos(a));   // 光が回って、こちらを向くと明るい
+      R.draw(SPH, f.clone().t(0, 0.045, 0).s(0.13, 0.14, 0.13).m, { c: [1, 0.3, 0.1], e: [1.5 * k, 0.25 * k, 0.06 * k], s: 1.4, h: 140, r: 0.5 });
+      R.draw('box', f.clone().t(0, 0.11, 0).ry(a).s(0.15, 0.025, 0.025).m, { c: [1, 0.6, 0.3], e: [2.4, 0.8, 0.3] });
+      break;
+    }
+    default: break;
+  }
 }
 // 監視員の麻酔銃（一人称の画面の銃と、ほかの人から見た手の銃で同じ形）
 //  黒い胴・オレンジの輪・銀色の銃口・上の細い筒（後ろは丸いふた、前にオレンジの留め具）・左の横に青緑の通気口と灰色のパッド
@@ -1174,9 +1303,22 @@ export const GUN_MAT = {
   red: { c: [0.85, 0.16, 0.1], s: 0.3, h: 20 },
   bore: { c: [0.01, 0.01, 0.012], s: 0, h: 8 },
 };
+// 銃の色（お店の品物）：麻酔銃の素材を置きかえる
+const gm = (o) => Object.assign({}, GUN_MAT, o);
+export const GUN_SKINS = {
+  ws1: gm({ body: { c: [0.5, 0.05, 0.04], s: 1.0, h: 90, r: 0.25 }, orange: { c: [0.95, 0.92, 0.88], s: 0.5, h: 40 } }),   // レッド
+  ws2: gm({ body: { c: [0.17, 0.19, 0.09], s: 0.4, h: 30, r: 0.05 }, dark: { c: [0.09, 0.1, 0.05], s: 0.2, h: 16 },
+    orange: { c: [0.5, 0.42, 0.26], s: 0.3, h: 20 }, teal: { c: [0.3, 0.33, 0.18], s: 0.2, h: 16 } }),   // ミリタリー
+  ws3: gm({ body: { c: [0.58, 0.6, 0.64], s: 1.6, h: 150, r: 0.75 }, dark: { c: [0.3, 0.31, 0.34], s: 1, h: 90, r: 0.4 },
+    orange: { c: [0.12, 0.12, 0.14], s: 0.8, h: 70 } }),   // シルバー
+  ws4: gm({ body: { c: [0.03, 0.03, 0.05], s: 1.0, h: 100, r: 0.3 }, orange: { c: [1, 0.2, 0.75], e: [1.2, 0.15, 0.8], s: 0.6, h: 50 },
+    teal: { c: [0.2, 0.95, 1], e: [0.25, 1.2, 1.4], s: 0.4, h: 30 }, red: { c: [0.2, 0.95, 1], e: [0.25, 1.2, 1.4] } }),   // ネオン
+  ws5: gm({ body: { c: [0.82, 0.58, 0.14], s: 1.7, h: 160, r: 0.8 }, dark: { c: [0.45, 0.3, 0.07], s: 1.2, h: 110, r: 0.5 },
+    metal: { c: [0.95, 0.85, 0.5], s: 1.8, h: 180, r: 0.9 }, orange: { c: [0.55, 0.05, 0.05], s: 1, h: 90 } }),   // ゴールド
+};
 export const GUN_MUZZLE = 0.68;   // 銃口（後ろの端から）
-export function drawTranqGun(R, g, full = true) {
-  const M = GUN_MAT;
+export function drawTranqGun(R, g, full = true, skin = '') {
+  const M = GUN_SKINS[skin] || GUN_MAT;   // 銃の色（お店）
   const cyl = (x, y, z0, z1, r, mat) => R.draw('cyl', g.clone().t(x, y, z0).rx(Math.PI / 2).s(2 * r, z1 - z0, 2 * r).m, mat);
   const box = (x, y, z, sx, sy, sz, mat) => R.draw('box', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
   const ball = (x, y, z, sx, sy, sz, mat) => R.draw(full ? 'sphere' : 'sphereLo', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);

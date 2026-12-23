@@ -731,6 +731,67 @@ buildHome();
 buildMeadow();
 useMap('lab');
 
+// ---- ポイントとショップ（ユーザーの希望。2026-12-23）----
+// ポイントは試合が終わるとサーバーが計算する（core.js の awardPoints）。たまったポイントで、ロビーのお店（LOBBY_SHOP）の物を買う。
+//  買った物とポイントはサーバーが署名して端末に保存（書きかえるとつかえない）。引きつぎコードで別の端末へ移せる
+export const PTS = {
+  aliveRate: 0.5,     // 保菌者：生きのこった1秒ごと（5分で150）
+  nearRate: 0.5,      // 監視員の近く（RULES.nearWatcher m 以内）にいた1秒ごと
+  viewRate: 0.5,      // 監視員の視界に入っていた1秒ごと（近くと同時なら両方）
+  riskyRelief: 0.6,   // 監視員の近く・視界の中で発散して、ゲージを1%へらすごと（バレそうな発散）
+  burst: 30,          // 暴発1回
+  caughtK: 0.5,       // 撃破されたら、ためたポイントの50%
+  wTime: 0.25,        // 監視員：見はった1秒ごと（5分で75）
+  wCatch: 80,         // 監視員：保菌者を1人撃破
+  wLoseK: 0.75,       // 監視員が負けたら75%（勝ちは100%）
+  practiceK: 0.3,     // 1人の練習（ボット相手）は3割
+};
+// お店の品物の種類（slot＝つける場所。種類ごとに1つ）。症状の見た目は売らない（ユーザーの希望）
+export const SHOP_CATS = [
+  { id: 'title', name: '称号', note: 'ロビー・名前・結果に出る' },
+  { id: 'la', name: 'ロビーの帽子', note: 'ロビーでだけ見える（試合では NPC と同じ姿）' },
+  { id: 'wa', name: '監視員の装備', note: '監視員のとき、試合でも見える' },
+  { id: 'ws', name: '銃の色', note: '監視員の麻酔銃の見た目' },
+  { id: 'wf', name: '弾のエフェクト', note: '撃った弾の線と、当たった所' },
+];
+// 品物：id（短い英数字。保存するので変えない）・cat・name・price
+export const SHOP = [
+  { id: 't1', cat: 'title', name: 'かくれんぼ名人', price: 150 },
+  { id: 't2', cat: 'title', name: '無症状', price: 200 },
+  { id: 't3', cat: 'title', name: '鉄の我慢', price: 250 },
+  { id: 't4', cat: 'title', name: 'ガスもれ注意', price: 300 },
+  { id: 't5', cat: 'title', name: '歩く電球', price: 300 },
+  { id: 't6', cat: 'title', name: 'ムーンウォーカー', price: 300 },
+  { id: 't7', cat: 'title', name: '名監視員', price: 350 },
+  { id: 't8', cat: 'title', name: '百発百中', price: 450 },
+  { id: 't9', cat: 'title', name: '伝説の保菌者', price: 800 },
+  { id: 't10', cat: 'title', name: 'THE LIAR', price: 1200 },
+  { id: 'la1', cat: 'la', name: 'パーティー帽', price: 200 },
+  { id: 'la2', cat: 'la', name: 'ねこみみ', price: 300 },
+  { id: 'la3', cat: 'la', name: 'ヘッドホン', price: 300 },
+  { id: 'la4', cat: 'la', name: '花かんむり', price: 400 },
+  { id: 'la5', cat: 'la', name: '天使の輪', price: 500 },
+  { id: 'la6', cat: 'la', name: '王冠', price: 700 },
+  { id: 'wa1', cat: 'wa', name: 'ヘッドセット', price: 250 },
+  { id: 'wa2', cat: 'wa', name: '警察帽', price: 350 },
+  { id: 'wa3', cat: 'wa', name: 'アンテナ', price: 350 },
+  { id: 'wa4', cat: 'wa', name: '酸素ボンベ', price: 450 },
+  { id: 'wa5', cat: 'wa', name: '肩の回転灯', price: 650 },
+  { id: 'ws1', cat: 'ws', name: 'レッド', price: 300 },
+  { id: 'ws2', cat: 'ws', name: 'ミリタリー', price: 300 },
+  { id: 'ws3', cat: 'ws', name: 'シルバー', price: 500 },
+  { id: 'ws4', cat: 'ws', name: 'ネオン', price: 600 },
+  { id: 'ws5', cat: 'ws', name: 'ゴールド', price: 800 },
+  { id: 'wf1', cat: 'wf', name: '青いレーザー', price: 300 },
+  { id: 'wf2', cat: 'wf', name: 'ハート', price: 400 },
+  { id: 'wf3', cat: 'wf', name: '紙ふぶき', price: 500 },
+  { id: 'wf4', cat: 'wf', name: 'にじ', price: 600 },
+  { id: 'wf5', cat: 'wf', name: 'いなずま', price: 700 },
+];
+export const SHOP_BY_ID = Object.fromEntries(SHOP.map((it) => [it.id, it]));
+// 品物をつける場所（財布の e のキー）
+export const shopSlot = (it) => it.cat;
+
 // ---- ロビー（試合前の部屋：x -9〜9, z -6.5〜6.5。バックルーム風）----
 export const LOBBY = { hw: 9, hd: 6.5 };
 export const LOBBY_PC = { x: -3.5, z: 5.75, ax: -3.5, az: 4.6 };
@@ -738,6 +799,8 @@ export const LOBBY_PC = { x: -3.5, z: 5.75, ax: -3.5, az: 4.6 };
 export const LOBBY_BOOK = { x: 4.3, z: 5.55, ax: 4.3, az: 4.55 };
 // 記録のタブレット（症状の記録はロビーのここでだけ見られる）
 export const LOBBY_TABLET = { x: 6.6, z: 5.75, ax: 6.6, az: 4.75 };
+// ショップ（西の壁ぎわのお店。ポイントで品物を買う・つける）
+export const LOBBY_SHOP = { x: -8.45, z: -2.7, ax: -7.25, az: -2.7 };
 export const LOBBY_BOXES = [
   { x: -3.5, z: 5.75, w: 2.2, d: 0.8, h: 0.78, kind: 'desk' },
   { x: -3.5, z: 6.25, w: 4.4, d: 0.5, h: 2.3, kind: 'tvwall' },
@@ -751,6 +814,7 @@ export const LOBBY_BOXES = [
   { x: -8.4, z: 5.9, w: 1, d: 1, h: 1.2, kind: 'planter' },
   { x: 8.4, z: 5.9, w: 1, d: 1, h: 1.2, kind: 'planter' },
   { x: 0.8, z: -6.1, w: 0.9, d: 0.12, h: 1.6, kind: 'notice', face: 0 },
+  { x: -8.45, z: -2.7, w: 1.0, d: 1.7, h: 2.1, kind: 'shop' },
 ];
 
 // ---- 判定 ----

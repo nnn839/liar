@@ -195,12 +195,29 @@
   - ブラウザ（main.js の `NET`）：スナップショットをためて（`onSnapMsg`・`NET.q`）、描く時刻 rs（サーバーの時計で少し前）が来たら `onSnap` する（動きの切りかえも同じ時刻）。
     場所は id ごとの `NET.buf` から `sampleBuf()` でなめらかに（新しい場所がまだ届かないときは60ミリ秒まで先読み）。
     rs ＝ 今 − `NET.offS`（いちばん速く届いた便の時計の差。ゆっくり合わせる）− `NET.delay`（＝60＋届く時間のばらつき `jit`、70〜250ミリ秒）。
+    `onSnap` はフレームの時刻 t より少しあとに走るので、動きの時刻 `animT` はマイナスにしない（`Math.max(0, …)`。前はダンスの `danceMove` が止まって、そのこまが描けなかった）。
     撃つ・蹴るときに `viewTs()` を `vt` として送る。試合の場面が変わるとき（phase）は `netFlush()`、つなぎ直したら `netReset()`。
     通信の速さ：2秒ごとに ping（`netPing`・`onPong`）。≡メニューの右上 `#netInfo`（「通信 85ms（よい）」）。
     悪いとき（250ミリ秒より遅い・5秒返事がない、`netBad()`）だけ、右上に赤い電波のしるし `#netWarn`（文字は出さない。PC は右上のすみ `.solo`）。
   - テスト：`node dev/tests/lagtest.mjs`（撃つ・蹴るのラグ補正、0.5秒より前は使わない、ts と ping）、
     `python3 dev/tests/interp.py`（3100 のサーバー。届く時間を0〜90ミリ秒ばらつかせても、描く場所の速さがほぼ一定。前のやり方の半分以下のゆれ）。
   - テスト用：`__hl.net`（`NET`・`onSnapMsg`・`netFrame`・`sampleBuf`・`viewTs`）。
+
+- **ポイントとショップ**（2026-12-23。ユーザー：「ポイント制 採用」「それぞれの細かい数値はあなたが決めて」。保存は「端末＋引きつぎコード」、
+  練習は3割、お店はロビーに置く。「症状の見た目変更は、ショップにはやっぱり販売しない」）：
+  - 数は shared.js の `PTS`（保菌者：生きた1秒0.5・監視員の10m以内1秒0.5・視界1秒0.5・見られながらの発散 ゲージ1%で0.6・暴発30。撃破されたら×0.5。
+    監視員：見はった1秒0.25・撃破80。負けたら×0.75。練習（`G.practice` か人が2人より少ない）は×0.3。中断はなし）。
+  - core.js：試合中は `p.pt`（`ptReset`・`updateHazmat`・`startBurst`・撃ったとき）。`endGame` → `awardPoints(winner)` → `{t:'pts', rows, sum, k, why, total, bal}`
+    （行は丸めてから足す）。結果画面の `#resultPts`（main.js の `renderResultPts()`。横向きのスマホでは一覧の右）。
+  - 財布（wallet）＝ `{i, p, o（持ち物の id をカンマで）, e（場所→id）, n}` を base64url にして、サーバーが署名（server.mjs の HMAC。鍵は env `LIAR_SECRET`、
+    なければ `RENDER_SERVICE_ID` から。**リポジトリは公開なので鍵をコードに書かない**）。オフライン版は `simpleSign`。
+    ブラウザは `liar_wallet`（オフラインは `liar_wallet_off`）に保存して、hello の `w` で毎回送る。`walletParse` が持ち物・場所を確かめる。
+    同じ人の古い財布は `adoptWallet` が受けつけない（`n` が大きい方）。引きつぎコード＝財布そのもの（`{t:'wimport', w}`）。
+  - 品物は shared.js の `SHOP`（`SHOP_CATS`：称号 title・ロビーの帽子 la・監視員の装備 wa・銃の色 ws・弾のエフェクト wf）。買う・つける（`buy`・`equip`）はロビーだけ。買うとすぐつく。
+    見た目：スナップショットの12番目 `lk`（ロビー：帽子、試合：監視員だけ 'wa.ws'。**保菌者の物は試合で送らない**＝見分けの手がかりにしない）。
+    chars.js の `drawShopAcc()`・`GUN_SKINS`（`drawTranqGun(…, skin)`）、弾は main.js の `drawTracer()`・撃ったときの `fx`。称号は頭の上の名前の上と結果画面（`ti`）。
+  - お店はロビーの `LOBBY_SHOP`（赤い台・看板 'shop'・画面 'shopscr'）で「行動」→ `openShop()`。品物の絵は portrait.js の `shopPortrait(cat, id)`（銃の色は銃だけ）。
+  - テスト：`dev/tests/pointstest.mjs`（サーバーなし）・`dev/tests/shopui.py`（3100）。テスト用 `__hl.send(メッセージ)`・`__hl.shoot()`。
 
 ## ユーザーが決めた仕様（変えるときは確認する）
 - 画面の真ん中に文を出さない（「暴発！」「〜が確保された！」など）。試合中のトーストも出さない。
@@ -350,17 +367,18 @@ node dev/tests/motiontest.mjs  # 人の動き（モーションキャプチャ�
 node dev/tests/anatomy.mjs     # 関節が人の体で曲がる範囲か（ひじ・ひざの逆まがりなど）・立つ／歩く／走るの左右差
 node dev/tests/standtest.mjs   # 席から立ち上がる（NPC・ボットが0.5秒かけて、とばずに前へ動き、席の前の点まで歩く）
 node dev/tests/lagtest.mjs     # ラグ補正（撃つ・蹴るは画面に映っていた場所で当たる。0.5秒より前は使わない）・ts・ping
+node dev/tests/pointstest.mjs  # ポイント（生きのこり100%・撃破50%・監視員の勝ち負け・練習3割）・財布の署名・買う／つける・引きつぎ
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード。`srvtest.mjs` は前のテストの試合が残っていると失敗するので、その前に立ち上げ直す）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`（`public/offline.html` を使う。
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`（`public/offline.html` を使う。
   `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）
 - `python3 -m http.server 3300`（リポジトリのルートで）→ `pose.py`（キャラの姿勢の絵）・`icon.py`（アプリのアイコン）
 - ブラウザのテストは Python の Playwright で、`/usr/bin/google-chrome` に
   `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader` を付けて動かす。スクショは `/tmp/liar-shots/`。
-- テスト用のつまみ：`window.__hl`（`S`・`L`・`game()`（オフラインの部屋）・`kick()`・`cam()`・`act()`（今の行動ボタンと、画面が開いているか）・`finT`（締めのカメラの時刻を止める）・
+- テスト用のつまみ：`window.__hl`（`S`・`L`・`game()`（オフラインの部屋）・`kick()`・`shoot()`・`send(メッセージ)`・`cam()`・`act()`（今の行動ボタンと、画面が開いているか）・`finT`（締めのカメラの時刻を止める）・
   `titleCfg`（タイトルの3Dの設定を上書き）・`titleT`（タイトルの動きの時刻を止める））。
 - 画面の大きさを引数にとるテスト（`uicheck.py`・`phone2.py`）は、**横向きのサイズ**で動かす（例 `python3 dev/tests/uicheck.py 844 390`）。
   縦向きのサイズだと「スマホを横向きにしてください」の画面がかぶって、ボタンが押せずに止まる。

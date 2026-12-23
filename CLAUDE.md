@@ -26,6 +26,11 @@
   だれもいなくなった部屋は `sweepRoom()` で消す：全員が「部屋を出る」（`{t:'leave'}`、core.js で `p.left`）で出たらすぐ、
   接続が切れただけの人がいれば2分（`EMPTY_GRACE`。テストでは env `LIAR_EMPTY_GRACE_MS` で短くできる）。
   なしだと同じ Wi-Fi 用の1部屋モード。`/info` でモードがわかる。1つの部屋でエラーが出ても落ちないよう try/catch 済み。
+- **ゲームの版**（2026-12-23。直したバグが「まだある」と言われた。前の版の画面を開いたままだったため）：server.mjs の `APP_VER`
+  （public の js・html の中身のハッシュ。テストは env `LIAR_VER_SALT` で版だけ変えられる）を `/info` の `ver` と、つないだときの `{t:'ver', v}` で送る。
+  main.js の `onVer()`：開いたときの版（`S.ver`）とちがえば `verReload()` でページを読み込み直す（1つの版につき1回だけ `liar_ver_reload`。
+  版が変わるのはサーバーを立ち上げ直したときだけなので、部屋・試合はもう残っていない）。タイトルに戻ったら「ゲームが新しくなりました」（`verNote()`）。
+  テスト：`dev/tests/vertest.py`（自分で 3250 に部屋番号モードを立ち上げる）。
 - `qr.mjs`：QR コード生成。`start.bat`：**Shift-JIS（cp932）・CRLF で保存すること**（UTF-8/LF だと Windows で即閉じる）。
 - `public/core.js`：ゲームのルール本体 `createGame()`。サーバーとブラウザ（オフライン）で共用。
   1回呼ぶごとに独立した部屋。サーバーがルールの権限を持ち、移動だけはクライアントが決める。
@@ -133,7 +138,8 @@
         前は席の前の点（0.75m 前）へ一瞬で動いていた。押された・くしゃみ・暴発などで急に離れるときは前のまま `npcLeaveSeat()`。テスト：`dev/tests/standtest.mjs`。
       - 走り（16_55）：`damp_body` をゆるめ（腰・胸・頭がもとの人の動きに近く）、`bob_k`＝2.0（腰の上下を2倍。約6cm）、`foot_lock`（ついた足を床にとめる。`lock_h`＝0.015）。
         首の動き：上下 約6.6cm・左右 約5.5cm（前は 2.8cm・1.9cm）。`bob_k` を大きくする・`lock_h` を長くすると、足首・股関節が人の範囲をこえる（anatomy.mjs）。
-      - main.js：自分の姿勢の状態 `L.ps` は `mine`（自分を操作している時）で決める。前は「c が ch のコピーなら自分」としていて、拍手している人の分まで `L.ps` を使っていた。
+      - main.js：自分の姿勢の状態 `L.ps` は `mine`（自分を操作している時）で決める。前は「c が ch のコピーなら自分」としていて、拍手している人の分まで `L.ps` を使っていた
+        （ユーザー：「他の人が押すと自分も拍手」。ほかの人の拍手の姿勢が自分の体にまざった）。テスト：`dev/tests/claplink.py`（前のやり方だと NG になる）。
     - 蹴られた・撃たれた（`ragFly()`・`RF`）：当たった瞬間に「く」の字 → 手足を広げてばたつかせ、高さ約0.9mの放物線で後ろへ1回転 → あおむけに落ちて1回弾む
       （main.js の `ragFx()` が床のほこり）。飛ぶ距離（`ragdollDist`）は前のまま。起き上がりは `RAG.up0`＝1.05秒から。
       1回転するので `pitch` は角度としてまぜ（chars.js の `ANGS`）、`ragdoll`・`down` は `blendPose` でなめらかにしない（回転が遅れて小さくなる）。
@@ -371,7 +377,7 @@ node dev/tests/pointstest.mjs  # ポイント（生きのこり100%・撃破50%�
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード。`srvtest.mjs` は前のテストの試合が残っていると失敗するので、その前に立ち上げ直す）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`（`public/offline.html` を使う。
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`・`claplink.py`（`public/offline.html` を使う。
   `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）
@@ -382,6 +388,7 @@ node dev/tests/pointstest.mjs  # ポイント（生きのこり100%・撃破50%�
   `titleCfg`（タイトルの3Dの設定を上書き）・`titleT`（タイトルの動きの時刻を止める））。
 - 画面の大きさを引数にとるテスト（`uicheck.py`・`phone2.py`）は、**横向きのサイズ**で動かす（例 `python3 dev/tests/uicheck.py 844 390`）。
   縦向きのサイズだと「スマホを横向きにしてください」の画面がかぶって、ボタンが押せずに止まる。
+- `vertest.py` はサーバーを自分で立ち上げる（3250・部屋番号モード。版を変えて立ち上げ直す）。
 - `roomstest.py` は部屋の上限が2のとき用（`LIAR_MAX_ROOMS=2 PORT=3200 node server.mjs --rooms`）。上限3のままだと D の「いっぱい」が出ない。
 
 ## Render

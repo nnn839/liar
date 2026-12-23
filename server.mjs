@@ -20,6 +20,13 @@ const ROOMS = process.argv.includes('--rooms') || process.env.LIAR_ROOMS === '1'
 const NO_OPEN = process.argv.includes('--no-open') || ROOMS;
 const MAX_ROOMS = Number(process.env.LIAR_MAX_ROOMS) || 3;   // 同時に作れる部屋の数（無料のサーバーは力が小さいので少なめ）
 if (process.env.HL_FAST) RULES.gaugeBase = 30; // テスト用
+// ゲームの版（public の js・html の中身から作る）。更新したあと、前の版の画面を開いたままの人に読み込み直してもらう（main.js の onVer）
+const APP_VER = (() => {
+  const h = crypto.createHash('sha1');
+  h.update(process.env.LIAR_VER_SALT || '');   // テスト用（中身を変えずに版だけ変える）
+  for (const f of fs.readdirSync(PUBLIC).filter((f) => /\.(js|html)$/.test(f)).sort()) h.update(f).update(fs.readFileSync(path.join(PUBLIC, f)));
+  return h.digest('hex').slice(0, 12);
+})();
 
 // ------------------------------------------------------------
 // ネットワーク情報
@@ -58,7 +65,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/info') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(ROOMS ? { rooms: true, maxRooms: MAX_ROOMS } : { port: PORT, addresses: lanAddresses().map((a) => ({ name: a.name, address: a.address })) }));
+    res.end(JSON.stringify(ROOMS ? { rooms: true, maxRooms: MAX_ROOMS, ver: APP_VER } : { port: PORT, ver: APP_VER, addresses: lanAddresses().map((a) => ({ name: a.name, address: a.address })) }));
     return;
   }
   if (url.pathname === '/qr.svg' && url.searchParams.has('room')) {
@@ -290,6 +297,7 @@ function sweepRoom(r, now = Date.now()) {
   return true;
 }
 function onConnection(conn, q) {
+  conn.send({ t: 'ver', v: APP_VER });   // ゲームの版（ブラウザが前の版なら、読み込み直す）
   if (!ROOMS) { attach(rooms.get(''), conn); return; }
   const tk = String(q.get('tk') || '').slice(0, 64);
   if (q.has('create')) {

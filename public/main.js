@@ -137,21 +137,27 @@ const roomStore = { get: () => { try { return sessionStorage.getItem('liar_room'
 (async function boot() {
   await new Promise((r) => setTimeout(r, 0));   // このファイルを全部読み終えてから始める
   if (!OFFLINE) {
-    try { const info = await (await fetch('/info', { cache: 'no-store' })).json(); ROOMS = !!info.rooms; } catch { /* 古いサーバー */ }
+    try { const info = await (await fetch('/info', { cache: 'no-store' })).json(); ROOMS = !!info.rooms; S.ver = info.ver || ''; } catch { /* 古いサーバー */ }
   }
   booted = true;   // ここまでは接続しない（部屋モードかどうか分かってから）
   if (OFFLINE) { connect(); return; }   // オフライン版（テスト用）はタイトルなしで始める
   // 同じタブで読み込み直したとき（試合の途中など）は、タイトルを出さずにそのまま戻る
   if (ROOMS) {
     const back = roomStore.get().replace(/\D/g, '').slice(0, 4);
-    if (S.name && back.length === 4) { ROOM = back; connect(); return; }
+    if (S.name && back.length === 4) { ROOM = back; verNote(); connect(); return; }
     // 招待リンク（?room=1234）から来たら、番号を入れた「コードで参加」を開いておく
     const link = String(params.get('room') || '').replace(/\D/g, '').slice(0, 4);
     showTitle(link.length === 4 ? { panel: 'code', code: link } : {});
+    verNote();
     return;
   }
-  if (S.name && playStore.get()) connect(); else showTitle();
+  if (S.name && playStore.get()) { verNote(); connect(); } else { showTitle(); verNote(); }
 })();
+// 新しい版にするため読み込み直したとき：タイトルの下にひとこと（部屋にそのまま戻るときは出さない）
+function verNote() {
+  try { if (sessionStorage.getItem('liar_ver_note') !== '1') return; sessionStorage.removeItem('liar_ver_note'); } catch { return; }
+  if (titleOn() && !$('tErr').textContent) setTitleStatus('ゲームが新しくなりました（前の部屋は終わりました）');
+}
 
 // ホーム画面に追加（アプリのように全画面で遊べる）。アプリとして開いているときは出さない
 const STANDALONE = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
@@ -3722,6 +3728,7 @@ function onMessage(m) {
       showTitle({ err: `いまは部屋がいっぱいです（同時に${m.max}部屋まで）。少し待ってから作るか、ほかの部屋に入ってください` });
       break;
     case 'host': S.host = !!m.v; renderLobby(); break;
+    case 'ver': onVer(m.v); break;
     case 'full':
       roomStop = true; playStore.set(false);
       if (S.ws) { try { S.ws.close(); } catch { /* */ } S.ws = null; }
@@ -5125,6 +5132,7 @@ const FORCE_POST = /[?&]post\b/.test(location.search);
 let lastFrame = now(), hudTimer = 0, frameNo = 0, dtAvg = 0.016, dprCap = isTouch ? 1.25 : 1.5, dprCheck = 0, postOn = true;
 function frame() {
   requestAnimationFrame(frame);
+  if (S.verStale) verReload();
   const t = now();
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
@@ -5736,6 +5744,18 @@ function showTitle(opt = {}) {
   updateA2hs();
 }
 let titleEntering = 0, enterSlowTimer = 0, enterPending = false, enterFallback = 0;
+// ゲームの版：開いたときの版（/info）とちがう版のサーバーにつながった（ゲームが更新された）ら、ページを読み込み直して新しい版にする
+//  （前の版のまま遊ぶと、直したはずのバグが残って見える）。版が変わるのはサーバーが立ち上げ直したときだけなので、部屋や試合はもう残っていない
+function onVer(v) {
+  if (!v || OFFLINE) return;
+  if (!S.ver) { S.ver = v; return; }
+  if (v !== S.ver) S.verStale = v;
+}
+function verReload() {
+  const v = S.verStale; S.verStale = '';
+  try { if (sessionStorage.getItem('liar_ver_reload') === v) return; sessionStorage.setItem('liar_ver_reload', v); sessionStorage.setItem('liar_ver_note', '1'); } catch { return; }
+  location.reload();
+}
 // タイトルの下の小さな案内（赤い字はエラー、灰色はいまの状態）
 function setTitleStatus(txt) { $('tErr').textContent = txt; $('tErr').classList.toggle('info', !!txt); }
 // サーバーが入れてくれた：自分の場所が届いてからタイトルを消す

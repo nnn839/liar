@@ -2,7 +2,7 @@
 import {
   TICK_HZ, WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, SYMPTOM_KEYS, PRESETS, BOXES, SEATS, VENDING, BLOCKS, DOORS,
   segmentBlocked, segBox, rayWallDist, angleDiff, inBox, collide, LOBBY, HALF_W, HALF_D, NPC_MIN, NPC_MAX, drunkAmount, sweepCollide, BODY_GAP, MAX_PLAYERS,
-  MAPS, useMap, zoneOf, DECOR, FLYK, groundY,
+  MAPS, useMap, zoneOf, DECOR, FLYK, groundY, STAND, standDist,
 } from './shared.js';
 
 // ------------------------------------------------------------
@@ -590,7 +590,7 @@ function onRollCall(p, now) {
   }
   // NPCは「Hey!」を聞いてから0.5秒ほどで敬礼する（人が少し遅れても目立ちにくいように、0.4秒から変えた）
   for (const n of G.npcs) {
-    if (n.state === 'sit' || now < n.knockUntil) continue;
+    if (n.state === 'sit' || n.state === 'standup' || now < n.knockUntil) continue;
     n.saluteAt = now + RULES.npcSaluteDelay * 1000 + rand(0, 80);
   }
   broadcast({ t: 'ev', k: 'hey', x: p.char.x, z: p.char.z });
@@ -921,11 +921,11 @@ function botHazmat(p, dt, now) {
   // 点呼への反応（人間らしく少し遅れる。たまに忘れる）
   if (!p.rollHandled && now >= p.rollReactAt) {
     p.rollHandled = true;
-    if (w.state !== 'sit' && !p.rollForget) w.saluteUntil = now + RULES.saluteTime * 1000;
+    if (w.state !== 'sit' && w.state !== 'standup' && !p.rollForget) w.saluteUntil = now + RULES.saluteTime * 1000;
   }
   // 発散：見られていないときに
   if (!p.releasing) {
-    if (p.gauge > p.relThreshold && !p.x2 && w.state !== 'sit' && now >= w.saluteUntil && !drinking(p, now)) {
+    if (p.gauge > p.relThreshold && !p.x2 && w.state !== 'sit' && w.state !== 'standup' && now >= w.saluteUntil && !drinking(p, now)) {
       // レベルを選べる症状は、たいてい弱め（たまに強く）
       const lv = S.ctrl === 'level' ? (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * (S.lv.length - 1))) : 0;
       if (S.type === 'hold') { setReleasing(p, true, now, lv); p.relTarget = rand(5, 25); }
@@ -1020,7 +1020,7 @@ function botWatcher(p, dt, now, obs) {
     if (o.sway > 0.3) s += o.sway * 2;
     if (o.flags & 1) s += 1.2;
     const salMs = RULES.saluteTime * 1000;
-    if (sinceRoll > 900 && sinceRoll < salMs - 300 && !['salute', 'sit', 'knock', 'down', 'drink'].includes(a) && !a.startsWith('burst')) s += 3;
+    if (sinceRoll > 900 && sinceRoll < salMs - 300 && !['salute', 'sit', 'standup', 'knock', 'down', 'drink'].includes(a) && !a.startsWith('burst')) s += 3;
     if (a === 'salute' && sinceRoll > salMs + 1500) s += 2;
     if (d > 12) s *= 0.6;
     if (s > 0) p.sus.set(o.id, (p.sus.get(o.id) || 0) + s * dt);
@@ -1121,6 +1121,11 @@ function npcNewGoal(n) {
   }
   n.path = path; n.goal = goal; n.state = 'walk';
 }
+// 席から立ち上がりはじめる（ふつうに席を離れるとき。押された・暴発などで急に離れるときは npcLeaveSeat）
+function npcStandUp(n, now) {
+  if (n.seat < 0) { npcLeaveSeat(n); return; }
+  n.state = 'standup'; n.anim = 'standup'; n.standAt = now; n.timer = now + STAND.time * 1000;
+}
 function npcLeaveSeat(n) {
   if (n.seat >= 0) {
     const s = SEATS[n.seat];
@@ -1157,7 +1162,19 @@ function updateNpc(n, dt, now) {
     }
     case 'look': n.anim = 'look'; if (now > n.timer) { if (n.path.length) n.state = 'walk'; else npcNewGoal(n); } break;
     case 'idle': n.anim = 'idle'; if (now > n.timer) npcNewGoal(n); break;
-    case 'sit': n.anim = 'sit'; if (now > n.timer) npcLeaveSeat(n); break;
+    case 'sit': n.anim = 'sit'; if (now > n.timer) npcStandUp(n, now); break;
+    case 'standup': {
+      // 席から立ち上がる（STAND.time 秒。プレイヤーと同じ）：体を席から前へ。終わったら席の前の点まで歩いてから次へ
+      const s = SEATS[n.seat];
+      if (!s) { n.state = 'idle'; n.timer = now + 300; break; }
+      const d = standDist(Math.min(1, (now - n.standAt) / (STAND.time * 1000)));
+      n.anim = 'standup'; n.yaw = s.face; n.x = s.x + Math.sin(s.face) * d; n.z = s.z + Math.cos(s.face) * d;
+      if (now >= n.timer) {
+        if (G.seatTaken.get(s.id) === n.id) G.seatTaken.delete(s.id);
+        n.seat = -1; n.path = [s.node]; n.goal = { type: 'stood' }; n.state = 'walk';
+      }
+      break;
+    }
     case 'vend': n.anim = 'drink'; if (now > n.timer) { n.state = 'idle'; n.timer = now + 500; } break;
     default: n.state = 'idle'; break;
   }
@@ -1170,6 +1187,9 @@ function npcArrive(n, now) {
     if (G.seatTaken.get(s.id) !== n.id) { n.state = 'idle'; n.timer = now + 500; return; }
     n.seat = s.id; n.x = s.x; n.z = s.z; n.yaw = s.face;
     n.state = 'sit'; n.timer = now + rand(10000, 20000);
+  } else if (g.type === 'stood') {
+    // 立ち上がって席の前の点まで来た：少し立ち止まってから次へ
+    n.state = 'idle'; n.timer = now + rand(200, 600); n.goal = { type: 'done' }; n.path = [];
   } else if (g.type === 'vend') {
     n.yaw = g.v.face + Math.PI;
     n.state = 'vend'; n.timer = now + (RULES.drinkBuy + RULES.drinkSip) * 1000;
@@ -1362,11 +1382,11 @@ function tick() {
 //  座っているNPCや倒れた人は動かさない。押したあとは壁に埋まらないよう押し戻す
 function separateBodies() {
   const mov = [];
-  for (const n of G.npcs) if (n.state !== 'sit') mov.push({ o: n, c: null });
-  for (const p of players.values()) if (p.bot && p.inGame && p.walker && p.alive !== false && p.walker.state !== 'sit') mov.push({ o: p.walker, c: p.char });
+  for (const n of G.npcs) if (n.state !== 'sit' && n.state !== 'standup') mov.push({ o: n, c: null });
+  for (const p of players.values()) if (p.bot && p.inGame && p.walker && p.alive !== false && p.walker.state !== 'sit' && p.walker.state !== 'standup') mov.push({ o: p.walker, c: p.char });
   const fixed = [];
   for (const p of players.values()) if (p.inGame && !p.bot && p.alive !== false) fixed.push(p.char);
-  for (const n of G.npcs) if (n.state === 'sit') fixed.push(n);
+  for (const n of G.npcs) if (n.state === 'sit' || n.state === 'standup') fixed.push(n);
   const G2 = BODY_GAP * BODY_GAP;
   for (let i = 0; i < mov.length; i++) {
     const a = mov[i].o;

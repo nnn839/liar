@@ -20,7 +20,7 @@ import {
   WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, PRESETS, BOXES, VENDING, BLOCKS, HALF_W, HALF_D, WALL_H, NPC_MIN, NPC_MAX,
   collide, angleDiff, inBox, CHAR_RADIUS, BENCHES, CEIL_LIGHTS, SEATS, LOBBY, LOBBY_BOXES, LOBBY_PC, LOBBY_BOOK, LOBBY_TABLET, ZONES, zoneOf,
   drunkAmount, drunkLurch, sweepCollide, rayWallDist, BODY_GAP, ZONE_CUTS_X, ZONE_CUTS_Z, POOL, STAGE, MAP_W, MAP_D, HEADERS, ARCS, MAX_PLAYERS,
-  MAP_LIST, MAPS, useMap, DECOR, FLYK, segmentBlocked, groundY, hasGround,
+  MAP_LIST, MAPS, useMap, DECOR, FLYK, segmentBlocked, groundY, hasGround, STAND, standDist,
 } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
@@ -3817,7 +3817,7 @@ function onEvent(m) {
       break;
     case 'burst': {
       if (m.id === S.myId) {
-        L.burstUntil = t + m.dur; L.burstSym = m.sym; L.burstStart = t; L.relHold = false; L.seat = -1; L.saluteUntil = 0; L.flyUntil = 0;
+        L.burstUntil = t + m.dur; L.burstSym = m.sym; L.burstStart = t; L.relHold = false; L.seat = -1; L.saluteUntil = 0; L.flyUntil = 0; L.standFrom = null; L.standUntil = 0;
         L.bdir = L.yaw + (m.sym === 'moonwalk' ? Math.PI : 0); L.bnext = t + 1200; L.endureHeld = false;
         toast('暴発！');
       }
@@ -3835,12 +3835,13 @@ function onEvent(m) {
       L.ragdoll = { dx: m.dx, dz: m.dz, t0: t, done: 0 }; L.ragdollUntil = t + RULES.ragdollTime * 1000; L.flyUntil = 0;
       L.yaw = Math.atan2(-m.dx, -m.dz); L.knock = null; L.stumbleUntil = 0; L.kickUntil = 0; L.saluteUntil = 0; L.qPending = false; L.drinkUntil = 0;
       if (L.seat >= 0) L.seat = -1;
+      L.standFrom = null; L.standUntil = 0;
       L.y = 0; L.vy = 0;
       break;
     case 'burstEnd': if (m.id === S.myId) L.burstUntil = 0; break;
     case 'kick': break;
     case 'chat': addChat(m); break;
-    case 'seat': L.seat = m.seat; L.x = m.x; L.z = m.z; L.yaw = m.yaw; L.y = 0; L.vy = 0; break;
+    case 'seat': L.seat = m.seat; L.x = m.x; L.z = m.z; L.yaw = m.yaw; L.seatFace = m.yaw; L.y = 0; L.vy = 0; L.standFrom = null; L.standUntil = 0; break;
     case 'drink': L.drinkUntil = t + m.dur; L.yaw = m.yaw; L.saluteUntil = 0; break;
     case 'toast': toast(m.msg); break;
     default: break;
@@ -4403,7 +4404,7 @@ function canControl() {
   return canControlPhase() && t >= L.burstUntil && t >= L.drinkUntil && t >= L.ragdollUntil && t >= L.flyUntil;   // 蹴られて脱力している間・飛び蹴りの間は何もできない
 }
 function doJump() {
-  if (!canControl() || L.seat >= 0 || L.y > 0.001) return;
+  if (!canControl() || L.seat >= 0 || standingUp() || L.y > 0.001) return;
   L.vy = 4.4; L.saluteUntil = 0;
 }
 let salCallTimer = 0;
@@ -4414,10 +4415,20 @@ function stepBudget(t) {
   if (stepTokens < 1) return false;
   stepTokens -= 1; return true;
 }
+// 席から立ち上がる（ユーザーの希望：0.5秒くらいかけて）。立ち上がる間（STAND.time 秒）は動けない。
+//  体は席から前へ standDist だけ動く（足の上へ腰を出して立ち、最後に小さく1歩。終わりは席の当たり判定の外）
+function standUp() {
+  if (L.seat < 0) return;
+  const t = now();
+  L.seat = -1; send({ t: 'stand' });
+  L.standStart = t; L.standUntil = t + STAND.time * 1000;
+  L.standFrom = { x: L.x, z: L.z, yaw: L.seatFace !== undefined ? L.seatFace : L.yaw };
+}
+const standingUp = () => !!L.standFrom && now() < L.standUntil;
 function doSalute() {
   if (!canControl()) return;
-  if (L.seat >= 0) { L.seat = -1; send({ t: 'stand' }); }   // 座っていても、立ち上がってすぐ敬礼
-  L.saluteUntil = now() + RULES.saluteTime * 1000;
+  standUp();   // 座っていたら、立ち上がってから敬礼
+  L.saluteUntil = (standingUp() ? L.standUntil : now()) + RULES.saluteTime * 1000;
   const sb = $('tbSal'); if (sb) sb.classList.remove('call');
 }
 // 今その場でできる行動（なければ null）
@@ -4447,7 +4458,7 @@ function doAction() {
   if (a.kind === 'pc') { openSettings(); return; }
   if (a.kind === 'book') { openHowto(); return; }
   if (a.kind === 'rec') { openRecord(); return; }
-  if (a.kind === 'stand') { L.seat = -1; send({ t: 'stand' }); return; }
+  if (a.kind === 'stand') { standUp(); return; }
   if (a.kind === 'vend') { if (a.off) toast('まだ飲めません'); else send({ t: 'vend' }); return; }
   send({ t: 'sit' });
 }
@@ -4527,7 +4538,7 @@ function endureUp() {
 }
 function doKick() {
   const t = now();
-  if (!canControl() || L.seat >= 0) return;
+  if (!canControl() || L.seat >= 0 || standingUp()) return;
   if (S.phase === 'game' && S.role !== 'hazmat') return;
   if (t < L.kickCdUntil || (S.phase === 'game' && (S.me.kcd || 0) > 0)) return;
   if (L.y > 0.05) { startFlyKick(t); return; }   // ジャンプ中なら飛び蹴り
@@ -4611,6 +4622,17 @@ function updateLocal(dt) {
   if (il > 1) { ix /= il; iz /= il; }
 
   let mx = 0, mz = 0, moving = false, dash = false;
+  // 席から立ち上がる間（STAND.time 秒）：入力は使わず、体を席から前へ（standDist）。終わったら最後の場所へ
+  const standing = !!L.standFrom && t < L.standUntil && L.seat < 0;
+  if (L.standFrom && !standing) {
+    const f = L.standFrom, d = standDist(1);
+    if (L.seat < 0 && t - L.standUntil < 500) { L.x = f.x + Math.sin(f.yaw) * d; L.z = f.z + Math.cos(f.yaw) * d; }
+    L.standFrom = null;
+  }
+  if (standing) {
+    const f = L.standFrom, d = standDist((t - L.standStart) / (STAND.time * 1000));
+    L.x = f.x + Math.sin(f.yaw) * d; L.z = f.z + Math.cos(f.yaw) * d; L.yaw = f.yaw;
+  }
   const fwdX = Math.sin(L.yaw), fwdZ = Math.cos(L.yaw);
   const cf = [Math.sin(L.camYaw), Math.cos(L.camYaw)], cr = [-Math.cos(L.camYaw), Math.sin(L.camYaw)];
   if (t < L.ragdollUntil) {
@@ -4621,6 +4643,8 @@ function updateLocal(dt) {
       const step = d - r.done; r.done = d;
       if (dt > 0) { mx = (r.dx * step) / dt; mz = (r.dz * step) / dt; }
     }
+  } else if (standing) {
+    // 立ち上がっている間は動かない（体の場所は上で決めた）
   } else if (t < L.flyUntil) {
     // 飛び蹴り：FLYK.air 秒は前へ速く飛び（だんだん遅く）、床に落ちたら少しすべって止まる。そのあとは丸まったまま
     const ft = (t - L.flyStart) / 1000, fx = Math.sin(L.flyYaw), fz = Math.cos(L.flyYaw);
@@ -4675,8 +4699,9 @@ function updateLocal(dt) {
     // ビートボックスの「大きく」は、その場で前かがみになって刻む
   } else if (!drinkingNow && t < L.saluteUntil) {
     // 敬礼中は動かない（移動中に敬礼すると、その場で止まって敬礼する）
+  } else if (!drinkingNow && il > 0.15 && L.seat >= 0) {
+    standUp();   // 座っているときにスティックを倒したら、立ち上がる（立ち上がる間は動かない）
   } else if (!drinkingNow && il > 0.15) {
-    if (L.seat >= 0) { L.seat = -1; send({ t: 'stand' }); }
     const dx = cf[0] * iz + cr[0] * ix, dz = cf[1] * iz + cr[1] * ix;
     const dl = Math.hypot(dx, dz) || 1;
     dash = dashNow();
@@ -4712,7 +4737,7 @@ function updateLocal(dt) {
     [L.x, L.z] = Math.hypot(mx, mz) * dt > 0.2 ? sweepCollide(L.x, L.z, nx, nz, CHAR_RADIUS, copt) : collide(nx, nz, CHAR_RADIUS, copt);
   }
   // 体の当たり判定：ほかの人やNPCとは重ならない（ジャンプ中に頭の上を越えるときは別）
-  if (L.seat < 0 && S.phase !== 'prep' && L.y < 0.9) {
+  if (L.seat < 0 && !standing && S.phase !== 'prep' && L.y < 0.9) {
     for (const o of S.chars.values()) {
       if (o.id === S.myId || o.anim === 'down' || (o.y || 0) > 0.9) continue;
       const dx = L.x - o.x, dz = L.z - o.z, d2 = dx * dx + dz * dz;
@@ -4745,6 +4770,7 @@ function updateLocal(dt) {
   if (t < L.ragdollUntil) anim = 'ragdoll';
   else if (t < L.flyUntil) anim = 'flykick';
   else if (L.seat >= 0) anim = 'sit';
+  else if (standing) anim = 'standup';
   else if (L.y > 0.02) anim = 'jump';
   else if (t < (L.landUntil || 0)) anim = 'land';
   else if (t < L.stumbleUntil) anim = 'stumble';

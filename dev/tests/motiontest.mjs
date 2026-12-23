@@ -13,7 +13,7 @@ for (const n of Object.keys(MOTIONS)) if (n.startsWith('_')) fail('試しの動�
 
 const ok = (P) => ['y', 'lean', 'pitch', 'spin', 'roll', 'twist', 'side'].every((k) => Number.isFinite(P[k] || 0)) &&
   [P.ll, P.rl, P.la, P.ra, P.head].every((a) => a && a.every((v) => Number.isFinite(v)));
-const anims = ['idle', 'look', 'walk', 'run', 'jump', 'land', 'sit', 'salute', 'drink', 'kick', 'flykick', 'ragdoll', 'down', 'flinch', 'stumble'];
+const anims = ['idle', 'look', 'walk', 'run', 'jump', 'land', 'sit', 'standup', 'salute', 'drink', 'kick', 'flykick', 'ragdoll', 'down', 'flinch', 'stumble'];
 for (const k of ['rel', 'relS', 'relX', 'burst']) for (const s of SYMPTOM_KEYS) anims.push(k + ':' + s);
 let n = 0;
 for (const a of anims) for (let t = 0; t <= 8; t += 0.13) for (const gs of [0, 1, 2.5, 5]) for (const type of ['y', 'r']) {

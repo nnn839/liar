@@ -123,6 +123,14 @@
       - 座りはじめ `sitDown()`（`SIT_IN`＝1秒）：`SIT_TURN`＝0.3秒で席の前へ向きを変える（足を小さく2歩）→ 腰を後ろへ引きながら前かがみで下ろす → 体を起こす。
         足は座ったときの場所から動かさないので、立ちはじめの体は席より `sitFwd()` だけ前（P.z。blendPose はなめらかにしない）。
         サーバーは席の場所へすぐ動かすので、main.js が立っていた所から席の前へ、体の場所と向きをなめらかに動かす（`st.sitFrom`）。
+      - **立ち上がる**（ユーザー：「椅子から立ち上がる時は0.5秒くらいかけて」）：shared.js の `STAND`（time 0.5秒・fwd 0.66m）と `standDist(u)`
+        （体が席から前へ動いた距離。前かがみで腰を足の上へ出して0.44m、最後に小さく1歩ずつ前へ出て0.66m＝席の当たり判定の外）。
+        姿は chars.js の `standUpPose()`（anim `'standup'`。座った形から始まるので blendPose でなめらかにしない）。
+        自分：main.js の `standUp()`（行動ボタン・スティック・敬礼）。立ち上がる間は動けない・ジャンプ・キックもできない。体の場所は `L.standFrom` から standDist で動かし、
+        当たり判定はしない（座っている所は席の箱の中なので。前は立った瞬間に約0.65m押し出されていた）。敬礼は立ち上がってから。
+        暴発（症状が出る）・吹っ飛ぶ・発散を始めたときは、前と同じですぐ立つ。
+        NPC・ボット：core.js の `npcStandUp()` → state `'standup'`（体を standDist で前へ・押されない・Hey! で敬礼しない）→ 席の前の点（`s.node`）まで歩いて（goal `'stood'`）次へ。
+        前は席の前の点（0.75m 前）へ一瞬で動いていた。押された・くしゃみ・暴発などで急に離れるときは前のまま `npcLeaveSeat()`。テスト：`dev/tests/standtest.mjs`。
       - 走り（16_55）：`damp_body` をゆるめ（腰・胸・頭がもとの人の動きに近く）、`bob_k`＝2.0（腰の上下を2倍。約6cm）、`foot_lock`（ついた足を床にとめる。`lock_h`＝0.015）。
         首の動き：上下 約6.6cm・左右 約5.5cm（前は 2.8cm・1.9cm）。`bob_k` を大きくする・`lock_h` を長くすると、足首・股関節が人の範囲をこえる（anatomy.mjs）。
       - main.js：自分の姿勢の状態 `L.ps` は `mine`（自分を操作している時）で決める。前は「c が ch のコピーなら自分」としていて、拍手している人の分まで `L.ps` を使っていた。
@@ -142,6 +150,7 @@
     `ballistic`・`fps`。`neutral`：その人のふつうの姿勢（猫背・首のくせを取る。false なら取らない）。
     確かめる：`case 'mo'`（`poseFor('mo:名前', t)`）を dev/tests/pose.html で描く（`python3 dev/tests/pose.py '[{"a":"mo:kick","t":[0,0.3],"view":"sidef","out":"/tmp/a.png"}]' 1500 330`）。
     pose.html の `vz`（m/秒）で人を前後に動かし、床に線を引く（ムーンウォークの足が床ですべっていないか見る）。`over` で姿勢の一部を上書き。
+    `standup` は standDist で前へ動かして描く（ゲームと同じ）。
   - **ふにゃふにゃさせない**（ユーザーの希望。見本は OUTLIER の17分の動画 `OUTLIER___2026-12-17_13-51-39.mp4`：体はまっすぐで、歩いても腰・胸・頭がぶれない）：
     mocap.py の `DAMP_BODY`（腰の回り・左右の傾き・胸・頭を平均のまわりで小さく。腕・脚は小さくした体から測りなおすので、手足の場所は元のまま）・
     `DAMP`（鎖骨・手首）・`THIGH_TWIST`（太もものねじれ）をどの動きにもかける。歩き・走り・立つは mocap_clips.json の `damp_body` でもっと強く。
@@ -319,6 +328,7 @@ node dev/tests/meadowtest.mjs  # 草原（丘の高さ・丘と屋根で弾が�
 node dev/tests/facetest.mjs    # 体の向き（yaw）・場所が描く体に入っているか（chars.js の root。前に地面の高さを足したとき、向きの部分を消して全員同じ向きになった）
 node dev/tests/motiontest.mjs  # 人の動き（モーションキャプチャ）：全部の動きがあるか・どのポーズも数がこわれていないか・起き上がりの終わりが立っているか
 node dev/tests/anatomy.mjs     # 関節が人の体で曲がる範囲か（ひじ・ひざの逆まがりなど）・立つ／歩く／走るの左右差
+node dev/tests/standtest.mjs   # 席から立ち上がる（NPC・ボットが0.5秒かけて、とばずに前へ動き、席の前の点まで歩く）
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・

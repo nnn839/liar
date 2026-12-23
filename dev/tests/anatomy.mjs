@@ -18,7 +18,7 @@ const get = (P, k) => {
   if (!m) return P[k];
   const a = P[m[1]]; return a ? a[+m[2]] : undefined;
 };
-const anims = ['idle', 'look', 'walk', 'run', 'jump', 'land', 'sit', 'salute', 'drink', 'kick', 'flykick', 'ragdoll', 'down', 'flinch', 'stumble'];
+const anims = ['idle', 'look', 'walk', 'run', 'jump', 'land', 'sit', 'standup', 'salute', 'drink', 'kick', 'flykick', 'ragdoll', 'down', 'flinch', 'stumble'];
 for (const k of ['rel', 'relS', 'relX', 'burst']) for (const s of SYMPTOM_KEYS) anims.push(k + ':' + s);
 // ふつうの動き（立つ・歩く・走る・座る・見回す）は全部の範囲を調べる。症状や倒れる動きなどは、ひじ・ひざの逆まがりと
 //  足首・首の曲がりすぎだけ（ブレイクダンス・深くしゃがむ・敬礼の腕のように、わざと大きく動かす所があるため）

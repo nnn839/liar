@@ -1,6 +1,6 @@
 // 防護服キャラクターの組み立てとポーズ
 import { Xf, M4 } from './gl.js';
-import { drunkLurch, FLYK, WALK_SPEED, DASH_SPEED } from './shared.js';
+import { drunkLurch, FLYK, WALK_SPEED, DASH_SPEED, STAND, standDist } from './shared.js';
 import { BODY, QP } from './bodymesh.js';
 import { boneXfs, restInverse, NB, HIP, SHO, UPPER, WRIST, HEAD_K, THIGH, ANKLE, HIP_X, CLAV } from './skel.js';
 import { MOTIONS, MOTION_FPS, MOTION_CH, MOTION_SCALE } from './motions.js';
@@ -426,6 +426,38 @@ function sitDown(P, t, ch) {
   P.la[0] += 0.45 * bend; P.ra[0] += 0.45 * bend;
   P.lh = [0, 0, SIT_TW * ak]; P.rh = [0, 0, SIT_TW * ak];
 }
+// 立ち上がる（ユーザーの希望：0.5秒くらいかけて）：手を太ももに置いたまま前かがみになって腰を足の上へ出し（体は席から前へ動く。
+//  その場所は main.js・core.js が standDist で動かす）、ひざをのばして立ち、体を起こす。最後に右・左と小さく1歩ずつ前へ出て、ふつうに立つ
+function standUpPose(P, t, ch) {
+  const u = clamp(t / STAND.time, 0, 1);
+  const S0 = {}; sitPose(S0, SIT_IN, ch);        // 座った形
+  motionPose(P, 'idle', idleT(ch, t));             // 立ち終わりの形（本物の人がじっと立つ動き）
+  const I = { y: P.y, ll: P.ll.slice(), rl: P.rl.slice(), lf: P.lf ? P.lf.slice() : [0, 0], rf: P.rf ? P.rf.slice() : [0, 0],
+    la: P.la.slice(), ra: P.ra.slice(), lh: P.lh ? P.lh.slice() : [0, 0, 0], rh: P.rh ? P.rh.slice() : [0, 0, 0], lean: P.lean, head: P.head.slice(), twist: P.twist };
+  const r = standDist(u) / BODY_K, r1 = standDist(1) / BODY_K;   // 体が席から前へ動いた距離（BODY_K をかける前）
+  P.y = lerp(S0.y, I.y, ease(clamp((u - 0.16) / 0.62, 0, 1)));
+  const z0 = SIT_FWD + 0.018;                      // 座っていたときの足首（席から見て）
+  for (const side of [1, -1]) {
+    const a = side < 0 ? 0.5 : 0.7, q = clamp((u - a) / 0.25, 0, 1), sp = ease(q), lift = 0.07 * Math.sin(Math.PI * q);
+    const T = { y: P.y }; legTo(T, side, lerp(0.125, 0.1, sp) * side, 0.07 + lift, lerp(z0, r1, sp) - r, 0);
+    let L = side > 0 ? T.ll : T.rl, F = side > 0 ? T.lf : T.rf;
+    // はじめは座った脚から、終わりは立った脚へなめらかにつなぐ
+    const e0 = 1 - ease(clamp(u / 0.12, 0, 1)), e1 = ease(clamp((u - 0.85) / 0.15, 0, 1));
+    L = toArm(toArm(L, SIT_LEGS, e0), side > 0 ? I.ll : I.rl, e1);
+    const f0 = lerp(F[0] * (1 - e0), (side > 0 ? I.lf : I.rf)[0], e1);
+    if (side > 0) { P.ll = L; P.lf = [f0, 0]; } else { P.rl = L; P.rf = [f0, 0]; }
+  }
+  // 上半身：前かがみ（腰が席から離れる所でいちばん深く、約30度）→ 体を起こす。顔は前へ
+  const bend = 0.52 * Math.sin(Math.PI * clamp(u / 0.72, 0, 1)), uk = ease(clamp(u / 0.85, 0, 1));
+  P.lean = lerp(S0.lean, I.lean, uk) + bend;
+  P.head = [lerp(S0.head[0], I.head[0], uk), lerp(S0.head[1], I.head[1], uk) - 0.55 * bend, lerp(S0.head[2] || 0, I.head[2] || 0, uk)];
+  P.twist = lerp(S0.twist, I.twist, uk);
+  // 腕：手を太ももについて押し、立ちながら体のわきへ
+  const ak = ease(clamp((u - 0.3) / 0.55, 0, 1));
+  armsOwn(P);
+  P.la = toArm(SIT_ARM, I.la, ak); P.ra = toArm(SIT_ARM, I.ra, ak);
+  P.lh = [lerp(0, I.lh[0], ak), lerp(0, I.lh[1], ak), lerp(SIT_TW, I.lh[2], ak)]; P.rh = [lerp(0, I.rh[0], ak), lerp(0, I.rh[1], ak), lerp(SIT_TW, I.rh[2], ak)];
+}
 // ---- 脚の IK：足首を、足元の座標（体のまわりの回転なし）で target の場所へ。足の向き pitch（＋でつま先が下） ----
 function legTo(P, side, ax, ay, az, pitch = 0) {
   const T = THIGH, S2 = -ANKLE;
@@ -634,6 +666,10 @@ export function poseFor(anim, t, ch) {
       // 座りはじめの SIT_IN 秒は、立った形から腰を下ろす（sitDown）
       if (t < SIT_IN) { sitDown(P, t, ch); break; }
       sitPose(P, t, ch);
+      break;
+    case 'standup':
+      // 席から立ち上がる（STAND.time 秒）
+      standUpPose(P, t, ch);
       break;
     case 'salute': {
       // 本物の人の「気をつけ」の立ち方に、敬礼の右腕：右目の上へゆっくり手を上げ、少し止めてから右下へ伸ばす
@@ -1008,13 +1044,14 @@ const Z4 = [0, 0, 0, 0];
 const wrap = (d) => { while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 export function blendPose(st, target, anim, dt) {
   if (!st.cur) { st.cur = JSON.parse(JSON.stringify(target)); st.anim = anim; st.since = 1; return st.cur; }
-  if (anim !== st.anim) { st.anim = anim; st.since = 0; }
+  if (anim !== st.anim) { st.prevAnim = st.anim; st.anim = anim; st.since = 0; }
   st.since += dt;
   const rate = st.since < 0.4 ? 11 : 26;
   // 歩き・走りは足が滑らないよう、切り替え直後以外はそのまま使う
   // 拍手の暴発も、倒れたあとはそのまま使う（なめらかにすると打ち合わせる勢いが消え、震えているように見えた）
   // 吹っ飛ぶ・倒れる間も、そのまま使う（なめらかにすると回転が遅れて小さくなる）
-  const k = (st.since >= 0.4 && (anim === 'walk' || anim === 'run')) || (anim === 'burst:clap' && st.since >= CLAP.fall + 0.15) || ((anim === 'ragdoll' || anim === 'down') && st.since >= 0.03) ? 1 : 1 - Math.exp(-dt * rate);
+  // 座った形から立ち上がる間も、そのまま使う（はじめの形は座った形と同じ。なめらかにすると、前へ動く体に足が遅れてすべる）
+  const k = (st.since >= 0.4 && (anim === 'walk' || anim === 'run')) || (anim === 'burst:clap' && st.since >= CLAP.fall + 0.15) || ((anim === 'ragdoll' || anim === 'down') && st.since >= 0.03) || (anim === 'standup' && st.prevAnim === 'sit') ? 1 : 1 - Math.exp(-dt * rate);
   const cur = st.cur;
   for (const n of NUMS) cur[n] += (target[n] - cur[n]) * k;
   for (const n of ANGS) cur[n] += wrap(target[n] - cur[n]) * k;

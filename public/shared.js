@@ -42,6 +42,13 @@ export const RULES = {
 //  slide：落ちてから前へすべる時間、land：丸まり終わる時刻、upAt：起き上がりはじめる時刻、end：終わり
 //  reach：飛んでいる間、この距離（m）まで近づいた保菌者に当たる（ロビーではだれにでも）
 export const FLYK = { air: 0.5, slide: 0.3, land: 0.8, upAt: 1.1, end: 2.6, speed: 6.5, reach: 1.0 };
+// 席から立ち上がる（ユーザーの希望：0.5秒くらいかけて）：time 秒。体（腰の真下）は席から前へ fwd m 動く。
+//  前かがみで腰を足の上へ出して立ち（0.44m）、最後に小さく1歩ずつ前へ（席の当たり判定の外＝0.66m まで）
+//  立ち上がる間は動けない（main.js）。NPC・ボットも同じ（core.js の 'standup'）。姿は chars.js の standUpPose()
+export const STAND = { time: 0.5, fwd: 0.66 };
+const sm01 = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+// 立ち上がりの u（0〜1）で、体が席から前へ動いた距離（m）
+export function standDist(u) { return 0.44 * sm01(u / 0.55) + (STAND.fwd - 0.44) * sm01((u - 0.5) / 0.45); }
 
 // 症状
 //  type：hold＝押している間発散 / single＝1回ずつ

@@ -27,6 +27,17 @@ kick_hit.mp3          キックが当たった音（飛び蹴りで床に落ち�
 kick_voice.mp3        飛び蹴りの叫び声「ハイヤーッ！」（ElevenLabs の防護服の声）
 gun_shot.mp3          監視員の射撃（ElevenLabs のフロー「Hazmat Liar 効果音」で作った、麻酔銃がエネルギー弾を撃つ音。ドンッ＋シュッ）
 shot_hit.mp3          監視員の弾が当たって弾けた音（ElevenLabs のフロー「Hazmat Liar 効果音」で作った。プチャッ＋パチパチ）
+gun_shot_red.mp3      ショップの銃「レッド」の射撃（ほのおの弾。ボッ＋炎のゴーッ）
+shot_hit_red.mp3      「レッド」の弾が弾けた音（パンッ＋火の粉のパチパチ）
+gun_shot_military.mp3 ショップの銃「ミリタリー」の射撃（どくガスの弾。こもったプシュッ＋ガチャ）
+shot_hit_military.mp3 「ミリタリー」の弾が弾けた音（ベチャッ＋ガスのシュー）
+gun_shot_silver.mp3   ショップの銃「シルバー」の射撃（こおりの弾。電気のバチッ＋キラキラ）
+shot_hit_silver.mp3   「シルバー」の弾が弾けた音（こおりが割れるパリンッ＋電気）
+gun_shot_neon.mp3     ショップの銃「ネオン」の射撃（にじ色の弾。ピュンッ）
+shot_hit_neon.mp3     「ネオン」の弾が弾けた音（ポンッ＋キラキラ）
+gun_shot_gold.mp3     ショップの銃「ゴールド」の射撃（金色の弾。ドンッ＋チャイム）
+shot_hit_gold.mp3     「ゴールド」の弾が弾けた音（パンッ＋コインのシャラシャラ）
+                      （銃の音はどれも ElevenLabs のフロー「Hazmat Liar 効果音」で作り、ユーザーが選んだもの。ない銃はふつうの gun_shot・shot_hit が鳴る）
 reload.mp3            弾が1発もどった音
 vend_buy.mp3          自販機で買う音
 can_open.mp3          缶を開ける音

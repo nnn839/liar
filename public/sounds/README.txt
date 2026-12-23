@@ -26,6 +26,7 @@ kick_swing.mp3        キックの空振り
 kick_hit.mp3          キックが当たった音（飛び蹴りで床に落ちた音にも、低くして使う）
 kick_voice.mp3        飛び蹴りの叫び声「ハイヤーッ！」（ElevenLabs の防護服の声）
 gun_shot.mp3          監視員の射撃
+shot_hit.mp3          監視員の弾が当たって弾けた音（ElevenLabs のフロー「Hazmat Liar 効果音」で作った。プチャッ＋パチパチ）
 reload.mp3            弾が1発もどった音
 vend_buy.mp3          自販機で買う音
 can_open.mp3          缶を開ける音

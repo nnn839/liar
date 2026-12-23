@@ -3569,19 +3569,22 @@ const CAN_MAT = { c: [0.08, 0.08, 0.09], s: 0.8, h: 60, r: 0.4, ns: 1 };
 //  何かに当たると弾けて、光る紫の点々が四方八方に散る」）
 //  当たりはサーバーが撃った時に決める（ラグ補正）。ほかの人の体はいつも少し前（NET.delay）の姿で描くので、弾が着くころに吹っ飛ぶ
 const SHOT_SPEED = 42;   // 弾の速さ（m/秒。10m 先まで約0.24秒）
-// 弾の色（お店の「弾のエフェクト」で変わる）：core＝芯、glow＝まわりの光、hot＝光る点、deep＝こい点
+// 弾の色と弾け方（お店の銃で変わる。ユーザーの希望「武器によって音やエフェクトも色も変えて」）：
+//  core＝芯、glow＝まわりの光、hot＝光る点、deep＝こい点。dots＝点の数の割合
+//  fire＝ほのおの尾・火の粉・けむり、toxic＝ガスの尾・ガスの雲・大きなしみ、ice＝こおりのかけら、bolt＝電気、ring＝にじの輪、gold＝きらきらと金の紙ふぶき
 const SHOT_PAL = {
-  '': { core: [1, 0.72, 1], glow: [0.66, 0.12, 0.95], hot: [0.92, 0.3, 1], deep: [0.36, 0.03, 0.6] },
-  wf1: { core: [0.82, 0.96, 1], glow: [0.2, 0.58, 1], hot: [0.4, 0.82, 1], deep: [0.04, 0.2, 0.6] },
-  wf2: { core: [1, 0.86, 0.93], glow: [1, 0.32, 0.6], hot: [1, 0.52, 0.76], deep: [0.72, 0.08, 0.36] },
-  wf3: { core: [1, 0.72, 1], glow: [0.66, 0.12, 0.95], hot: [0.92, 0.3, 1], deep: [0.36, 0.03, 0.6], confetti: true },
-  wf4: { core: [1, 1, 1], glow: [0.66, 0.12, 0.95], hot: [0.92, 0.3, 1], deep: [0.36, 0.03, 0.6], rainbow: true },
-  wf5: { core: [0.95, 0.98, 1], glow: [0.42, 0.72, 1], hot: [0.8, 0.92, 1], deep: [0.16, 0.28, 0.72], bolt: true },
+  '': { core: [0.98, 0.9, 1], glow: [0.76, 0.4, 1], hot: [0.92, 0.66, 1], deep: [0.6, 0.3, 1] },   // ふつう：明るい紫（ユーザーの希望「もっと明るめに」）
+  ws1: { core: [1, 0.95, 0.72], glow: [1, 0.36, 0.06], hot: [1, 0.72, 0.22], deep: [0.92, 0.2, 0.03], fire: true, dots: 0.7 },   // レッド：ほのおの弾
+  ws2: { core: [0.92, 1, 0.7], glow: [0.42, 0.9, 0.12], hot: [0.72, 1, 0.3], deep: [0.26, 0.6, 0.06], toxic: true, dots: 0.6 },   // ミリタリー：どくガスの弾
+  ws3: { core: [0.95, 0.99, 1], glow: [0.38, 0.74, 1], hot: [0.82, 0.95, 1], deep: [0.34, 0.6, 0.98], ice: true, bolt: true, dots: 0.6 },   // シルバー：こおりと電気
+  ws4: { core: [1, 1, 1], glow: [1, 0.22, 0.8], hot: [0.3, 1, 1], deep: [0.62, 0.22, 1], rainbow: true, ring: true },   // ネオン：にじ色の弾と輪
+  ws5: { core: [1, 0.98, 0.86], glow: [1, 0.72, 0.14], hot: [1, 0.9, 0.46], deep: [0.88, 0.56, 0.08], gold: true, dots: 0.7 },   // ゴールド：金色の弾
 };
-const shotPal = (fx) => SHOT_PAL[fx] || SHOT_PAL[''];
+const shotPal = (g) => SHOT_PAL[g] || SHOT_PAL[''];
+const GOLD_COLS = [[1, 0.8, 0.22], [1, 0.92, 0.55], [0.94, 0.66, 0.1], [1, 0.98, 0.86]];
 const shotAt = new Map();   // 監視員ごとの、最後に撃った時刻（体の反動）
 function shotFire(m, mine, t) {
-  const fx = SHOP_BY_ID[m.fx] ? m.fx : '';
+  const fx = SHOP_BY_ID[m.g] ? m.g : '';   // 撃った監視員の銃（お店）
   const e = [m.ex, m.ey, m.ez];
   let o;
   if (mine) o = L.muzzle.slice();
@@ -3592,7 +3595,7 @@ function shotFire(m, mine, t) {
   }
   const dx = e[0] - o[0], dy = e[1] - o[1], dz = e[2] - o[2], len = Math.hypot(dx, dy, dz) || 0.01;
   S.shots.push({ o, e, len, dir: [dx / len, dy / len, dz / len], t0: t, dur: Math.max(25, (len / SHOT_SPEED) * 1000),
-    bang: m.b === undefined ? true : !!m.b, person: !!m.hit, fx, seed: Math.random() * 1000, done: false });
+    bang: m.b === undefined ? true : !!m.b, person: !!m.hit, fx, seed: Math.random() * 1000, done: false, em: t, snd: (SHOP_BY_ID[fx] || {}).snd });
   S.flashes.push({ kind: 'muzzle', x: o[0], y: o[1], z: o[2], t0: t, life: 110, fx });
 }
 // 弾けたところ：まぶしい光（とげのような光の筋）と、光る紫の点・こい紫の点が四方八方へ（床に落ちた点はしばらく残る）
@@ -3600,22 +3603,45 @@ function shotBurst(s, t) {
   const pal = shotPal(s.fx), [x, y, z] = s.e;
   const rays = [];
   for (let i = 0; i < 11; i++) { const vy = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy * vy); rays.push([Math.cos(a) * r, vy, Math.sin(a) * r, 0.6 + Math.random() * 0.6]); }
-  S.flashes.push({ kind: 'burst', x, y, z, t0: t, life: s.person ? 380 : 300, fx: s.fx, rays, big: s.person ? 1 : 0.75 });
+  S.flashes.push({ kind: 'burst', x, y, z, t0: t, life: s.person ? 380 : 300, fx: s.fx, rays, big: s.person ? 1 : 0.75, dir: s.dir, seed: s.seed });
   // 壁・床に当たったときは、手前（撃った人の側）へはね返るように散らす。人に当たったときは全方向
   const n = s.person ? null : [-s.dir[0], -s.dir[1], -s.dir[2]];
-  const fl = gyAt(x, z), cnt = s.person ? 72 : 48;
-  for (let i = 0; i < cnt && parts.length < 720; i++) {
+  const dirOut = () => {
     const vy0 = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy0 * vy0);
     let vx = Math.cos(a) * r, vy = vy0, vz = Math.sin(a) * r;
     if (n) { const d = vx * n[0] + vy * n[1] + vz * n[2]; if (d < 0) { vx -= 2 * d * n[0]; vy -= 2 * d * n[1]; vz -= 2 * d * n[2]; } }
+    return [vx, vy, vz];
+  };
+  const fl = gyAt(x, z), cnt = Math.round((s.person ? 72 : 48) * (pal.dots || 1));
+  for (let i = 0; i < cnt && parts.length < 720; i++) {
+    const [vx, vy, vz] = dirOut();
     const sp = 1.4 + Math.random() * 3.8, hot = Math.random() < 0.55;
     const col = pal.rainbow ? HSV(Math.random(), 0.75, 1) : hot ? pal.hot : pal.deep;
     parts.push({ kind: hot ? 'pglow' : 'pdot', fl, x: x + vx * 0.08, y: y + vy * 0.08, z: z + vz * 0.08, vx: vx * sp, vy: vy * sp + 0.7, vz: vz * sp,
-      life: 0, max: 0.6 + Math.random() * 0.8, size: 0.05 + Math.random() * 0.085, grow: 0, g: 4.2, spin: Math.random() * 6, col });
+      life: 0, max: 0.6 + Math.random() * 0.8, size: 0.05 + Math.random() * 0.085, grow: 0, g: 4.2, spin: Math.random() * 6, col, splat: pal.toxic ? 2.4 : 1 });
   }
-  play('shotHit', x, z, { near: 4, far: 30 });   // 弾けた音（ファイルがあるときだけ）
-  if (pal.confetti) emit('confetti', x, y, z, 30, { speed: 2.4, life: 1.8, size: 0.06, g: 3, vy: 1.6, spread: 0.3, abs: 1 });
-  if (pal.bolt) emit('spark', x, y, z, 16, { speed: 3, life: 0.3, size: 0.05, col: pal.core, abs: 1 });
+  play('shotHit', x, z, { near: 4, far: 30, g: s.snd });   // 弾けた音（銃ごと。なければふつうの音）
+  if (pal.fire) {   // 火の粉が飛んで落ち、黒いけむりが上がる
+    for (let i = 0; i < 26 && parts.length < 720; i++) {
+      const [vx, vy, vz] = dirOut(), sp = 2 + Math.random() * 4;
+      parts.push({ kind: 'spark', fl, x, y, z, vx: vx * sp, vy: vy * sp + 1.5, vz: vz * sp, life: 0, max: 0.5 + Math.random() * 0.7, size: 0.03 + Math.random() * 0.025, grow: 0, g: 7, spin: 0,
+        col: Math.random() < 0.5 ? [1, 0.55, 0.1] : [1, 0.85, 0.35] });
+    }
+    emit('smoke', x, y, z, 7, { speed: 0.5, life: 1.8, size: 0.16, grow: 2.6, vy: 0.55, spread: 0.25, abs: 1 });
+  }
+  if (pal.toxic) emit('gas', x, y, z, 14, { speed: 1.3, life: 2.6, size: 0.2, grow: 2.8, vy: 0.2, spread: 0.3, abs: 1, col: [0.5, 0.86, 0.2] });   // 緑のガスの雲がしばらく残る
+  if (pal.ice) {   // こおりのかけら（細い板がくるくる回って落ち、床に残る）と、白い光の粒
+    for (let i = 0; i < 26 && parts.length < 720; i++) {
+      const [vx, vy, vz] = dirOut(), sp = 2.2 + Math.random() * 3.6;
+      parts.push({ kind: 'shard', fl, x, y, z, vx: vx * sp, vy: vy * sp + 1.2, vz: vz * sp, life: 0, max: 1.2 + Math.random() * 1.0, size: 0.6 + Math.random() * 0.8, grow: 0, g: 7.5,
+        spin: Math.random() * 6, ax: Math.random() * 6, col: Math.random() < 0.5 ? [0.82, 0.95, 1] : [0.62, 0.84, 1] });
+    }
+    emit('spark', x, y, z, 14, { speed: 3, life: 0.3, size: 0.05, col: pal.core, abs: 1 });
+  }
+  if (pal.gold) {   // 金の紙ふぶきと、ちかちか光る星
+    emit('confetti', x, y, z, 34, { speed: 2.6, life: 2.0, size: 0.06, g: 3, vy: 1.7, spread: 0.3, abs: 1, cols: GOLD_COLS });
+    emit('twinkle', x, y, z, 20, { speed: 2.4, life: 0.9, size: 0.03, g: 1.2, vy: 0.8, spread: 0.3, abs: 1, col: [1, 0.86, 0.4] });
+  }
 }
 // 毎フレーム：弾を進め、着いたら弾けさせる。弾と弾けた光は、まわりを紫に照らす（点の光）
 function updateShots(t, lights, cam) {
@@ -3627,6 +3653,16 @@ function updateShots(t, lights, cam) {
     const k = Math.max(0, u), px = s.o[0] + (s.e[0] - s.o[0]) * k, py = s.o[1] + (s.e[1] - s.o[1]) * k, pz = s.o[2] + (s.e[2] - s.o[2]) * k;
     const pal = shotPal(s.fx), g = pal.rainbow ? HSV((t / 260) % 1, 0.8, 1) : pal.glow;
     lights.push({ x: px, y: py, z: pz, r: 2.6, c: g.map((v) => v * 0.45), d: camD(px, pz) - 1 });
+    // 弾のうしろに残るもの（銃ごと）：ほのお・ガス・金のきらきら
+    if ((pal.fire || pal.toxic || pal.gold) && u > 0) {
+      while (s.em < t) {
+        s.em += pal.gold ? 22 : 14;
+        const q = clamp((s.em - s.t0) / s.dur, 0, 1), ex = s.o[0] + (s.e[0] - s.o[0]) * q, ey = s.o[1] + (s.e[1] - s.o[1]) * q, ez = s.o[2] + (s.e[2] - s.o[2]) * q;
+        if (pal.fire) emit('spark', ex, ey, ez, 1, { speed: 0.35, life: 0.28, size: 0.075, g: -1.6, spread: 0.06, abs: 1, col: Math.random() < 0.5 ? [1, 0.42, 0.06] : [1, 0.7, 0.18] });
+        else if (pal.toxic) emit('gas', ex, ey, ez, 1, { speed: 0.12, life: 0.9, size: 0.05, grow: 2.4, spread: 0.05, abs: 1, col: [0.55, 0.9, 0.22] });
+        else emit('twinkle', ex, ey, ez, 1, { speed: 0.25, life: 0.55, size: 0.022, g: 0.5, spread: 0.08, abs: 1, col: [1, 0.86, 0.4] });
+      }
+    }
   }
   S.shots = S.shots.filter((s) => !s.done);
   for (const f of S.flashes) {
@@ -3686,6 +3722,23 @@ function drawShots(t) {
       const L2 = (0.2 + 0.7 * e) * r[3] * b;
       glowEllA(f.x + r[0] * L2 * 0.6, f.y + r[1] * L2 * 0.6, f.z + r[2] * L2 * 0.6, Math.atan2(r[0], r[2]), Math.atan2(r[1], Math.hypot(r[0], r[2])), 0.06 * (1 - k * 0.5), L2, hot, 0.85 * (1 - k));
     }
+    if (pal.ring) {   // ネオン：弾けた所から、にじ色の輪が2つ広がる（撃った向きに向かい合う面）
+      const [dx, dy, dz] = f.dir || [0, 0, 1];
+      let ux = dz, uy = 0, uz = -dx, ul = Math.hypot(ux, uz);
+      if (ul < 0.2) { ux = 1; uz = 0; ul = 1; }
+      ux /= ul; uz /= ul;
+      const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+      for (const [d0, sz] of [[0, 1], [0.22, 0.7]]) {
+        const kk = clamp(((t - f.t0) / 520 - d0) / (1 - d0), 0, 1);
+        if (kk <= 0 || kk >= 1) continue;
+        const rr = (0.15 + 1.25 * (1 - (1 - kk) * (1 - kk))) * b * sz;
+        for (let i = 0; i < 22; i++) {
+          const a = (i / 22) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+          R.draw('sphereLo', new Xf().t(f.x + (ux * ca + vx * sa) * rr, f.y + (uy * ca + vy * sa) * rr, f.z + (uz * ca + vz * sa) * rr).s(0.05 * (1 - kk * 0.5)).m,
+            { c: HSV((i / 22 + t / 900) % 1, 0.7, 1), u: 1, a: 0.9 * (1 - kk) });
+        }
+      }
+    }
   }
   // 2) 光（足す）：弾の白っぽい芯・銃口の光・弾けた瞬間のまぶしい芯
   R.blend(true, true);
@@ -3704,6 +3757,20 @@ function drawShots(t) {
     const e = 1 - (1 - k) * (1 - k), fa = (1 - k) * (1 - k);
     if (f.kind === 'muzzle') { R.draw('sphere', new Xf().t(f.x, f.y, f.z).s(0.06 + 0.08 * e).m, { c: pal.glow.map((v) => v * 0.7 * (1 - k)), u: 1, a: 1 }); continue; }
     R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.2 + 0.32 * e) * f.big).m, { c: pal.core.map((v) => v * 1.0 * fa), u: 1, a: 1 });
+    if (pal.bolt && f.kind === 'burst' && k < 0.75) {   // シルバー：弾けた所から、ぎざぎざの電気が四方へ（40ミリ秒ごとに形が変わる）
+      let sd = Math.floor(t / 40) * 7 + (f.seed || 0);
+      const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280 - 0.5; };
+      const w = 1 - k / 0.75;
+      for (const r of f.rays.slice(0, 6)) {
+        let ax = f.x, ay = f.y, az = f.z;
+        const L3 = (0.35 + 0.9 * e) * r[3] * f.big;
+        for (let j = 1; j <= 4; j++) {
+          const bx = f.x + r[0] * L3 * j / 4 + rnd() * 0.16, by = f.y + r[1] * L3 * j / 4 + rnd() * 0.16, bz = f.z + r[2] * L3 * j / 4 + rnd() * 0.16;
+          tracerSeg(ax, ay, az, bx, by, bz, 0.016, { c: [0.85 * w, 0.95 * w, 1.3 * w], u: 1, a: 1 });
+          ax = bx; ay = by; az = bz;
+        }
+      }
+    }
   }
   R.blend(false);
 }
@@ -3752,7 +3819,7 @@ function drawClockHands() {
 // パーティクル
 // ------------------------------------------------------------
 const parts = [];
-const PCOL = { gas: [0.55, 0.75, 0.25], spray: [0.92, 0.96, 1], dust: [0.6, 0.57, 0.52], bubble: [0.75, 0.9, 1] };
+const PCOL = { gas: [0.55, 0.75, 0.25], spray: [0.92, 0.96, 1], dust: [0.6, 0.57, 0.52], bubble: [0.75, 0.9, 1], smoke: [0.16, 0.15, 0.15] };
 function emit(kind, x, y, z, n = 1, o = {}) {
   for (let i = 0; i < n && parts.length < 600; i++) {
     const a = Math.random() * Math.PI * 2, sp = (o.speed || 1) * (0.4 + Math.random() * 0.6);
@@ -3760,8 +3827,9 @@ function emit(kind, x, y, z, n = 1, o = {}) {
     const p = { kind, fl, x: x + (Math.random() - 0.5) * (o.spread || 0.2), y: (o.abs ? 0 : fl) + y + (Math.random() - 0.5) * (o.spread || 0.2), z: z + (Math.random() - 0.5) * (o.spread || 0.2),
       vx: Math.cos(a) * sp + (o.vx || 0), vy: (o.vy || 0) + (Math.random() - 0.3) * sp * 0.6, vz: Math.sin(a) * sp + (o.vz || 0),
       life: 0, max: (o.life || 1.2) * (0.7 + Math.random() * 0.6), size: o.size || 0.2, grow: o.grow || 0, g: o.g || 0, spin: Math.random() * 6 };
-    if (kind === 'confetti') p.col = HSV(Math.random(), 0.8, 1);
-    if (kind === 'spark') p.col = o.col || [1, 0.9, 0.5];
+    if (kind === 'confetti') p.col = o.cols ? o.cols[(Math.random() * o.cols.length) | 0] : HSV(Math.random(), 0.8, 1);
+    else if (kind === 'spark') p.col = o.col || [1, 0.9, 0.5];
+    else if (o.col) p.col = o.col;   // ガス・きらきらの色（銃ごと）
     parts.push(p);
   }
 }
@@ -3772,14 +3840,15 @@ function updateParts(dt) {
     if (p.life >= p.max || p.y < (p.fl || 0) - 0.2) { parts.splice(i, 1); continue; }
     const dot = p.kind === 'pdot' || p.kind === 'pglow';   // 弾けた弾の点
     if (!p.stuck) p.vy -= p.g * dt;
-    const drag = p.kind === 'gas' || p.kind === 'dust' ? 1.8 : p.kind === 'confetti' ? 1.2 : dot ? 2.2 : 0.4;
+    const drag = p.kind === 'gas' || p.kind === 'dust' || p.kind === 'smoke' ? 1.8 : p.kind === 'confetti' ? 1.2 : dot ? 2.2 : p.kind === 'twinkle' ? 2.5 : p.kind === 'shard' ? 0.7 : 0.4;
     p.vx -= p.vx * drag * dt; p.vz -= p.vz * drag * dt;
-    if (dot) p.vy -= p.vy * drag * 0.5 * dt;
+    if (dot || p.kind === 'twinkle') p.vy -= p.vy * drag * 0.5 * dt;
     if (p.kind === 'confetti') p.vy = Math.max(p.vy, -0.9);
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     if (p.y < (p.fl || 0) + 0.02 && p.kind === 'confetti') { p.y = (p.fl || 0) + 0.02; p.vx = p.vz = p.vy = 0; }
-    if (dot && p.y < (p.fl || 0) + 0.012) { p.y = (p.fl || 0) + 0.012; p.vx = p.vz = p.vy = 0; p.stuck = true; }   // 床に落ちた点は、平たくなってしばらく残る
-    p.spin += dt * 8;
+    if ((dot || p.kind === 'shard') && p.y < (p.fl || 0) + 0.012) { p.y = (p.fl || 0) + 0.012; p.vx = p.vz = p.vy = 0; p.stuck = true; }   // 床に落ちた点・かけらは、平たくなってしばらく残る
+    if (p.kind === 'spark' && p.g > 0 && p.y < (p.fl || 0) + 0.02) { p.y = (p.fl || 0) + 0.02; p.vy = Math.abs(p.vy) * 0.3; p.vx *= 0.5; p.vz *= 0.5; }   // 火の粉は床で小さくはねる
+    if (!p.stuck) p.spin += dt * 8;
   }
 }
 function drawParts(cam) {
@@ -3791,13 +3860,19 @@ function drawParts(cam) {
     if (p.kind === 'confetti') {
       R.draw('box', new Xf().t(p.x, p.y, p.z).ry(p.spin).rx(p.spin * 0.7).s(0.07, 0.005, 0.045).m, { c: p.col, u: 1, a: 1 - Math.max(0, k - 0.8) * 5 });
     } else if (p.kind === 'pdot' || p.kind === 'pglow') {
-      // 弾けた弾の点（明るい紫・こい紫。床に落ちたら平たいしみ）
-      const a = Math.min(1, (1 - k) * 2.2) * (p.kind === 'pglow' ? 0.95 : 0.9);
-      const m = p.stuck ? new Xf().t(p.x, p.y, p.z).s(p.size * 1.5, p.size * 0.12, p.size * 1.5).m : new Xf().t(p.x, p.y, p.z).s(p.size).m;
+      // 弾けた弾の点（明るい点・こい点。床に落ちたら平たいしみ。どくガスの弾は大きなしみ）
+      const a = Math.min(1, (1 - k) * 2.2) * (p.kind === 'pglow' ? 0.95 : 0.9), sp = p.splat || 1;
+      const m = p.stuck ? new Xf().t(p.x, p.y, p.z).s(p.size * 1.5 * sp, p.size * 0.12, p.size * 1.5 * sp).m : new Xf().t(p.x, p.y, p.z).s(p.size).m;
       R.draw('sphereLo', m, { c: p.col, u: 1, a });
-    } else if (p.kind !== 'spark' && p.kind !== 'pglow') {
-      const a = (p.kind === 'gas' ? 0.42 : p.kind === 'dust' ? 0.35 : 0.55) * (1 - k) * Math.min(1, k * 6 + 0.2);
-      R.draw('sphere', new Xf().t(p.x, p.y, p.z).s(sz).m, { c: PCOL[p.kind] || [1, 1, 1], u: 1, a });
+    } else if (p.kind === 'shard') {
+      // こおりのかけら：細い板。回りながら飛び、床では寝かせる
+      const a = Math.min(1, (1 - k) * 3) * 0.9, L3 = 0.085 * p.size;
+      const m = p.stuck ? new Xf().t(p.x, p.y, p.z).ry(p.ax).rz(Math.PI / 2).s(0.02 * p.size, L3, 0.012).m
+        : new Xf().t(p.x, p.y, p.z).ry(p.spin).rx(p.spin * 1.3 + p.ax).s(0.02 * p.size, L3, 0.012).m;
+      R.draw('box', m, { c: p.col, u: 1, a });
+    } else if (p.kind !== 'spark' && p.kind !== 'pglow' && p.kind !== 'twinkle') {
+      const a = (p.kind === 'gas' ? 0.42 : p.kind === 'dust' ? 0.35 : p.kind === 'smoke' ? 0.45 : 0.55) * (1 - k) * Math.min(1, k * 6 + 0.2);
+      R.draw('sphere', new Xf().t(p.x, p.y, p.z).s(sz).m, { c: p.col || PCOL[p.kind] || [1, 1, 1], u: 1, a });
     }
   }
   R.blend(true, true);
@@ -3806,6 +3881,19 @@ function drawParts(cam) {
       // 弾けた弾の、光る紫の点（まわりに薄い光）
       const k = p.life / p.max, w = Math.min(1, (1 - k) * 1.8);
       if (!p.stuck) R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 2.2).m, { c: p.col.map((v) => v * 0.16 * w), u: 1, a: 1 });   // まわりのうすい光
+      continue;
+    }
+    if (p.kind === 'twinkle') {
+      // 金のきらきら：3本の細い光の十字が、ちかちか明るくなったり暗くなったりする
+      const k = p.life / p.max, fl = Math.max(0, Math.sin(p.life * 30 + p.spin * 7)) * (1 - k), c = p.col.map((v) => v * fl), L4 = p.size * 4, W4 = p.size * 0.35;
+      R.draw('box', new Xf().t(p.x, p.y, p.z).s(L4, W4, W4).m, { c, u: 1, a: 1 });
+      R.draw('box', new Xf().t(p.x, p.y, p.z).s(W4, L4, W4).m, { c, u: 1, a: 1 });
+      R.draw('box', new Xf().t(p.x, p.y, p.z).s(W4, W4, L4).m, { c, u: 1, a: 1 });
+      continue;
+    }
+    if (p.kind === 'shard') {   // こおりのかけらの小さな光
+      const k = p.life / p.max;
+      if (!p.stuck) R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(0.03 * p.size).m, { c: [0.3 * (1 - k), 0.4 * (1 - k), 0.5 * (1 - k)], u: 1, a: 1 });
       continue;
     }
     if (p.kind !== 'spark') continue;
@@ -4189,7 +4277,7 @@ function onEvent(m) {
       if (mine) gunKick = 1;
       if (m.id) shotAt.set(m.id, t);   // ほかの人から見た監視員の反動
       shotFire(m, mine, t);
-      play('gun', m.ox, m.oz, { near: 8, far: 60, minGain: 0.3 });
+      play('gun', m.ox, m.oz, { near: 8, far: 60, minGain: 0.3, g: (SHOP_BY_ID[m.g] || {}).snd });   // 撃つ音（銃ごと）
       break;
     }
     case 'caught':
@@ -6772,7 +6860,6 @@ function renderShop() {
     el.className = 'shopItem' + (own ? ' own' : '') + (on ? ' on' : '');
     const pv = document.createElement('div'); pv.className = 'siPrev';
     if (it.cat === 'title') pv.innerHTML = `<span class="siTitle"></span>`, pv.firstChild.textContent = it.name;
-    else if (it.cat === 'wf') pv.innerHTML = `<span class="siFx ${it.id}"></span>`;
     else {
       const img = document.createElement('img'); img.alt = '';
       pv.appendChild(img);
@@ -6780,8 +6867,15 @@ function renderShop() {
       if (u) img.src = u;
       else setTimeout(() => { const url = shopPortrait(it.cat, it.id); if (url) { PREV.set(it.id, url); img.src = url; } }, 0);
     }
+    if (it.cat === 'ws') {
+      // 銃：右下に弾の色、絵を押すと撃つ音と弾ける音
+      const fx = document.createElement('span'); fx.className = 'siFx ' + it.id; pv.appendChild(fx);
+      pv.classList.add('snd'); pv.title = '音を聞く';
+      pv.onclick = () => { play('gun', undefined, undefined, { g: it.snd }); play('shotHit', undefined, undefined, { g: it.snd, delay: 0.28 }); };
+    }
     const tx = document.createElement('div'); tx.className = 'siTxt';
     const nm = document.createElement('b'); nm.textContent = it.name;
+    if (it.sub) { const sb = document.createElement('i'); sb.textContent = it.sub; nm.appendChild(sb); }
     const pr = document.createElement('span'); pr.textContent = on ? 'つけている' : own ? '持っている' : `${it.price.toLocaleString()} pt`;
     tx.append(nm, pr);
     const bt = document.createElement('button'); bt.className = 'pBtn siBtn' + (own ? '' : ' red');
@@ -6843,6 +6937,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), parts: () => parts, muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

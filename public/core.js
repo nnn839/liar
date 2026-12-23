@@ -2,7 +2,7 @@
 import {
   TICK_HZ, WALK_SPEED, DASH_SPEED, RULES, SYMPTOMS, SYMPTOM_KEYS, PRESETS, BOXES, SEATS, VENDING, BLOCKS, DOORS,
   segmentBlocked, segBox, rayWallDist, angleDiff, inBox, collide, LOBBY, HALF_W, HALF_D, NPC_MIN, NPC_MAX, drunkAmount, sweepCollide, BODY_GAP, MAX_PLAYERS,
-  MAPS, useMap, zoneOf, DECOR, FLYK, groundY, STAND, standDist, PTS, SHOP_BY_ID, shopSlot,
+  MAPS, useMap, zoneOf, DECOR, FLYK, groundY, STAND, standDist, PTS, SHOP_BY_ID, SHOP_OLD, shopSlot,
 } from './shared.js';
 
 // ------------------------------------------------------------
@@ -116,10 +116,21 @@ function walletParse(tok) {
   let j;
   try { j = JSON.parse(b64d(b)); } catch { return null; }
   if (!j || typeof j.i !== 'string' || !Number.isFinite(j.p) || j.p < 0 || !Number.isFinite(j.n)) return null;
-  const o = String(j.o || '').split(',').filter((id) => SHOP_BY_ID[id]);
+  // 前の「弾のエフェクト」（SHOP_OLD）は近い銃に入れかえる。その銃をもう持っていれば（2つが同じ銃になるときも）値段のポイントを返す
+  //  同じ財布からはいつも同じ結果になる（何度読んでもポイントは1回分だけ）
+  const raw = String(j.o || '').split(','), o = [];
+  let pts = Math.floor(j.p);
+  for (const id of raw) {
+    const old = SHOP_OLD[id];
+    if (old) { if (o.includes(old[0]) || raw.includes(old[0])) pts += old[1]; else o.push(old[0]); }
+    else if (SHOP_BY_ID[id] && !o.includes(id)) o.push(id);
+  }
+  const je = { ...(j.e && typeof j.e === 'object' ? j.e : {}) };
+  if (SHOP_OLD[je.wf] && !je.ws) je.ws = SHOP_OLD[je.wf][0];   // 弾のエフェクトだけつけていた人は、その銃をつける
+  delete je.wf;
   const e = {};
-  for (const [slot, id] of Object.entries(j.e || {})) if (SHOP_BY_ID[id] && o.includes(id) && shopSlot(SHOP_BY_ID[id]) === slot) e[slot] = id;
-  return { i: j.i.slice(0, 16), p: Math.floor(j.p), o, e, n: Math.floor(j.n) };
+  for (const [slot, id] of Object.entries(je)) if (SHOP_BY_ID[id] && o.includes(id) && shopSlot(SHOP_BY_ID[id]) === slot) e[slot] = id;
+  return { i: j.i.slice(0, 16), p: pts, o, e, n: Math.floor(j.n) };
 }
 function sendWallet(p) {
   if (!p.conn || !p.wallet) return;
@@ -741,7 +752,7 @@ function onShoot(p, m, now) {
   for (const n of G.npcs) { const [hx, hz] = histAt(n.id, vt, n.x, n.z); test({ kind: 'npc', n }, hx, hz, now < n.knockUntil); }
   const ex = ox + dx * hitT, ey = oy + dy * hitT, ez = oz + dz * hitT;
   // b：何か（壁・床・人・物）に当たった（弾がそこで弾ける）。0 なら射程の先まで飛んで消える。id：撃った監視員（銃の反動を描く）
-  broadcast({ t: 'ev', k: 'shot', id: c.id, ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez, fx: eqOf(p, 'wf') || undefined, hit: hit ? 1 : 0, b: hitT < maxT - 1e-3 ? 1 : 0 });
+  broadcast({ t: 'ev', k: 'shot', id: c.id, ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez, g: eqOf(p, 'ws') || undefined, hit: hit ? 1 : 0, b: hitT < maxT - 1e-3 ? 1 : 0 });
   if (hit && hit.kind === 'player' && hit.p.role === 'hazmat' && hit.p.god) {
     hit.p.conn && hit.p.conn.send({ t: 'ev', k: 'toast', msg: '撃たれた！（テスト：捕まらない設定）' });
   } else if (hit && hit.kind === 'player' && hit.p.role === 'hazmat') {

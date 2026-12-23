@@ -42,6 +42,18 @@ const j = JSON.parse(Buffer.from(b, 'base64url').toString()); j.p = 9999;
 const forged = Buffer.from(JSON.stringify(j)).toString('base64url') + '.' + tok0.split('.')[1];
 const F = mk('tokenPTSF00001', 'F', forged);
 if (F.wallet.p !== 0) fail('書きかえた token が使えてしまった');
+// 前の「弾のエフェクト」（wf）は近い銃に入れかえ。もう持っている銃になる・2つが同じ銃になるときは、その値段のポイントを返す
+const oldTok = (i, o, e, p) => { const bb = Buffer.from(JSON.stringify({ i, p, o, e, n: 3 })).toString('base64url'); return bb + '.' + sign(bb); };
+const O1 = mk('tokenPTSO00001', 'O1', oldTok('oldwf1', 't1,wf1,wf5', { title: 't1', wf: 'wf5' }, 100));
+// wf1 → ws3、wf5 も ws3 → 700 返す。つけていた wf5 → ws3 をつける
+if (O1.wallet.p !== 800 || O1.wallet.o.join(',') !== 't1,ws3' || O1.wallet.e.ws !== 'ws3' || O1.wallet.e.wf || O1.wallet.e.title !== 't1') fail('弾のエフェクトが銃にならない ' + JSON.stringify(O1.wallet));
+const O2 = mk('tokenPTSO00002', 'O2', oldTok('oldwf2', 'ws5,wf2,wf3,wf4', { ws: 'ws5', wf: 'wf2' }, 50));
+// wf2 → ws4、wf3 → ws5（持っている）→ 500、wf4 → ws4（2つめ）→ 600。つけている銃 ws5 はそのまま
+if (O2.wallet.p !== 1150 || O2.wallet.o.join(',') !== 'ws5,ws4' || O2.wallet.e.ws !== 'ws5' || O2.wallet.e.wf) fail('入れかえ・返すポイント ' + JSON.stringify(O2.wallet));
+// 同じ古い token をもう一度：ポイントは1回分だけ
+O2.send({ t: 'hello', token: 'tokenPTSO00002', name: 'O2', w: oldTok('oldwf2', 'ws5,wf2,wf3,wf4', { ws: 'ws5', wf: 'wf2' }, 50) });
+O2.send({ t: 'wimport', w: O2.wallet.w });
+if (pOf('O2').wallet.p !== 1150) fail('古い token を何度も読むとポイントが増える ' + pOf('O2').wallet.p);
 // 買う
 const pA = pOf('A');
 pA.wallet.p = 1000;
@@ -76,7 +88,7 @@ const pAbal = pA.wallet.p;
 A.send({ t: 'hello', token: 'tokenPTSA00001', name: 'A', w: tok0 });
 if (pA.wallet.p !== pAbal) fail('古い token でポイントが戻った');
 // F と Gx は抜ける（試合は A と B だけ）
-for (const nm of ['F', 'Gx']) g.players.delete(pOf(nm).token);
+for (const nm of ['F', 'Gx', 'O1', 'O2']) g.players.delete(pOf(nm).token);
 
 // ---- 試合1：A 保菌者・B 監視員。時間切れで保菌者の勝ち
 const B = mk('tokenPTSB00001', 'B');
@@ -129,8 +141,11 @@ for (let x = -28; x <= 28 && !spot; x += 1) for (let z = -20; z <= 18 && !spot; 
 for (const n of g.G.npcs) { n.x = 30; n.z = -20; n.path = []; n.state = 'idle'; n.timer = T + 1e7; }
 pA.char.x = spot[0]; pA.char.z = spot[1] + 2; pA.char.seat = -1;
 pB.char.x = spot[0]; pB.char.z = spot[1]; pB.shotCdUntil = 0; pB.bullets = 3;
+pB.wallet.o.push('ws1'); pB.wallet.e.ws = 'ws1';   // 監視員の銃：レッド
 B.send({ t: 'shoot', ox: pB.char.x, oy: 1.4, oz: pB.char.z, dx: 0, dy: -0.05, dz: 1 });
 tick(2);
+{ const sh = B.evs.filter((e) => e.k === 'shot').pop();   // 撃った知らせに銃（お店）がのる
+  if (!sh || sh.g !== 'ws1') fail('撃った知らせに銃がない ' + JSON.stringify(sh)); }
 if (pA.alive) fail('撃てなかった');
 if (!A.pts || !B.pts) fail('試合2のポイントがない ' + g.G.phase + ' ' + pA.alive + ' ' + JSON.stringify(g.G.result && g.G.result.winner) + ' ' + [...g.players.values()].map((p) => p.name + ':' + p.inGame + p.role).join(','));
 else {

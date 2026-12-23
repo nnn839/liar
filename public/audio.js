@@ -277,7 +277,8 @@ const MAP = {
   sneezeS: () => 'sneeze_small', presneeze: () => 'sneeze_pre', sneezeBig: () => 'sneeze_big',
   curse: () => 'curse', curseSoft: () => 'curse_soft', rage: () => 'curse_rage', wiggle: () => 'butt_wiggle', bulbShake: () => 'bulb_shake', bulbFlash: () => 'bulb_flash',
   clap: () => 'clap',   // 拍手の「パチッ」1回分（clap_1, clap_2 …。ElevenLabs で作る）
-  kickSwing: () => 'kick_swing', kickHit: () => 'kick_hit', flyKick: () => 'kick_voice', flyLand: () => 'kick_hit', vend: () => 'vend_buy', gun: () => 'gun_shot', shotHit: () => 'shot_hit', hey: () => 'hey',
+  kickSwing: () => 'kick_swing', kickHit: () => 'kick_hit', flyKick: () => 'kick_voice', flyLand: () => 'kick_hit', vend: () => 'vend_buy', gun: (o) => (o.g && hasSample('gun_shot_' + o.g) ? 'gun_shot_' + o.g : 'gun_shot'),   // 撃つ音・弾ける音は銃ごと（gun_shot_red など。なければふつうの音）
+  shotHit: (o) => (o.g && hasSample('shot_hit_' + o.g) ? 'shot_hit_' + o.g : 'shot_hit'), hey: () => 'hey',
   catch: () => 'caught', beep: (o) => (o.n ? 'ui_go' : 'ui_tick'), go: () => 'ui_go', whoosh: () => 'ui_loading', select: () => 'ui_select',
   stepCarpet: () => 'step_carpet', stepTile: () => 'step_tile', reload: () => 'reload',
 };

@@ -33,13 +33,21 @@ async def main():
         w = await pg.evaluate("window.__hl.S.wallet")
         if 't10' not in w['o'] or w['e'].get('title') != 't10' or w['p'] != 3800: fail('称号を買えない ' + str(w))
         # 種類ごとに買う
-        for cat, idx, iid in [('la', 6, 'la6'), ('wa', 5, 'wa5'), ('ws', 5, 'ws5'), ('wf', 4, 'wf4')]:
+        tabs = await pg.evaluate("[...document.querySelectorAll('#shopTabs button')].map((b) => b.dataset.c).join(',')")
+        if tabs != 'title,la,wa,ws': fail('種類のタブ ' + tabs)
+        for cat, idx, iid in [('la', 6, 'la6'), ('wa', 5, 'wa5'), ('ws', 5, 'ws5')]:
             await pg.click(f'#shopTabs button[data-c="{cat}"]'); await pg.wait_for_timeout(1200)
             await pg.screenshot(path=f'/tmp/liar-shots/shop_{cat}.png')
             await pg.click(f'#shopList .shopItem:nth-child({idx}) .siBtn'); await pg.wait_for_timeout(400)
             w = await pg.evaluate("window.__hl.S.wallet")
             if iid not in w['o']: fail('買えない ' + iid)
-        imgs = await pg.evaluate("[...document.querySelectorAll('#shopList img')].map((i) => i.complete && i.naturalWidth > 0).length")
+        # 銃：弾の色の印・弾の説明・絵を押すと音（エラーにならない）
+        fxn = await pg.evaluate("document.querySelectorAll('#shopList .siFx').length")
+        subs = await pg.evaluate("[...document.querySelectorAll('#shopList .siTxt b i')].map((e) => e.textContent).join('/')")
+        if fxn != 5 or 'ほのおの弾' not in subs: fail('銃の弾の色・説明 ' + str(fxn) + ' ' + subs)
+        await pg.click('#shopList .shopItem:nth-child(1) .siPrev'); await pg.wait_for_timeout(400)
+        await pg.screenshot(path='/tmp/liar-shots/shop_ws2.png')
+        if (await pg.evaluate("window.__hl.S.wallet.e.ws")) != 'ws5': fail('銃がつかない')
         # はずす・つける
         await pg.click('#shopTabs button[data-c="la"]'); await pg.wait_for_timeout(600)
         imgs = await pg.evaluate("[...document.querySelectorAll('#shopList img')].filter((i) => i.naturalWidth > 0).length")

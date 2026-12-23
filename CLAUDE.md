@@ -219,9 +219,12 @@
     なければ `RENDER_SERVICE_ID` から。**リポジトリは公開なので鍵をコードに書かない**）。オフライン版は `simpleSign`。
     ブラウザは `liar_wallet`（オフラインは `liar_wallet_off`）に保存して、hello の `w` で毎回送る。`walletParse` が持ち物・場所を確かめる。
     同じ人の古い財布は `adoptWallet` が受けつけない（`n` が大きい方）。引きつぎコード＝財布そのもの（`{t:'wimport', w}`）。
-  - 品物は shared.js の `SHOP`（`SHOP_CATS`：称号 title・ロビーの帽子 la・監視員の装備 wa・銃の色 ws・弾のエフェクト wf）。買う・つける（`buy`・`equip`）はロビーだけ。買うとすぐつく。
+  - 品物は shared.js の `SHOP`（`SHOP_CATS`：称号 title・ロビーの帽子 la・監視員の装備 wa・銃 ws）。買う・つける（`buy`・`equip`）はロビーだけ。買うとすぐつく。
+    **銃**（2026-12-23。ユーザー：「武器によって音やエフェクトも色も変えて」→「銃にまとめる」）：銃が色・弾の色と弾け方・撃つ音・弾ける音をぜんぶ決める。
+    前の「弾のエフェクト」wf1〜5 はなくした。古い財布は `walletParse` が `SHOP_OLD` で近い銃に入れかえる（もう持っている銃になるときは値段を返す。
+    同じ財布からはいつも同じ結果）。ショップの銃の絵を押すと音（`.siPrev.snd`）、右下に弾の色（`.siFx`）、名前の下に `sub`（「ほのおの弾」など）。
     見た目：スナップショットの12番目 `lk`（ロビー：帽子、試合：監視員だけ 'wa.ws'。**保菌者の物は試合で送らない**＝見分けの手がかりにしない）。
-    chars.js の `drawShopAcc()`・`GUN_SKINS`（`drawTranqGun(…, skin)`）、弾は main.js の `drawTracer()`・撃ったときの `fx`。称号は頭の上の名前の上と結果画面（`ti`）。
+    chars.js の `drawShopAcc()`・`GUN_SKINS`（`drawTranqGun(…, skin)`）、弾は main.js の `SHOT_PAL`（サーバーの `shot` の `g`＝銃）。称号は頭の上の名前の上と結果画面（`ti`）。
   - お店はロビーの `LOBBY_SHOP`（赤い台・看板 'shop'・画面 'shopscr'）で「行動」→ `openShop()`。品物の絵は portrait.js の `shopPortrait(cat, id)`（銃の色は銃だけ）。
   - テスト：`dev/tests/pointstest.mjs`（サーバーなし）・`dev/tests/shopui.py`（3100）。テスト用 `__hl.send(メッセージ)`・`__hl.shoot()`。
 
@@ -298,7 +301,11 @@
     光る紫色の点々が四方八方に散る。動画を参考に。銃の動き・発射音も」。見本は OUTLIER のプレイ動画）：
     main.js の `shotFire()`（撃った知らせ `shot`）→ `S.shots`（速さ `SHOT_SPEED`＝42m/秒）→ `updateShots()`（着いたら `shotBurst()`、弾と弾けた光は紫の点の光 `lights`）→
     `drawShots()`（色は半透明で重ね・芯とまぶしい所は光を足す。明るい壁の前でも紫に見えるように）。弾けた点は粒の `pdot`（こい紫）・`pglow`（明るい紫）。床に落ちると平たいしみ（`p.stuck`）。
-    色はお店の弾のエフェクトで変わる（`SHOT_PAL`：wf1 青・wf2 ピンク・wf3 紙ふぶき・wf4 にじ・wf5 いなずま。wf1 は「青い弾」に名前を変えた）。
+    つけていないときは明るい紫（ユーザー：「デフォルトの弾の紫色をもっと明るめに」）。お店の銃で変わる（`SHOT_PAL[銃]`。サーバーの `shot` の `g`）：
+    ws1 レッド＝ほのお（`fire`：尾の火・火の粉・黒いけむり `smoke`）、ws2 ミリタリー＝どくガス（`toxic`：尾のガス・緑のガスの雲・大きなしみ `splat`）、
+    ws3 シルバー＝こおり（`ice`：かけら `shard`、`bolt`：弾と弾けた所の電気）、ws4 ネオン＝にじ（`rainbow`・`ring`：にじの輪2つ）、
+    ws5 ゴールド（`gold`：きらきら `twinkle`・金の紙ふぶき `GOLD_COLS`）。点の数は `dots`。テスト用に `__hl.parts()`。
+    音は銃ごと（shared.js の `snd`：`gun_shot_red.mp3`・`shot_hit_red.mp3` など。audio.js の MAP。ファイルがなければふつうの音）。
     サーバーの `shot` に `b`（壁・床・人・物に当たった＝弾ける。0 なら射程の先で消える）と `id`（撃った監視員）。当たりは今までどおり撃った瞬間に決める（ラグ補正）。
     一人称の銃の反動 `gunKick`（撃った瞬間に約12cm手前へはね、0.4秒でもどる）。ほかの人から見た監視員は `shotAt` → `c.recoil` → chars.js で上半身が後ろへ。
     弾けた音は `shotHit`（`sounds/shot_hit.mp3`）。発射音 `gun_shot.mp3` も ElevenLabs で作り直した（どちらもユーザーが選んだ音）。監視員の音なのでミュートモードの表示は出さない（`soundByWatcher`）。

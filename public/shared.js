@@ -751,8 +751,7 @@ export const SHOP_CATS = [
   { id: 'title', name: '称号', note: 'ロビー・名前・結果に出る' },
   { id: 'la', name: 'ロビーの帽子', note: 'ロビーでだけ見える（試合では NPC と同じ姿）' },
   { id: 'wa', name: '監視員の装備', note: '監視員のとき、試合でも見える' },
-  { id: 'ws', name: '銃の色', note: '監視員の麻酔銃の見た目' },
-  { id: 'wf', name: '弾のエフェクト', note: '撃った弾の色と、弾けた所' },
+  { id: 'ws', name: '銃', note: '監視員の麻酔銃。銃の色・弾の色・弾け方・音が変わる（絵を押すと音を聞ける）' },
 ];
 // 品物：id（短い英数字。保存するので変えない）・cat・name・price
 export const SHOP = [
@@ -777,17 +776,16 @@ export const SHOP = [
   { id: 'wa3', cat: 'wa', name: 'アンテナ', price: 350 },
   { id: 'wa4', cat: 'wa', name: '酸素ボンベ', price: 450 },
   { id: 'wa5', cat: 'wa', name: '肩の回転灯', price: 650 },
-  { id: 'ws1', cat: 'ws', name: 'レッド', price: 300 },
-  { id: 'ws2', cat: 'ws', name: 'ミリタリー', price: 300 },
-  { id: 'ws3', cat: 'ws', name: 'シルバー', price: 500 },
-  { id: 'ws4', cat: 'ws', name: 'ネオン', price: 600 },
-  { id: 'ws5', cat: 'ws', name: 'ゴールド', price: 800 },
-  { id: 'wf1', cat: 'wf', name: '青い弾', price: 300 },
-  { id: 'wf2', cat: 'wf', name: 'ハート', price: 400 },
-  { id: 'wf3', cat: 'wf', name: '紙ふぶき', price: 500 },
-  { id: 'wf4', cat: 'wf', name: 'にじ', price: 600 },
-  { id: 'wf5', cat: 'wf', name: 'いなずま', price: 700 },
+  // 銃（ユーザーの希望「武器によって音やエフェクトも色も変えて」）：銃の色・弾の色と弾け方（main.js の SHOT_PAL）・撃つ音と弾ける音（snd。audio.js）
+  { id: 'ws1', cat: 'ws', name: 'レッド', sub: 'ほのおの弾', snd: 'red', price: 300 },
+  { id: 'ws2', cat: 'ws', name: 'ミリタリー', sub: 'どくガスの弾', snd: 'military', price: 300 },
+  { id: 'ws3', cat: 'ws', name: 'シルバー', sub: 'こおりの弾', snd: 'silver', price: 500 },
+  { id: 'ws4', cat: 'ws', name: 'ネオン', sub: 'にじ色の弾', snd: 'neon', price: 600 },
+  { id: 'ws5', cat: 'ws', name: 'ゴールド', sub: '金色の弾', snd: 'gold', price: 800 },
 ];
+// 前の「弾のエフェクト」（wf1〜5）は銃にまとめた。持っていた人は近い銃に入れかえる（もう持っている銃なら、その値段のポイントを返す）
+//  [入れかえる銃, 前の値段]。core.js の walletParse が使う
+export const SHOP_OLD = { wf1: ['ws3', 300], wf2: ['ws4', 400], wf3: ['ws5', 500], wf4: ['ws4', 600], wf5: ['ws3', 700] };
 export const SHOP_BY_ID = Object.fromEntries(SHOP.map((it) => [it.id, it]));
 // 品物をつける場所（財布の e のキー）
 export const shopSlot = (it) => it.cat;

@@ -606,12 +606,16 @@
   .siPrev { flex: none; width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; background: #0e1112; overflow: hidden; }
   .siPrev img { width: 64px; height: 64px; display: block; }
   .siTitle { font-size: 11px; font-weight: 900; color: #d6ad62; text-align: center; line-height: 1.25; padding: 3px; border: 1px solid rgba(214,173,98,0.5); }
-  .siFx { display: block; width: 52px; height: 6px; transform: rotate(-25deg); border-radius: 3px; }
-  .siFx.wf1 { background: #3fb8ff; box-shadow: 0 0 8px #3fb8ff; }
-  .siFx.wf2 { background: #ff6fa8; box-shadow: 0 0 10px #ff6fa8; }
-  .siFx.wf3 { height: 18px; background: radial-gradient(circle, #f2bd12 2px, transparent 3px) 0 0 / 9px 9px, radial-gradient(circle, #ff5a8a 2px, transparent 3px) 4px 4px / 9px 9px, radial-gradient(circle, #59d27a 2px, transparent 3px) 2px 6px / 9px 9px; }
-  .siFx.wf4 { background: linear-gradient(90deg, #ff4b4b, #ffb03b, #f2e33a, #4bd36a, #3fa8ff, #9a5bff); }
-  .siFx.wf5 { height: 16px; background: linear-gradient(135deg, transparent 40%, #bfe6ff 40%, #ffffff 50%, transparent 52%) 0 0 / 13px 16px repeat-x; filter: drop-shadow(0 0 4px #7fd0ff); }
+  /* 弾のエフェクト：楕円の弾（芯は白っぽく、まわりが光る）とまわりの点 */
+  .siFx { display: block; width: 30px; height: 13px; transform: rotate(-22deg); border-radius: 50%; --c: #c43cff; --h: #ff7bff;
+    background: radial-gradient(ellipse at 60% 50%, #fff 0, #ffd2ff 25%, var(--c) 62%, transparent 72%);
+    box-shadow: 0 0 10px 2px var(--c), -14px 10px 0 -4px var(--h), 16px -9px 0 -4px var(--h), 12px 11px 0 -5px var(--c), -12px -9px 0 -5px var(--c); }
+  .siFx.wf1 { --c: #2f8dff; --h: #78d0ff; }
+  .siFx.wf2 { --c: #ff4f9a; --h: #ff8cc0; }
+  .siFx.wf3 { --h: #f2bd12; box-shadow: 0 0 10px 2px var(--c), -14px 10px 0 -4px #f2bd12, 16px -9px 0 -4px #59d27a, 12px 11px 0 -5px #ff5a8a, -12px -9px 0 -5px #3fa8ff; }
+  .siFx.wf4 { background: radial-gradient(ellipse at 60% 50%, #fff 0, #fff 22%, transparent 70%), linear-gradient(90deg, #ff4b4b, #ffb03b, #f2e33a, #4bd36a, #3fa8ff, #9a5bff);
+    box-shadow: 0 0 10px 2px #9a5bff, -14px 10px 0 -4px #ffb03b, 16px -9px 0 -4px #4bd36a, 12px 11px 0 -5px #ff4b4b, -12px -9px 0 -5px #3fa8ff; }
+  .siFx.wf5 { --c: #6bb8ff; --h: #ffffff; filter: drop-shadow(0 0 3px #bfe6ff); }
   .siTxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .siTxt b { font-size: 15px; font-weight: 800; }
   .siTxt span { font-size: 13px; font-weight: 700; color: #d6ad62; }

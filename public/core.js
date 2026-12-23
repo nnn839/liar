@@ -487,7 +487,7 @@ function onVend(p, now) {
   p.drinkCdUntil = now + dur + RULES.drinkCd * 1000;
   c.yaw = v.face + Math.PI;
   p.conn && p.conn.send({ t: 'ev', k: 'drink', dur, yaw: c.yaw });
-  emitSound('vend', c.x, c.z);
+  emitSound('vend', c.x, c.z, { id: c.id });
 }
 function drinking(p, now) { return p.drinkStart && now - p.drinkStart < (RULES.drinkBuy + RULES.drinkSip) * 1000; }
 function drinkActive(p, now) {
@@ -538,7 +538,11 @@ function setReleasing(p, on, now, lv = 0) {
   } else if (p.releasing) {
     p.releasing = false; p.relLv = 0; p.relStrong = false;
     if (S.cd) p.relCdUntil = now + S.cd * 1000;
-    if (p.sym === 'fart') emitSound('fartOff', c.x, c.z, { id: c.id, dur: now - p.relStart });
+    if (p.sym === 'fart') {
+      emitSound('fartOff', c.x, c.z, { id: c.id, dur: now - p.relStart });
+      // 短く押した「プゥ」でも見えるように、おしりを突き出す形を少なくとも FART_SHOW 秒は見せる（ゲージは減らさない）
+      p.relAnimUntil = Math.max(p.relAnimUntil || 0, p.relStart + FART_SHOW * 1000); p.relAnimStrong = false;
+    }
   }
 }
 // 長押し発散の減り方（1秒あたり%）
@@ -736,7 +740,8 @@ function onShoot(p, m, now) {
   }
   for (const n of G.npcs) { const [hx, hz] = histAt(n.id, vt, n.x, n.z); test({ kind: 'npc', n }, hx, hz, now < n.knockUntil); }
   const ex = ox + dx * hitT, ey = oy + dy * hitT, ez = oz + dz * hitT;
-  broadcast({ t: 'ev', k: 'shot', ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez, fx: eqOf(p, 'wf') || undefined, hit: hit ? 1 : 0 });
+  // b：何か（壁・床・人・物）に当たった（弾がそこで弾ける）。0 なら射程の先まで飛んで消える。id：撃った監視員（銃の反動を描く）
+  broadcast({ t: 'ev', k: 'shot', id: c.id, ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez, fx: eqOf(p, 'wf') || undefined, hit: hit ? 1 : 0, b: hitT < maxT - 1e-3 ? 1 : 0 });
   if (hit && hit.kind === 'player' && hit.p.role === 'hazmat' && hit.p.god) {
     hit.p.conn && hit.p.conn.send({ t: 'ev', k: 'toast', msg: '撃たれた！（テスト：捕まらない設定）' });
   } else if (hit && hit.kind === 'player' && hit.p.role === 'hazmat') {
@@ -1300,7 +1305,7 @@ function npcArrive(n, now) {
     n.yaw = g.v.face + Math.PI;
     n.state = 'vend'; n.timer = now + (RULES.drinkBuy + RULES.drinkSip) * 1000;
     if (n.bot) { n.bot.char.x = n.x; n.bot.char.z = n.z; onVend(n.bot, now); }
-    else emitSound('vend', n.x, n.z);
+    else emitSound('vend', n.x, n.z, { id: n.id });
   } else {
     n.state = 'look'; n.timer = now + rand(2000, 3000); n.nextLook = now + rand(8000, 15000);
     n.goal = { type: 'done' };
@@ -1418,6 +1423,7 @@ function updateHazmat(p, dt, now, watchers, frenzy) {
 }
 
 const REL_ANIM = ['rel:', 'relS:', 'relX:'];
+const FART_SHOW = 0.7;   // おならの短押しでも、この秒数は動きを見せる（main.js の releaseUp と同じ）
 function c0Yaw(p) { return p.char.yaw || 0; }
 function playerAnim(p, now) {
   const c = p.char;

@@ -213,6 +213,74 @@ export function vendTex() {
   return c;
 }
 
+// ---- 自販機（main.js の vendingFront。前の面の位置と合わせて描く。マップの中の文字は英語だけ） ----
+// 上の光る看板（幅0.94m×高さ0.2m）
+export function vendHeadTex() {
+  const W = 512, H = 112;
+  const [c, x] = cv(W, H);
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#f2f6fa'); g.addColorStop(0.5, '#ffffff'); g.addColorStop(1, '#dfe6ee');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // 赤い帯と、青い「冷たい」波
+  x.fillStyle = '#c4141a'; x.fillRect(0, 0, W, 16); x.fillRect(0, H - 14, W, 14);
+  x.fillStyle = '#1d5fd1';
+  x.beginPath(); x.moveTo(0, H - 14); for (let i = 0; i <= W; i += 8) x.lineTo(i, H - 22 + Math.sin(i / 30) * 5); x.lineTo(W, H - 14); x.fill();
+  x.fillStyle = '#c4141a'; x.font = `900 62px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('DRINK', W / 2, H / 2 - 2);
+  x.font = `800 15px ${FONT}`; x.fillStyle = '#1d5fd1';
+  x.fillText('ICE COLD', 70, H / 2 - 6); x.fillText('ICE COLD', W - 70, H / 2 - 6);
+  // 雪の結晶の形（小さな線）
+  x.strokeStyle = '#1d5fd1'; x.lineWidth = 3;
+  for (const cx0 of [70, W - 70]) for (let k = 0; k < 3; k++) {
+    const a = (k * Math.PI) / 3; x.beginPath(); x.moveTo(cx0 - Math.cos(a) * 11, H / 2 + 16 - Math.sin(a) * 11); x.lineTo(cx0 + Math.cos(a) * 11, H / 2 + 16 + Math.sin(a) * 11); x.stroke();
+  }
+  return c;
+}
+// 右の操作盤（幅0.27m×高さ0.82m）。3D のお金の口・ボタンの横に文字
+export function vendCtrlTex() {
+  const W = 128, H = 384;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#e9edf0'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 6);
+  x.fillStyle = '#c4141a'; x.fillRect(0, 0, 5, H); x.fillRect(W - 5, 0, 5, H);
+  const fy = (y) => H - ((y - 0.8) / 0.82) * H;   // 自販機の高さ（m）→ 絵の y
+  x.fillStyle = '#20262c'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `800 13px ${FONT}`;
+  x.fillText('COIN', W / 2, fy(1.43));
+  x.fillText('BILL', W / 2, fy(1.205));
+  x.fillText('CARD', W / 2, fy(1.035));
+  x.font = `700 10px ${FONT}`;
+  x.fillText('RETURN', W / 2 + 26, fy(1.27));
+  x.fillText('TOUCH HERE', W / 2, fy(0.87));
+  // カードの波のしるし
+  x.strokeStyle = '#1d5fd1'; x.lineWidth = 2.5;
+  for (let k = 1; k <= 3; k++) { x.beginPath(); x.arc(W / 2 - 22, fy(0.95), k * 6, -0.8, 0.8); x.stroke(); }
+  // 使えるお金（丸）
+  for (let k = 0; k < 4; k++) { x.fillStyle = ['#c9a33a', '#b9bcc0', '#d0d3d6', '#b07a3c'][k]; x.beginPath(); x.arc(22 + k * 28, fy(1.58), 8, 0, Math.PI * 2); x.fill(); }
+  return c;
+}
+// 下の板（幅0.94m×高さ0.62m）：取り出し口の上の「PUSH」・おつりの口の「CHANGE」・赤と白の模様
+export function vendLowTex() {
+  const W = 512, H = 336;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#c4141a'; x.fillRect(0, 0, W, H);
+  // 白い大きな波
+  x.fillStyle = '#f4f6f8';
+  x.beginPath(); x.moveTo(0, H * 0.05); for (let i = 0; i <= W; i += 8) x.lineTo(i, H * 0.12 + Math.sin(i / 70) * 10); x.lineTo(W, 0); x.lineTo(0, 0); x.fill();
+  x.fillStyle = 'rgba(255,255,255,0.12)';
+  for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(W * 0.85, H * 0.95, 60 + i * 34, Math.PI, Math.PI * 1.5); x.lineWidth = 10; x.strokeStyle = 'rgba(255,255,255,0.10)'; x.stroke(); }
+  const fx = (lx) => ((lx + 0.47) / 0.94) * W, fy = (ly) => H - ((ly - 0.14) / 0.62) * H;
+  x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `900 22px ${FONT}`; x.fillText('PUSH', fx(-0.14), fy(0.47));
+  x.font = `800 13px ${FONT}`; x.fillText('CHANGE', fx(0.33), fy(0.43));
+  x.font = `700 12px ${FONT}`; x.fillText('THANK YOU', fx(-0.14), fy(0.66));
+  // 取り出し口・おつりの口のまわりの黒いふち（3D の口の後ろ）
+  x.fillStyle = '#16191c';
+  x.fillRect(fx(-0.4), fy(0.43), fx(0.12) - fx(-0.4), fy(0.19) - fy(0.43));
+  x.fillRect(fx(0.25), fy(0.39), fx(0.41) - fx(0.25), fy(0.27) - fy(0.39));
+  return c;
+}
+
 // ロッカー
 export function lockerTex() {
   const W = 512, H = 512;

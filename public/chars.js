@@ -727,6 +727,12 @@ export function poseFor(anim, t, ch) {
     if (P.chest) P.chest = [P.chest[0] * 0.3, P.chest[1] * 0.3, P.chest[2] * 0.3];
     P.head = [P.head[0] * 0.3 + AIM_HEAD[0], P.head[1] * 0.3 + AIM_HEAD[1], AIM_HEAD[2]];
     if (kind === 'idle') { P.ll = AIM_LL.slice(); P.rl = AIM_RL.slice(); P.y -= 0.03; }   // 立ち止まったら、左足を半歩前に出して少し腰を落とす
+    // 撃った反動（ch.recoil：撃ってからの秒数。main.js）：上半身がぐっと後ろへ押され、銃口がはね上がる → 0.4秒でもどる
+    const rc = ch.recoil;
+    if (rc !== undefined && rc < 0.45) {
+      const k = rc < 0.04 ? rc / 0.04 : Math.pow(1 - (rc - 0.04) / 0.41, 2);
+      P.lean -= 0.13 * k; P.head[1] -= 0.05 * k; P.y -= 0.01 * k;
+    }
   }
   if (ch && ch.sway > 0 && kind !== 'burst' && kind !== 'down' && kind !== 'sit' && kind !== 'ragdoll') {
     // 酔っぱらいの兆候：上半身がぐらぐら揺れ、ときどき横へよろめく（腕でバランスをとる）
@@ -838,6 +844,9 @@ function relPose(P, sym, t, A = 1) {
       const k = ease(clamp(t / 0.25, 0, 1)), buri = clamp((t - 0.55) / 0.3, 0, 1);
       motionPose(P, 'squat', 0.45 * k);
       P.pitch += 0.14 * k; P.head[1] += 0.12 * k;
+      // 出た瞬間の「プッ」：おしりがぐっと後ろへ突き出て、頭が小さくのけぞる（短押しでも見える）
+      const pop = Math.exp(-(((t - 0.13) / 0.08) ** 2));
+      P.pitch += 0.12 * pop; P.lean += 0.06 * pop; P.head[1] -= 0.16 * pop; P.y += 0.015 * pop;
       P.y -= 0.03 * buri * Math.abs(s(t * 47)); P.jitter = 0.012 * buri; P.side += 0.03 * buri * s(t * 30);
       break;
     }
@@ -874,8 +883,8 @@ function relUpper(P, sym, t, A = 1) {
       if (A > 1) { P.la = [1.25 + 0.12 * s(t * 9 + 1), 0.15, 1.35, 0]; P.fingL = true; }
       break;
     case 'fart': {
-      const k = ease(clamp(t / 0.2, 0, 1)), buri = clamp((t - 0.55) / 0.3, 0, 1);
-      P.lean += 0.18 * k; P.y -= 0.03 * k; P.jitter = 0.01 * buri; P.side += 0.03 * buri * s(t * 30);
+      const k = ease(clamp(t / 0.2, 0, 1)), buri = clamp((t - 0.55) / 0.3, 0, 1), pop = Math.exp(-(((t - 0.13) / 0.08) ** 2));
+      P.lean += 0.18 * k + 0.08 * pop; P.y -= 0.03 * k; P.jitter = 0.01 * buri; P.side += 0.03 * buri * s(t * 30); P.head[1] -= 0.14 * pop;
       break;
     }
     case 'drunk': burp(P, t, A); break;

@@ -127,11 +127,28 @@ function out(sp, vol = 1, voice = false) {
   } else f.connect(sfxBus);
   return g;
 }
-function playBuf(dest, t, buf, rate = 1, offset = 0) {
+function playBuf(dest, t, buf, rate = 1, offset = 0, dur) {
   const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
-  s.connect(dest); s.start(t, offset);
+  s.connect(dest);
+  if (dur) {   // 一部だけ鳴らす（終わりは短くフェードアウト）
+    const g = ctx.createGain(); s.disconnect(); s.connect(g); g.connect(dest);
+    g.gain.setValueAtTime(1, t + Math.max(0, dur - 0.06)); g.gain.linearRampToValueAtTime(0, t + dur);
+    s.start(t, offset, dur);
+  } else s.start(t, offset);
   return s;
 }
+// 自販機（約4秒。chars.js の drinkPose と同じ時刻。ゲームの drinkBuy＋drinkSip）：
+//  0〜0.5秒 ボタンを押す（機械の音）→ 0.54秒 ガコン（缶が落ちる。かがみはじめる）→ 1.1秒 缶を拾う →
+//  1.77秒 プシュッ（缶を胸の前で開ける）→ 2.1〜3.1秒 缶を口にあてて頭を反らしながら、ごくっ・ごくっ・ごくっ → 3.3秒 缶を下ろして「ぷはー」
+//  ファイルの中の場所（秒）：vend_buy はガコンが 2.26、can_open はプシュが 0.35、drink はごくっが 0.42・1.16・1.82、「ぷはー」が 2.8〜3.7
+const VEND_SEQ = [
+  ['vend_buy', 0, 1.72, 0],     // [ファイル, 鳴らす時刻, ファイルの中の場所, 長さ（0＝最後まで）]
+  ['can_open', 1.42, 0, 1.2],   // プシュは 1.77秒（缶が胸の前に来たところ）
+  ['drink', 2.08, 0.36, 0.44],  // ごくっ 2.14・2.58・3.02秒（頭を反らしている間）
+  ['drink', 2.52, 1.1, 0.44],
+  ['drink', 2.96, 1.76, 0.44],
+  ['drink', 3.28, 2.76, 1.0],   // ぷはー 3.34秒〜（缶を下ろしながら）
+];
 const pickBuf = (key) => { const a = SAMPLES[key]; return a && a.length ? a[Math.floor(Math.random() * a.length)] : null; };
 
 function noise(dest, t0, dur, type, freq, q = 1) {
@@ -260,7 +277,7 @@ const MAP = {
   sneezeS: () => 'sneeze_small', presneeze: () => 'sneeze_pre', sneezeBig: () => 'sneeze_big',
   curse: () => 'curse', curseSoft: () => 'curse_soft', rage: () => 'curse_rage', wiggle: () => 'butt_wiggle', bulbShake: () => 'bulb_shake', bulbFlash: () => 'bulb_flash',
   clap: () => 'clap',   // 拍手の「パチッ」1回分（clap_1, clap_2 …。ElevenLabs で作る）
-  kickSwing: () => 'kick_swing', kickHit: () => 'kick_hit', flyKick: () => 'kick_voice', flyLand: () => 'kick_hit', vend: () => 'vend_buy', gun: () => 'gun_shot', hey: () => 'hey',
+  kickSwing: () => 'kick_swing', kickHit: () => 'kick_hit', flyKick: () => 'kick_voice', flyLand: () => 'kick_hit', vend: () => 'vend_buy', gun: () => 'gun_shot', shotHit: () => 'shot_hit', hey: () => 'hey',
   catch: () => 'caught', beep: (o) => (o.n ? 'ui_go' : 'ui_tick'), go: () => 'ui_go', whoosh: () => 'ui_loading', select: () => 'ui_select',
   stepCarpet: () => 'step_carpet', stepTile: () => 'step_tile', reload: () => 'reload',
 };
@@ -286,6 +303,12 @@ export function play(name, x, z, opts = {}) {
     playBuf(dst, t + SNEEZE_AT - 0.02, pickBuf('sneeze_big'));   // ファイルは頭から0.02秒で「ハクション」が始まる
     return;
   }
+  // 自販機：動きに合わせて、ファイルの一部ずつ鳴らす（VEND_SEQ）
+  if (name === 'vend' && hasSample('vend_buy')) {
+    const dst = out(sp, opts.vol || 1, false);
+    for (const [k, at, off, dur] of VEND_SEQ) { const b = pickBuf(k); if (b) playBuf(dst, t + at, b, 1, off, dur || undefined); }
+    return;
+  }
   const key = MAP[name] ? MAP[name](opts) : null;
   const buf = key && pickBuf(key);
   // 録った声（ファイル）はそのままの音で鳴らす。マスク越しのこもりは合成音のときだけ
@@ -293,8 +316,6 @@ export function play(name, x, z, opts = {}) {
   if (buf) {
     const src = playBuf(dst, t, buf, opts.rate || (name === 'flyLand' ? 0.74 : name.startsWith('step') ? 0.92 + Math.random() * 0.16 : 1));   // 飛び蹴りで床に落ちた音は、キックの音を低く
     if (opts.keep) opts.keep.push(src);   // あとで止められるように（カウントダウンの予約など）
-    // 自販機：ガコン（約2秒）→ 缶を開ける → ごくごく
-    if (name === 'vend' && hasSample('can_open')) { playBuf(dst, t + 2.0, pickBuf('can_open')); if (hasSample('drink')) playBuf(dst, t + 2.8, pickBuf('drink')); }
     return;
   }
   const synth = name === 'curseSoft' ? SYNTH.curse : name === 'stepCarpet' ? (d, tt) => SYNTH.step(d, tt, 0) : name === 'stepTile' ? (d, tt) => SYNTH.step(d, tt, 1) : SYNTH[name];

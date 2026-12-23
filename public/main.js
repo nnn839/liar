@@ -3,7 +3,7 @@ import { createRenderer, M4, Xf } from './gl.js';
 import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K } from './chars.js';
 import { createGame } from './core.js';
 import {
-  wallTex, vendTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
+  wallTex, vendHeadTex, vendCtrlTex, vendLowTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
   backWallTex, backFloorTex, ceilTileTex, hospWallTex, hospFloorTex, partyWallTex, partyFloorTex, mosaicTex,
   hallWallTex, hallFloorTex, plasterTex, noticeTex, zoneSignTex, readyTex,
   poolFloorTex, poolWallTex, parkFloorTex, parkWallTex, atriumFloorTex,
@@ -85,7 +85,7 @@ const S = {
   phase: 'lobby', inGame: false, role: null, sym: null, alive: true, myId: null, needPos: true,
   lobby: null, me: {}, chars: new Map(), roster: [], specIdx: 0,
   prep: null, prepKey: '', reelUntil: 0, result: null, phaseEndsAt: 0, lastCount: -1,
-  tracers: [], ready: false, wantWatcher: false, muteMatch: false,
+  shots: [], flashes: [], ready: false, wantWatcher: false, muteMatch: false,
 };
 // 設定（この端末に保存）：視点の感度・上下反転・スマホのボタンの大きさ／不透明度／配置
 const BTN_ALPHA = 0.62;   // ボタンの不透明度（はじめの値）
@@ -219,7 +219,7 @@ function loadTextures() {
     ['c_back', () => R.texture(ceilTileTex(), rep)], ['mosaic', () => R.texture(mosaicTex(), rep)], ['plaster', () => R.texture(plasterTex(), rep)],
     ['wall', () => R.texture(wallTex(), rep)],
     ['lobbyFloor', () => R.texture(lobbyFloorTex())], ['pcScreen', () => R.texture(pcScreenTex())], ['book', () => R.texture(bookTex())],
-    ['vend', () => R.texture(vendTex())], ['locker', () => R.texture(lockerTex())], ['clock', () => R.texture(clockTex())],
+    ['vendHead', () => R.texture(vendHeadTex())], ['vendCtrl', () => R.texture(vendCtrlTex())], ['vendLow', () => R.texture(vendLowTex())], ['locker', () => R.texture(lockerTex())], ['clock', () => R.texture(clockTex())],
     ['notice0', () => R.texture(noticeTex(0))], ['notice1', () => R.texture(noticeTex(1))],
     ...Object.entries(MAPS.lab.ZONES).map(([k, z]) => ['zs_' + k, () => R.texture(zoneSignTex(z.name, z.en))]),
     ...Object.entries(MAPS.home.ZONES).map(([k, z]) => ['zs_' + k, () => R.texture(zoneSignTex(z.name, z.en, '#0b4ea2', 'FOLLOW THE ARROWS', '#ffd21f', '#ffffff'))]),
@@ -264,10 +264,23 @@ const MAT = {
   woodDark: { c: [0.36, 0.24, 0.15], s: 0.4, h: 40, r: 0.15 },
   metal: { c: [0.3, 0.31, 0.33], s: 0.8, h: 60, r: 0.45 },
   steel: { c: [0.58, 0.6, 0.62], s: 0.9, h: 70, r: 0.55 },
-  vend: { c: [0.15, 0.15, 0.17], s: 0.6, h: 60, r: 0.35 },
-  vendTrim: { c: [0.92, 0.72, 0.1], s: 0.6, h: 60, r: 0.35 },
-  vendFront: useTex({ c: [1, 1, 1], s: 0.6, h: 80, r: 0.3, e: [0.25, 0.25, 0.25], ns: 1 }, 'vend'),
-  vendTop: { c: [1, 1, 1], e: [0.9, 0.9, 0.9], u: 1, ns: 1 },
+  // 自販機（vendingFront）：赤い塗装・光る看板と中の棚・銀のふち・黒い取り出し口・すけたガラス
+  vend: { c: [0.66, 0.06, 0.06], s: 0.7, h: 70, r: 0.4 },
+  vendWhite: { c: [0.92, 0.93, 0.94], s: 0.5, h: 50, r: 0.3 },
+  vendChrome: { c: [0.72, 0.74, 0.77], s: 1.6, h: 110, r: 1.0 },
+  vendBlack: { c: [0.06, 0.065, 0.075], s: 0.5, h: 50, r: 0.3 },
+  vendFlap: { c: [0.1, 0.11, 0.13], s: 1.4, h: 120, r: 0.9 },
+  vendLit: { c: [0.95, 0.97, 1], e: [0.82, 0.86, 0.92], ns: 1 },
+  vendShelf: { c: [0.97, 0.97, 0.97], e: [0.35, 0.35, 0.36], ns: 1 },
+  vendBtn: { c: [0.55, 0.8, 1], e: [0.45, 0.7, 1.0], u: 1, ns: 1 },
+  vendLed: { c: [1, 0.25, 0.15], e: [1.0, 0.18, 0.1], u: 1, ns: 1 },
+  vendGreen: { c: [0.3, 1, 0.45], e: [0.2, 0.9, 0.35], u: 1, ns: 1 },
+  vendShine: { c: [0.62, 0.68, 0.74], e: [0.08, 0.09, 0.1], s: 2, h: 140, r: 1, ns: 1 },
+  vendHead: useTex({ c: [1.04, 1.04, 1.04], u: 1, ns: 1 }, 'vendHead'),
+  vendCtrl: useTex({ c: [1, 1, 1], s: 0.4, h: 40, r: 0.25 }, 'vendCtrl'),
+  vendLow: useTex({ c: [1, 1, 1], s: 0.6, h: 60, r: 0.35 }, 'vendLow'),
+  vendCan: [[0.85, 0.1, 0.1], [0.12, 0.38, 0.85], [0.95, 0.62, 0.1], [0.15, 0.6, 0.28], [0.92, 0.92, 0.9], [0.45, 0.22, 0.7], [0.1, 0.1, 0.1], [0.95, 0.82, 0.2]].map((c) => ({ c, s: 1.1, h: 90, r: 0.6, e: c.map((v) => v * 0.25) })),
+  vendCap: { c: [0.8, 0.82, 0.85], s: 1.2, h: 90, r: 0.6, e: [0.2, 0.2, 0.2] },
   locker: { c: [0.5, 0.54, 0.56], s: 0.5, h: 50, r: 0.25 },
   lockerFront: useTex({ c: [1, 1, 1], s: 0.5, h: 50, r: 0.2, ns: 1 }, 'locker'),
   ext: { c: [0.8, 0.08, 0.06], s: 0.7, h: 70, r: 0.5 },
@@ -572,8 +585,16 @@ function propBox(add, b) {
       add('box', new Xf().t(cx - fx * 0.2, 0.42, cz - fz * 0.2).ry(b.face).s(0.04, 0.3, 0.04), MAT.metal);
     }
   } else if (b.kind === 'vending') {
-    add('box', new Xf().t(b.x, b.h / 2, b.z).s(b.w, b.h, b.d), MAT.vend);
-    add('box', new Xf().t(b.x, 0.04, b.z).s(b.w + 0.04, 0.08, b.d + 0.04), MAT.dark);
+    // 本体（前の面の飾りは vendingFront）。前の飾りが当たり判定の箱の中に入るように、本体の前の面は 0.32m（箱は 0.4m）
+    const F = new Xf().t(b.x, 0, b.z).ry(b.face || 0);
+    add('box', F.clone().t(0, 0.06 + (b.h - 0.08) / 2, -0.04).s(1.0, b.h - 0.08, 0.72), MAT.vend);
+    add('box', F.clone().t(0, b.h - 0.01, -0.02).s(1.02, 0.03, 0.78), MAT.vendBlack);       // 上のふた
+    add('box', F.clone().t(0, 0.06, 0).s(1.0, 0.12, 0.8), MAT.vendBlack);                  // 足もとの台
+    for (let i = 0; i < 6; i++) add('box', F.clone().t(-0.3 + i * 0.12, 0.06, 0.401).s(0.08, 0.015, 0.004), MAT.dark);   // 足もとの通気口
+    for (const sx of [-1, 1]) {
+      add('box', F.clone().t(sx * 0.502, 1.36, -0.04).s(0.006, 0.14, 0.7), MAT.vendWhite);   // 横の白い帯
+      add('box', F.clone().t(sx * 0.502, 1.25, -0.04).s(0.006, 0.03, 0.7), MAT.vendChrome);
+    }
   } else if (b.kind === 'cooler') {
     add('box', new Xf().t(b.x, 0.45, b.z).s(0.4, 0.9, 0.4), MAT.white);
     add('cyl', new Xf().t(b.x, 0.9, b.z).s(0.3, 0.42, 0.3), MAT.water);
@@ -792,6 +813,77 @@ function makeAtlas(mat, cols, rows) {
     },
     flush(custom, name) { if (g.p.length) custom(name, g, mat); },
   };
+}
+// 自販機の前の面（施設・LIAR HOME・草原）：上の光る看板・ガラスの中の光る棚に缶とペットボトル（値札・押しボタン）・
+//  右の操作盤（値段の表示・お金の口・お札の口・カードの口・おつりのレバー）・下の取り出し口（ふた）とおつりの口。
+//  A：小さな形をまとめて描く add（まとめられない素材はそのまま描かれる）。atl：絵の板（head・ctrl・low）をまとめるもの。y0：地面の高さ
+//  ローカル：+z が前。本体の前の面は z＝0.32、飾りは 0.32〜0.41（当たり判定の箱 0.4m の中）
+function vendingFront(A, v, atl, y0 = 0) {
+  const F = new Xf().t(v.x, y0, v.z).ry(v.face);
+  const P = (x, y, z) => F.clone().t(x, y, z);
+  const box = (x, y, z, w, h, d, mat) => A('box', P(x, y, z).s(w, h, d), mat);
+  const Z = 0.32;
+  // 前の板（窓・操作盤・下の板のまわり）
+  box(0, 0.45, Z + 0.012, 1.0, 0.66, 0.024, MAT.vend);          // 下
+  box(-0.47, 1.2, Z + 0.012, 0.06, 0.84, 0.024, MAT.vend);      // 窓の左
+  box(0.34, 1.2, Z + 0.012, 0.32, 0.84, 0.024, MAT.vend);       // 窓の右（操作盤）
+  box(0, 1.76, Z + 0.012, 1.0, 0.28, 0.024, MAT.vend);          // 上（看板）
+  // 光る看板
+  atl.head.quad(P(0, 1.755, Z + 0.026).s(0.94, 0.2, 1), 0, false);
+  box(0, 1.645, Z + 0.03, 0.96, 0.012, 0.012, MAT.vendChrome);
+  // 窓：奥の光る板・棚・品物
+  const wx0 = -0.44, wx1 = 0.18, wy0 = 0.79, wy1 = 1.63, wcx = (wx0 + wx1) / 2, ww = wx1 - wx0;
+  box(wcx, (wy0 + wy1) / 2, Z + 0.004, ww, wy1 - wy0, 0.008, MAT.vendLit);
+  const rows = [0.84, 1.1, 1.36], n = 7;
+  for (let r = 0; r < rows.length; r++) {
+    const by = rows[r];
+    box(wcx, by - 0.012, Z + 0.045, ww - 0.01, 0.022, 0.07, MAT.vendShelf);   // 棚
+    for (let i = 0; i < n; i++) {
+      const ix = wx0 + 0.045 + i * ((ww - 0.09) / (n - 1)), seed = hrand(v.x + i, v.z + r, 3);
+      const mat = MAT.vendCan[Math.floor(hrand(i * 1.7 + r, v.x, v.z) * MAT.vendCan.length)];
+      if (seed < 0.55) {   // 缶
+        A('cyl', P(ix, by, Z + 0.045).s(0.058, 0.11, 0.058), mat);
+        box(ix, by + 0.114, Z + 0.045, 0.036, 0.008, 0.036, MAT.vendCap);
+      } else {             // ペットボトル
+        A('cyl', P(ix, by, Z + 0.045).s(0.062, 0.15, 0.062), mat);
+        A('cone', P(ix, by + 0.15, Z + 0.045).s(0.062, 0.035, 0.062), mat);
+        box(ix, by + 0.192, Z + 0.045, 0.024, 0.02, 0.024, MAT.vendCap);
+      }
+      box(ix, by - 0.006, Z + 0.081, 0.05, 0.016, 0.004, MAT.vendWhite);    // 値札
+      box(ix, by - 0.034, Z + 0.086, 0.04, 0.014, 0.008, MAT.vendBtn);      // 押しボタン（光る）
+    }
+    box(wcx, by - 0.034, Z + 0.081, ww, 0.026, 0.006, MAT.vendBlack);       // ボタンの帯
+  }
+  // 窓のふち（銀）とガラス
+  box(wcx, wy1 + 0.008, Z + 0.05, ww + 0.03, 0.016, 0.1, MAT.vendChrome);
+  box(wcx, wy0 - 0.008, Z + 0.05, ww + 0.03, 0.016, 0.1, MAT.vendChrome);
+  box(wx0 - 0.008, (wy0 + wy1) / 2, Z + 0.05, 0.016, wy1 - wy0, 0.1, MAT.vendChrome);
+  box(wx1 + 0.008, (wy0 + wy1) / 2, Z + 0.05, 0.016, wy1 - wy0, 0.1, MAT.vendChrome);
+  // ガラス（すけた板は描けないので、ななめの細い光の筋でガラスに見せる）
+  for (const [gx, gw] of [[-0.24, 0.009], [-0.2, 0.004], [0.03, 0.006]]) A('box', P(gx, (wy0 + wy1) / 2, Z + 0.098).rz(0.5).s(gw, (wy1 - wy0) * 0.9, 0.002), MAT.vendShine);
+  // 右の操作盤（絵＋お金の口など）
+  atl.ctrl.quad(P(0.335, 1.21, Z + 0.025).s(0.27, 0.82, 1), 0, false);
+  box(0.335, 1.535, Z + 0.032, 0.17, 0.05, 0.016, MAT.vendBlack);   // 値段の表示
+  box(0.335, 1.535, Z + 0.041, 0.15, 0.03, 0.004, MAT.vendLed);
+  box(0.3, 1.36, Z + 0.034, 0.06, 0.09, 0.02, MAT.vendChrome);       // お金の口
+  box(0.3, 1.36, Z + 0.045, 0.008, 0.05, 0.004, MAT.vendBlack);
+  box(0.39, 1.33, Z + 0.036, 0.035, 0.06, 0.024, MAT.vendChrome);    // おつりのレバー
+  box(0.335, 1.15, Z + 0.042, 0.16, 0.07, 0.036, MAT.vendBlack);     // お札の口
+  box(0.335, 1.155, Z + 0.061, 0.11, 0.008, 0.004, MAT.vendChrome);
+  box(0.4, 1.13, Z + 0.061, 0.012, 0.012, 0.004, MAT.vendGreen);
+  box(0.35, 0.96, Z + 0.032, 0.13, 0.11, 0.016, MAT.vendBlack);      // カードの口
+  box(0.35, 0.96, Z + 0.041, 0.09, 0.06, 0.004, MAT.vendBtn);
+  // 下の板（絵）・取り出し口（ふた）・おつりの口
+  atl.low.quad(P(0, 0.45, Z + 0.025).s(0.94, 0.62, 1), 0, false);
+  const px = -0.14, pw = 0.5;
+  box(px, 0.43, Z + 0.05, pw + 0.04, 0.018, 0.06, MAT.vendChrome);
+  box(px, 0.19, Z + 0.05, pw + 0.04, 0.018, 0.06, MAT.vendChrome);
+  box(px - pw / 2 - 0.01, 0.31, Z + 0.05, 0.018, 0.25, 0.06, MAT.vendChrome);
+  box(px + pw / 2 + 0.01, 0.31, Z + 0.05, 0.018, 0.25, 0.06, MAT.vendChrome);
+  box(px, 0.31, Z + 0.028, pw, 0.23, 0.01, MAT.vendBlack);
+  A('box', P(px, 0.33, Z + 0.06).rx(0.12).s(pw - 0.01, 0.2, 0.008), MAT.vendFlap);   // すこし前に傾いたふた
+  box(0.33, 0.33, Z + 0.04, 0.15, 0.1, 0.04, MAT.vendChrome);        // おつりの口
+  box(0.33, 0.33, Z + 0.061, 0.11, 0.065, 0.004, MAT.vendBlack);
 }
 // 同じ場所なら毎回同じになる乱数（棚の品物の色など）
 const hrand = (a, b, c = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
@@ -2865,12 +2957,10 @@ function buildMeadowScene() {
     B('box', new Xf().t(gx, y1 - 0.75, gz).s(0.18, 0.26, 0.26), MM.porch);
   }
   // 自販機の前の面（地面の高さに上げる）
-  for (const v of VENDING) {
-    const A = lift(add, G(v.x, v.z));
-    A('quad', new Xf().t(v.x, 1.0, v.z).ry(v.face).t(0, 0, 0.405).s(0.72, 1.6, 1), MAT.vendFront);
-    A('box', new Xf().t(v.x, 1.86, v.z).ry(v.face).t(0, 0, 0.3).s(0.7, 0.05, 0.25), MAT.vendTop);
-    A('box', new Xf().t(v.x, 0.95, v.z).ry(v.face).t(0.38, 0, 0.405).s(0.04, 1.8, 0.02), MAT.vendTrim);
-    A('box', new Xf().t(v.x, 0.95, v.z).ry(v.face).t(-0.38, 0, 0.405).s(0.04, 1.8, 0.02), MAT.vendTrim);
+  {
+    const atl = { head: makeAtlas(MAT.vendHead, 1, 1), ctrl: makeAtlas(MAT.vendCtrl, 1, 1), low: makeAtlas(MAT.vendLow, 1, 1) };
+    for (const v of VENDING) vendingFront(B, v, atl, G(v.x, v.z));
+    atl.head.flush(custom, 'vend_head'); atl.ctrl.flush(custom, 'vend_ctrl'); atl.low.flush(custom, 'vend_low');
   }
   // 外周の壁のエリアの看板・ほかの看板
   {
@@ -3141,11 +3231,10 @@ function buildScene(id) {
   }
   // 障害物・小物（LIAR HOME の小さな形は、素材ごとに1つの形にまとめて描く回数を減らす。bat・addH は天井照明の前で作る）
   for (const b of BOXES) propBox(addH, b);
-  for (const v of VENDING) {
-    add('quad', new Xf().t(v.x, 1.0, v.z).ry(v.face).t(0, 0, 0.405).s(0.72, 1.6, 1), MAT.vendFront);
-    add('box', new Xf().t(v.x, 1.86, v.z).ry(v.face).t(0, 0, 0.3).s(0.7, 0.05, 0.25), MAT.vendTop);
-    add('box', new Xf().t(v.x, 0.95, v.z).ry(v.face).t(0.38, 0, 0.405).s(0.04, 1.8, 0.02), MAT.vendTrim);
-    add('box', new Xf().t(v.x, 0.95, v.z).ry(v.face).t(-0.38, 0, 0.405).s(0.04, 1.8, 0.02), MAT.vendTrim);
+  {
+    const atl = { head: makeAtlas(MAT.vendHead, 1, 1), ctrl: makeAtlas(MAT.vendCtrl, 1, 1), low: makeAtlas(MAT.vendLow, 1, 1) };
+    for (const v of VENDING) vendingFront(addH, v, atl);
+    atl.head.flush(custom, 'vend_head'); atl.ctrl.flush(custom, 'vend_ctrl'); atl.low.flush(custom, 'vend_low');
   }
   // 外周の壁にかけるもの
   const onWall = (side, pos, y, w, h, mat, d = 0.008) => {
@@ -3476,38 +3565,147 @@ function stageFx(c, sym, ts, lights, fx, cam) {
   }
 }
 const CAN_MAT = { c: [0.08, 0.08, 0.09], s: 0.8, h: 60, r: 0.4, ns: 1 };
-// 弾の線（お店の弾のエフェクトで、色・太さ・形が変わる）
-const TRACER_MAT = { wf1: { c: [0.35, 0.8, 1.4], u: 1, a: 0.95 }, wf2: { c: [1.4, 0.55, 0.85], u: 1, a: 0.9 }, wf5: { c: [1.3, 1.45, 1.6], u: 1, a: 1 } };
+// ---- 監視員の弾（参考：OUTLIER の麻酔銃。ユーザーの希望「ビームではなく、実際に弾が飛んでいる感じ。紫の楕円のエネルギー弾。
+//  何かに当たると弾けて、光る紫の点々が四方八方に散る」）
+//  当たりはサーバーが撃った時に決める（ラグ補正）。ほかの人の体はいつも少し前（NET.delay）の姿で描くので、弾が着くころに吹っ飛ぶ
+const SHOT_SPEED = 42;   // 弾の速さ（m/秒。10m 先まで約0.24秒）
+// 弾の色（お店の「弾のエフェクト」で変わる）：core＝芯、glow＝まわりの光、hot＝光る点、deep＝こい点
+const SHOT_PAL = {
+  '': { core: [1, 0.72, 1], glow: [0.66, 0.12, 0.95], hot: [0.92, 0.3, 1], deep: [0.36, 0.03, 0.6] },
+  wf1: { core: [0.82, 0.96, 1], glow: [0.2, 0.58, 1], hot: [0.4, 0.82, 1], deep: [0.04, 0.2, 0.6] },
+  wf2: { core: [1, 0.86, 0.93], glow: [1, 0.32, 0.6], hot: [1, 0.52, 0.76], deep: [0.72, 0.08, 0.36] },
+  wf3: { core: [1, 0.72, 1], glow: [0.66, 0.12, 0.95], hot: [0.92, 0.3, 1], deep: [0.36, 0.03, 0.6], confetti: true },
+  wf4: { core: [1, 1, 1], glow: [0.66, 0.12, 0.95], hot: [0.92, 0.3, 1], deep: [0.36, 0.03, 0.6], rainbow: true },
+  wf5: { core: [0.95, 0.98, 1], glow: [0.42, 0.72, 1], hot: [0.8, 0.92, 1], deep: [0.16, 0.28, 0.72], bolt: true },
+};
+const shotPal = (fx) => SHOT_PAL[fx] || SHOT_PAL[''];
+const shotAt = new Map();   // 監視員ごとの、最後に撃った時刻（体の反動）
+function shotFire(m, mine, t) {
+  const fx = SHOP_BY_ID[m.fx] ? m.fx : '';
+  const e = [m.ex, m.ey, m.ez];
+  let o;
+  if (mine) o = L.muzzle.slice();
+  else {
+    // ほかの監視員：肩の高さの銃口あたり（体の少し前・右）から
+    const dx = e[0] - m.ox, dz = e[2] - m.oz, hl = Math.hypot(dx, dz) || 1, ux = dx / hl, uz = dz / hl;
+    o = [m.ox + ux * 0.72 - uz * 0.1, m.oy - 0.08, m.oz + uz * 0.72 + ux * 0.1];
+  }
+  const dx = e[0] - o[0], dy = e[1] - o[1], dz = e[2] - o[2], len = Math.hypot(dx, dy, dz) || 0.01;
+  S.shots.push({ o, e, len, dir: [dx / len, dy / len, dz / len], t0: t, dur: Math.max(25, (len / SHOT_SPEED) * 1000),
+    bang: m.b === undefined ? true : !!m.b, person: !!m.hit, fx, seed: Math.random() * 1000, done: false });
+  S.flashes.push({ kind: 'muzzle', x: o[0], y: o[1], z: o[2], t0: t, life: 110, fx });
+}
+// 弾けたところ：まぶしい光（とげのような光の筋）と、光る紫の点・こい紫の点が四方八方へ（床に落ちた点はしばらく残る）
+function shotBurst(s, t) {
+  const pal = shotPal(s.fx), [x, y, z] = s.e;
+  const rays = [];
+  for (let i = 0; i < 11; i++) { const vy = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy * vy); rays.push([Math.cos(a) * r, vy, Math.sin(a) * r, 0.6 + Math.random() * 0.6]); }
+  S.flashes.push({ kind: 'burst', x, y, z, t0: t, life: s.person ? 380 : 300, fx: s.fx, rays, big: s.person ? 1 : 0.75 });
+  // 壁・床に当たったときは、手前（撃った人の側）へはね返るように散らす。人に当たったときは全方向
+  const n = s.person ? null : [-s.dir[0], -s.dir[1], -s.dir[2]];
+  const fl = gyAt(x, z), cnt = s.person ? 72 : 48;
+  for (let i = 0; i < cnt && parts.length < 720; i++) {
+    const vy0 = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy0 * vy0);
+    let vx = Math.cos(a) * r, vy = vy0, vz = Math.sin(a) * r;
+    if (n) { const d = vx * n[0] + vy * n[1] + vz * n[2]; if (d < 0) { vx -= 2 * d * n[0]; vy -= 2 * d * n[1]; vz -= 2 * d * n[2]; } }
+    const sp = 1.4 + Math.random() * 3.8, hot = Math.random() < 0.55;
+    const col = pal.rainbow ? HSV(Math.random(), 0.75, 1) : hot ? pal.hot : pal.deep;
+    parts.push({ kind: hot ? 'pglow' : 'pdot', fl, x: x + vx * 0.08, y: y + vy * 0.08, z: z + vz * 0.08, vx: vx * sp, vy: vy * sp + 0.7, vz: vz * sp,
+      life: 0, max: 0.6 + Math.random() * 0.8, size: 0.05 + Math.random() * 0.085, grow: 0, g: 4.2, spin: Math.random() * 6, col });
+  }
+  play('shotHit', x, z, { near: 4, far: 30 });   // 弾けた音（ファイルがあるときだけ）
+  if (pal.confetti) emit('confetti', x, y, z, 30, { speed: 2.4, life: 1.8, size: 0.06, g: 3, vy: 1.6, spread: 0.3, abs: 1 });
+  if (pal.bolt) emit('spark', x, y, z, 16, { speed: 3, life: 0.3, size: 0.05, col: pal.core, abs: 1 });
+}
+// 毎フレーム：弾を進め、着いたら弾けさせる。弾と弾けた光は、まわりを紫に照らす（点の光）
+function updateShots(t, lights, cam) {
+  const camD = (x, z) => Math.hypot(x - cam.pos[0], z - cam.pos[2]);
+  for (const s of S.shots) {
+    const u = (t - s.t0) / s.dur;
+    if (u >= 1 && !s.done) { s.done = true; if (s.bang) shotBurst(s, t); }
+    if (s.done) continue;
+    const k = Math.max(0, u), px = s.o[0] + (s.e[0] - s.o[0]) * k, py = s.o[1] + (s.e[1] - s.o[1]) * k, pz = s.o[2] + (s.e[2] - s.o[2]) * k;
+    const pal = shotPal(s.fx), g = pal.rainbow ? HSV((t / 260) % 1, 0.8, 1) : pal.glow;
+    lights.push({ x: px, y: py, z: pz, r: 2.6, c: g.map((v) => v * 0.45), d: camD(px, pz) - 1 });
+  }
+  S.shots = S.shots.filter((s) => !s.done);
+  for (const f of S.flashes) {
+    if (f.kind !== 'burst') continue;
+    const k = (t - f.t0) / 420;
+    if (k >= 1) continue;
+    const pal = shotPal(f.fx), w = (1 - k) * (1 - k) * 0.9 * f.big;
+    lights.push({ x: f.x, y: f.y, z: f.z, r: 3.6, c: pal.glow.map((v) => v * w), d: camD(f.x, f.z) - 1 });
+  }
+  S.flashes = S.flashes.filter((f) => t - f.t0 < Math.max(f.life, f.kind === 'burst' ? 420 : 0));
+}
+// 楕円の光（長さ l の向きが dir）
+function glowEll(x, y, z, yaw, pitch, w, l, col) {
+  R.draw('sphere', new Xf().t(x, y, z).ry(yaw).rx(Math.PI / 2 - pitch).s(w, l, w).m, { c: col, u: 1, a: 1 });
+}
 function tracerSeg(ax, ay, az, bx, by, bz, w, mat) {
   const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.hypot(dx, dy, dz);
   if (l < 0.001) return;
   const yaw = Math.atan2(dx, dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
   R.draw('box', new Xf().t((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2).ry(yaw).rx(Math.PI / 2 - pitch).s(w, l, w).m, mat);
 }
-function drawTracer(tr, ox, oy, oz, ex, ey, ez, len, t) {
-  const fx = tr.fx;
-  if (fx === 'wf4') {   // にじ：0.8m ごとに色が1周する（銃の後ろから見ても色が分かるように）
-    const n = Math.max(6, Math.min(90, Math.round(len / 0.14)));
-    for (let i = 0; i < n; i++) {
-      const a = i / n, b = (i + 1) / n;
-      tracerSeg(ox + (ex - ox) * a, oy + (ey - oy) * a, oz + (ez - oz) * a, ox + (ex - ox) * b, oy + (ey - oy) * b, oz + (ez - oz) * b, 0.05, { c: HSV(((a * len) / 0.8) % 1, 0.85, 1.3), u: 1, a: 0.95 });
-    }
-    return;
+// 弾と光を描く。明るい壁の前でも紫に見えるように、色はふつうに重ねて（半透明）、芯とまぶしい所だけ光を足す
+function glowEllA(x, y, z, yaw, pitch, w, l, col, a) {
+  R.draw('sphere', new Xf().t(x, y, z).ry(yaw).rx(Math.PI / 2 - pitch).s(w, l, w).m, { c: col, u: 1, a });
+}
+function drawShots(t) {
+  if (!S.shots.length && !S.flashes.length) return;
+  const live = [];
+  for (const s of S.shots) {
+    const u = (t - s.t0) / s.dur;
+    if (u < 0 || u >= 1) continue;
+    const pal = shotPal(s.fx), [dx, dy, dz] = s.dir, gone = s.len * u;
+    live.push({ s, pal, yaw: Math.atan2(dx, dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), fade: s.bang ? 1 : clamp((1 - u) / 0.3, 0, 1),
+      g: pal.rainbow ? HSV((t / 260) % 1, 0.8, 1) : pal.glow, gone, p: [s.o[0] + dx * gone, s.o[1] + dy * gone, s.o[2] + dz * gone] });
   }
-  if (fx === 'wf5') {   // いなずま：ジグザグの線（形は撃つたびにちがう）
-    const n = Math.max(4, Math.min(12, Math.round(len / 1.2)));
-    let px = ox, py = oy, pz = oz, sd = tr.seed;
-    const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280 - 0.5; };
-    for (let i = 1; i <= n; i++) {
-      const k = i / n, j = i === n ? 0 : 0.35;
-      const qx = ox + (ex - ox) * k + rnd() * j, qy = oy + (ey - oy) * k + rnd() * j, qz = oz + (ez - oz) * k + rnd() * j;
-      tracerSeg(px, py, pz, qx, qy, qz, 0.035, TRACER_MAT.wf5);
-      px = qx; py = qy; pz = qz;
+  // 1) 色（半透明で重ねる）：弾のまわりの紫の光・うしろの尾・弾けた光の紫・とげ
+  R.blend(true, false);
+  for (const b of live) {
+    const { s, yaw, pitch, fade, g, gone, p } = b, [dx, dy, dz] = s.dir;
+    for (let i = 4; i >= 1; i--) {
+      const bk = Math.min(i * 0.12, gone);
+      if (bk <= 0) continue;
+      const q = 1 - i / 5.2, tc = b.pal.rainbow ? HSV((t / 260 + i * 0.08) % 1, 0.8, 1) : g;
+      glowEllA(p[0] - dx * bk, p[1] - dy * bk, p[2] - dz * bk, yaw, pitch, 0.13 * q + 0.03, 0.3, tc, 0.32 * q * fade);
     }
-    return;
+    glowEllA(p[0], p[1], p[2], yaw, pitch, 0.24, 0.5, g, 0.55 * fade);
   }
-  tracerSeg(ox, oy, oz, ex, ey, ez, fx === 'wf1' ? 0.022 : fx === 'wf2' ? 0.045 : 0.035, TRACER_MAT[fx] || MAT.tracer);
-  if (fx === 'wf1') tracerSeg(ox, oy, oz, ex, ey, ez, 0.07, { c: [0.1, 0.35, 0.8], u: 1, a: 0.35 });   // まわりの光
+  for (const f of S.flashes) {
+    if (f.kind !== 'burst') continue;
+    const k = (t - f.t0) / f.life;
+    if (k < 0 || k >= 1) continue;
+    const pal = shotPal(f.fx), e = 1 - (1 - k) * (1 - k), b = f.big;
+    const hot = pal.rainbow ? HSV((t / 200) % 1, 0.75, 1) : pal.hot;
+    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.5 + 0.95 * e) * b).m, { c: pal.glow, u: 1, a: 0.62 * (1 - k) });   // ふくらむ紫の光
+    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.3 + 0.4 * e) * b).m, { c: hot, u: 1, a: 0.7 * (1 - k) * (1 - k) });
+    for (const r of f.rays) {   // とげのような光の筋（四方八方へ、すっと伸びて消える）
+      const L2 = (0.2 + 0.7 * e) * r[3] * b;
+      glowEllA(f.x + r[0] * L2 * 0.6, f.y + r[1] * L2 * 0.6, f.z + r[2] * L2 * 0.6, Math.atan2(r[0], r[2]), Math.atan2(r[1], Math.hypot(r[0], r[2])), 0.06 * (1 - k * 0.5), L2, hot, 0.85 * (1 - k));
+    }
+  }
+  // 2) 光（足す）：弾の白っぽい芯・銃口の光・弾けた瞬間のまぶしい芯
+  R.blend(true, true);
+  for (const b of live) {
+    const { s, yaw, pitch, fade, p, pal } = b;
+    glowEll(p[0], p[1], p[2], yaw, pitch, 0.085, 0.26, pal.core.map((v) => v * 0.95 * fade));
+    if (pal.bolt) {   // いなずま：弾のまわりにパチパチ小さな電気
+      let sd = Math.floor(t / 40) + s.seed;
+      const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280 - 0.5; };
+      for (let j = 0; j < 3; j++) tracerSeg(p[0] + rnd() * 0.3, p[1] + rnd() * 0.3, p[2] + rnd() * 0.3, p[0] + rnd() * 0.3, p[1] + rnd() * 0.3, p[2] + rnd() * 0.3, 0.012, { c: [1.2, 1.3, 1.5], u: 1, a: 1 });
+    }
+  }
+  for (const f of S.flashes) {
+    const pal = shotPal(f.fx), k = (t - f.t0) / f.life;
+    if (k < 0 || k >= 1) continue;
+    const e = 1 - (1 - k) * (1 - k), fa = (1 - k) * (1 - k);
+    if (f.kind === 'muzzle') { R.draw('sphere', new Xf().t(f.x, f.y, f.z).s(0.06 + 0.08 * e).m, { c: pal.glow.map((v) => v * 0.7 * (1 - k)), u: 1, a: 1 }); continue; }
+    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.2 + 0.32 * e) * f.big).m, { c: pal.core.map((v) => v * 1.0 * fa), u: 1, a: 1 });
+  }
+  R.blend(false);
 }
 function drawStageFx(fx, camPos) {
   for (const b of fx.balls) {
@@ -3572,12 +3770,15 @@ function updateParts(dt) {
     const p = parts[i];
     p.life += dt;
     if (p.life >= p.max || p.y < (p.fl || 0) - 0.2) { parts.splice(i, 1); continue; }
-    p.vy -= p.g * dt;
-    const drag = p.kind === 'gas' || p.kind === 'dust' ? 1.8 : p.kind === 'confetti' ? 1.2 : 0.4;
+    const dot = p.kind === 'pdot' || p.kind === 'pglow';   // 弾けた弾の点
+    if (!p.stuck) p.vy -= p.g * dt;
+    const drag = p.kind === 'gas' || p.kind === 'dust' ? 1.8 : p.kind === 'confetti' ? 1.2 : dot ? 2.2 : 0.4;
     p.vx -= p.vx * drag * dt; p.vz -= p.vz * drag * dt;
+    if (dot) p.vy -= p.vy * drag * 0.5 * dt;
     if (p.kind === 'confetti') p.vy = Math.max(p.vy, -0.9);
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     if (p.y < (p.fl || 0) + 0.02 && p.kind === 'confetti') { p.y = (p.fl || 0) + 0.02; p.vx = p.vz = p.vy = 0; }
+    if (dot && p.y < (p.fl || 0) + 0.012) { p.y = (p.fl || 0) + 0.012; p.vx = p.vz = p.vy = 0; p.stuck = true; }   // 床に落ちた点は、平たくなってしばらく残る
     p.spin += dt * 8;
   }
 }
@@ -3589,13 +3790,24 @@ function drawParts(cam) {
     const sz = p.size * (1 + p.grow * k);
     if (p.kind === 'confetti') {
       R.draw('box', new Xf().t(p.x, p.y, p.z).ry(p.spin).rx(p.spin * 0.7).s(0.07, 0.005, 0.045).m, { c: p.col, u: 1, a: 1 - Math.max(0, k - 0.8) * 5 });
-    } else if (p.kind !== 'spark') {
+    } else if (p.kind === 'pdot' || p.kind === 'pglow') {
+      // 弾けた弾の点（明るい紫・こい紫。床に落ちたら平たいしみ）
+      const a = Math.min(1, (1 - k) * 2.2) * (p.kind === 'pglow' ? 0.95 : 0.9);
+      const m = p.stuck ? new Xf().t(p.x, p.y, p.z).s(p.size * 1.5, p.size * 0.12, p.size * 1.5).m : new Xf().t(p.x, p.y, p.z).s(p.size).m;
+      R.draw('sphereLo', m, { c: p.col, u: 1, a });
+    } else if (p.kind !== 'spark' && p.kind !== 'pglow') {
       const a = (p.kind === 'gas' ? 0.42 : p.kind === 'dust' ? 0.35 : 0.55) * (1 - k) * Math.min(1, k * 6 + 0.2);
       R.draw('sphere', new Xf().t(p.x, p.y, p.z).s(sz).m, { c: PCOL[p.kind] || [1, 1, 1], u: 1, a });
     }
   }
   R.blend(true, true);
   for (const p of parts) {
+    if (p.kind === 'pglow') {
+      // 弾けた弾の、光る紫の点（まわりに薄い光）
+      const k = p.life / p.max, w = Math.min(1, (1 - k) * 1.8);
+      if (!p.stuck) R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 2.2).m, { c: p.col.map((v) => v * 0.16 * w), u: 1, a: 1 });   // まわりのうすい光
+      continue;
+    }
     if (p.kind !== 'spark') continue;
     const k = p.life / p.max;
     R.draw('sphere', new Xf().t(p.x, p.y, p.z).s(p.size * (1 - k * 0.5)).m, { c: p.col.map((v) => v * (1 - k)), u: 1, a: 1 });
@@ -3786,7 +3998,7 @@ function onPhase(m) {
     if (m.phase !== 'countdown' && m.phase !== 'game') stopCountdown();
     if (m.phase === 'game') { L.gameStartAt = now(); L.camPitch = m.role === 'watcher' ? 0.1 : 0.34; }   // 保菌者は少し上から見下ろす
     if (prev === 'game') L.camPitch = clamp(L.camPitch, -0.35, 0.75);
-    if (m.phase !== 'game') S.tracers = [];
+    if (m.phase !== 'game') { S.shots = []; S.flashes = []; }
   }
   if (m.phase === 'prep') { S.prep = m; if (prev !== 'prep' && m.inGame) showLoading(); }
   if (m.phase === 'game' && prev !== 'game' && m.inGame && !(CD.goAt && Math.abs(now() - CD.goAt) < 1500)) play('go');   // カウントダウンで予約してあれば鳴らさない
@@ -3931,7 +4143,15 @@ function onEvent(m) {
   switch (m.k) {
     case 'snd':
       // おならは押している間ずっと鳴る（短いと「プゥ」、長いと「ぷぅぅぅっぶりぶりぶり」）
-      if (m.s === 'fartOn') { fartStart(m.id, () => charPos(m.id)); break; }
+      if (m.s === 'fartOn') {
+        fartStart(m.id, () => charPos(m.id));
+        // 出した瞬間に、おしりから「プッ」と見えるガスのかたまり（短押しでも分かるように）。ほかの人は体を少し前の姿で描くので遅らせる
+        const ch = S.chars.get(m.id), yaw = m.id === S.myId ? L.yaw : ch ? ch.yaw : 0;
+        const puff = () => { const fx = Math.sin(yaw), fz = Math.cos(yaw), p = m.id === S.myId ? { x: L.x, z: L.z } : charPos(m.id);
+          emit('gas', p.x - fx * 0.38, 0.72, p.z - fz * 0.38, 7, { speed: 0.9, life: 2.0, size: 0.24, grow: 2.2, vx: -fx * 1.1, vz: -fz * 1.1, vy: 0.12, spread: 0.12 }); };
+        if (m.id === S.myId || NET.off === null) puff(); else setTimeout(puff, NET.delay);
+        break;
+      }
       if (m.s === 'fartOff') { fartStop(m.id); break; }
       // 飛び蹴りの叫び声・床に落ちた音（自分のは押したとき・落ちたときにもう鳴らしている）
       if (m.s === 'flyKick' || m.s === 'flyLand') {
@@ -3948,7 +4168,9 @@ function onEvent(m) {
         break;
       }
       // 小さいくしゃみは、頭が前に振れる瞬間（0.25秒後）に「くしゅん」としぶき
-      play(m.s, m.x, m.z, { small: m.small, n: m.n || 0, big: m.s === 'fart' && !m.small, delay: m.s === 'sneezeS' ? 0.25 : 0 });
+      // 自販機の音は飲む動きと同じ時刻に。ほかの人の体は少し前（NET.delay）の姿で描くので、そのぶん遅らせる
+      const vd = m.s === 'vend' && m.id !== S.myId && NET.off !== null ? NET.delay / 1000 : 0;
+      play(m.s, m.x, m.z, { small: m.small, n: m.n || 0, big: m.s === 'fart' && !m.small, delay: (m.s === 'sneezeS' ? 0.25 : 0) + vd });
       if (m.s === 'fart') emit('gas', m.x, 0.7, m.z, 5, { speed: 0.4, life: 1.6, size: 0.18, grow: 1.6, vy: 0.1 });
       else if (m.s === 'sneezeS') setTimeout(() => emit('spray', m.x, 1.55, m.z, 10, { speed: 1.2, g: 5, life: 0.5, size: 0.03 }), 250);
       else if (m.s === 'burp') emit('bubble', m.x, 1.7, m.z, 3, { speed: 0.2, vy: 0.4, life: 1.0, size: 0.06 });
@@ -3962,21 +4184,11 @@ function onEvent(m) {
       }
       break;
     case 'shot': {
-      // 自分（一人称）の弾は、画面の銃の銃口から線と火花を出す
+      // 弾（参考：OUTLIER の麻酔銃）：銃口から紫の楕円のエネルギー弾が飛んでいき、何かに当たるとそこで弾ける（shotFire・updateShots）
       const mine = fpMode() && L.muzzle && Math.hypot(m.ox - L.x, m.oz - L.z) < 1.2;
       if (mine) gunKick = 1;
-      const o = mine ? L.muzzle : [m.ox, m.oy, m.oz];
-      // 弾のエフェクト（お店の品物 m.fx）：線の色・形と、当たった所の火花
-      const fx = SHOP_BY_ID[m.fx] ? m.fx : '';
-      const FXC = { wf1: [0.25, 0.72, 1], wf2: [1, 0.42, 0.68], wf5: [0.75, 0.9, 1] };
-      const sc = FXC[fx] || [1, 0.75, 0.3];
-      S.tracers.push({ o, e: [m.ex, m.ey, m.ez], until: t + (fx ? 240 : 160), fx, seed: Math.random() * 1000 });
-      emit('spark', o[0], o[1], o[2], 8, { speed: 1.5, life: 0.18, size: mine ? 0.04 : 0.07, col: sc, abs: 1 });
-      emit('dust', m.ex, m.ey, m.ez, 4, { speed: 0.8, life: 0.6, size: 0.06, grow: 2, abs: 1 });
-      if (fx === 'wf1' || fx === 'wf5') emit('spark', m.ex, m.ey, m.ez, 14, { speed: 2.2, life: 0.35, size: 0.06, col: sc, abs: 1 });
-      if (fx === 'wf2') emit('spark', m.ex, m.ey, m.ez, 22, { speed: 1.2, life: 0.9, size: 0.11, col: sc, vy: 0.8, abs: 1 });
-      if (fx === 'wf3') emit('confetti', m.ex, m.ey, m.ez, 36, { speed: 2.4, life: 1.8, size: 0.06, g: 3, vy: 1.6, spread: 0.3, abs: 1 });
-      if (fx === 'wf4') for (let i = 0; i < 6; i++) emit('spark', m.ex, m.ey, m.ez, 4, { speed: 1.8, life: 0.5, size: 0.07, col: HSV(i / 6, 0.85, 1), abs: 1 });
+      if (m.id) shotAt.set(m.id, t);   // ほかの人から見た監視員の反動
+      shotFire(m, mine, t);
       play('gun', m.ox, m.oz, { near: 8, far: 60, minGain: 0.3 });
       break;
     }
@@ -4702,6 +4914,8 @@ function levelUp(lv) {
 }
 function releaseUp() {
   if (!L.relHold) return;
+  // おならの短押し：おしりを突き出す形を少なくとも0.7秒見せる（core.js の FART_SHOW と同じ）
+  if (S.sym === 'fart') { L.relAnimUntil = Math.max(L.relAnimUntil, L.relHoldStart + 700); L.relAnimLv = 0; }
   L.relHold = false; L.relLv = 0;
   send({ t: 'relOff' });
 }
@@ -5102,13 +5316,13 @@ function fpCamera() {
 const GUNCFG = { x: 0.25, y: 0.165, z: 0.17, yaw: 0.09, pitch: -0.055, sc: 0.85 };
 let gunKick = 0;
 function drawViewGun(cam, t, dt) {
-  gunKick = Math.max(0, gunKick - dt * 6);
-  const G = GUNCFG, k = gunKick * gunKick;
+  gunKick = Math.max(0, gunKick - dt * 2.5);   // 撃った瞬間に1 → 約0.4秒で0
+  const G = GUNCFG, k = gunKick * gunKick * (3 - 2 * gunKick);   // 戻りはゆっくり（なめらかに）
   const bob = L.moving ? Math.sin(t / 140) * 0.008 : Math.sin(t / 900) * 0.002;
   const sway = L.moving ? Math.sin(t / 280) * 0.006 : 0;
   const gin = ease(clamp((t - (L.fpStartAt || 0)) / 450, 0, 1));   // 一人称になったら、銃を下から構える
   const g = new Xf().t(cam.pos[0], cam.pos[1], cam.pos[2]).ry(L.camYaw).rx(L.camPitch)
-    .t(-G.x + sway, -G.y + bob - 0.2 * (1 - gin), G.z - k * 0.05).ry(G.yaw).rx(G.pitch - k * 0.1 + 0.5 * (1 - gin)).s(G.sc);
+    .t(-G.x + sway + k * 0.012, -G.y + bob - 0.2 * (1 - gin) + k * 0.022, G.z - k * 0.12).ry(G.yaw).rx(G.pitch - k * 0.11 + 0.5 * (1 - gin)).rz(-k * 0.05).s(G.sc);
   R.clearDepth();
   drawTranqGun(R, g, true, S.wallet && S.wallet.e.ws);   // 銃の色（お店）
   // 銃口の位置（弾の線はここから出す）
@@ -5255,6 +5469,7 @@ function frame() {
       c.gy = gyAt(c.x, c.z);   // 丘の上の人は、その地面の高さに描く（人の y は地面からの高さ）。id は文字なので数にしてから（NaN だと酔っぱらいの人が消えていた）
       // 前の動きから次の動きへなめらかにつなぐ（自分は L.ps。前は「c が ch のコピーなら自分」としていて、拍手している人の分まで自分の状態を使っていた）
       const st = mine ? (L.ps || (L.ps = {})) : (ch.ps || (ch.ps = {}));
+      if (ch.type === 'r' && shotAt.has(ch.id)) { const ra = (t - shotAt.get(ch.id)) / 1000; if (ra < 0.5) { if (c === ch) c = Object.assign({}, ch); c.recoil = ra; } }   // 撃った反動（chars.js）
       // 座りはじめ（chars.js の sitDown、約1秒）：立っていた所から、席の前へ向きを変えながら動く（SIT_TURN 秒）。
       //  そのあと腰を後ろへ引いて座る（体の前後のずれは sitFwd）。サーバーは席の場所へすぐ動かすので、ここで体の場所と向きをなめらかにする
       if (c.anim === 'sit' && st.sitPrev !== 'sit' && st.dx !== undefined && Math.hypot(st.dx - c.x, st.dz - c.z) < 3 && (c.animT || 0) < SIT_TURN) st.sitFrom = { x: st.dx, z: st.dz, yaw: st.dyaw };
@@ -5315,6 +5530,7 @@ function frame() {
         lights.push({ x: c.x, y: (c.gy || 0) + 1.2, z: c.z, r: 2.2 + 2.3 * g, c: [0.95 * g, 0.72 * g, 0.22 * g], d: Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]) });
       }
     }
+    updateShots(t, lights, cam);
     lights.sort((a, b) => a.d - b.d);
   }
 
@@ -5381,14 +5597,8 @@ function frame() {
     R.fade(1); R.rim(0);
     drawParts(cam);
     drawStageFx(fx, cam.pos);
-    // 弾道
-    S.tracers = S.tracers.filter((tr) => tr.until > t);
-    for (const tr of S.tracers) {
-      const [ox, oy, oz] = tr.o, [ex, ey, ez] = tr.e;
-      const dx = ex - ox, dy = ey - oy, dz = ez - oz, len = Math.hypot(dx, dy, dz);
-      if (len < 0.01) continue;
-      drawTracer(tr, ox, oy, oz, ex, ey, ez, len, t);
-    }
+    // 監視員の弾（飛ぶ弾・弾けた光）
+    drawShots(t);
     if (fp) { R.blend(false); drawViewGun(cam, t, dt); }   // 一人称の銃はいちばん最後に、いつも手前に
   }
 
@@ -5488,7 +5698,7 @@ function muteOn() { return S.phase === 'lobby' ? !!(S.lobby && S.lobby.settings 
 const hearPos = () => getListener();   // 音を聞く場所（自分。観戦中はその人）
 // その音を出したのが監視員か（銃の音・音の場所にいちばん近い人が監視員）
 function soundByWatcher(name, x, z, o) {
-  if (name === 'gun') return true;
+  if (name === 'gun' || name === 'shotHit') return true;   // 監視員の弾（撃った音・弾けた音）
   let best = o.id !== undefined ? S.chars.get(o.id) : null, bd = 1.0;
   if (!best) for (const c of S.chars.values()) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
   return !!best && best.type === 'r';

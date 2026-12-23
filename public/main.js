@@ -3620,7 +3620,7 @@ function shotBurst(s, t) {
     parts.push({ kind: hot ? 'pglow' : 'pdot', fl, x: x + vx * 0.08, y: y + vy * 0.08, z: z + vz * 0.08, vx: vx * sp, vy: vy * sp + 0.7, vz: vz * sp,
       life: 0, max: 0.6 + Math.random() * 0.8, size: 0.05 + Math.random() * 0.085, grow: 0, g: 4.2, spin: Math.random() * 6, col, splat: pal.toxic ? 2.4 : 1 });
   }
-  play('shotHit', x, z, { near: 4, far: 30, g: s.snd });   // 弾けた音（銃ごと。なければふつうの音）
+  play('shotHit', x, z, { near: 4, far: 30, g: s.snd, rate: slowRate < 0.9 ? 0.62 : 1 });   // 弾けた音（銃ごと。なければふつうの音）。スローモーションの間は低く
   if (pal.fire) {   // 火の粉が飛んで落ち、黒いけむりが上がる
     for (let i = 0; i < 26 && parts.length < 720; i++) {
       const [vx, vy, vz] = dirOut(), sp = 2 + Math.random() * 4;
@@ -4045,7 +4045,7 @@ function onMessage(m) {
       updateScreens();
       break;
     case 'lobby': S.lobby = m; renderLobby(); break;
-    case 'phase': netFlush(); onPhase(m); break;
+    case 'phase': netFlush(); if (m.phase !== 'result') { SLOW.t0 = null; SLOW.wait = null; GLANCE.clear(); if (S.finale && !S.finale.ended) { S.finale.ended = true; document.body.classList.remove('finale'); } } onPhase(m); break;
     case 'me': S.me = m.me || {}; break;
     case 'wallet': onWallet(m); break;
     case 'pts': S.lastPts = m; renderResultPts(); break;
@@ -4142,8 +4142,8 @@ function netFrame(dt) {
   if (Math.abs(NET.off - NET.offS) > 400) NET.offS = NET.off;   // 大きくずれたとき（画面にもどった時など）は、すぐ合わせる
   NET.offS += (NET.off - NET.offS) * Math.min(1, dt * 2);
   NET.delay += (netDelayWant() - NET.delay) * Math.min(1, dt * 1.5);
-  const rs = now() - NET.offS - NET.delay;
-  while (NET.q.length && (NET.q[0].ts <= rs || NET.q.length > 20)) onSnap(NET.q.shift());
+  const rs = wclock(now()) - NET.offS - NET.delay;   // スローモーションの間は、描く時刻もゆっくり進む（wclock）
+  while (NET.q.length && (NET.q[0].ts <= rs || NET.q.length > 30)) onSnap(NET.q.shift());
   for (const [id, b] of NET.buf) if (!S.chars.has(id) && b.length && b[b.length - 1][0] < rs - 2000) NET.buf.delete(id);
   return rs;
 }
@@ -4230,6 +4230,7 @@ function onEvent(m) {
   const t = now();
   switch (m.k) {
     case 'snd':
+      if (GLANCE_SND[m.s]) glanceAt(m.x, m.z, GLANCE_SND[m.s] * (m.small ? 0.7 : 1), t);   // 近くの人がちらっと見る
       // おならは押している間ずっと鳴る（短いと「プゥ」、長いと「ぷぅぅぅっぶりぶりぶり」）
       if (m.s === 'fartOn') {
         fartStart(m.id, () => charPos(m.id));
@@ -4276,7 +4277,7 @@ function onEvent(m) {
       const mine = fpMode() && L.muzzle && Math.hypot(m.ox - L.x, m.oz - L.z) < 1.2;
       if (mine) gunKick = 1;
       if (m.id) shotAt.set(m.id, t);   // ほかの人から見た監視員の反動
-      shotFire(m, mine, t);
+      shotFire(m, mine, wclock(t));
       play('gun', m.ox, m.oz, { near: 8, far: 60, minGain: 0.3, g: (SHOP_BY_ID[m.g] || {}).snd });   // 撃つ音（銃ごと）
       break;
     }
@@ -4286,6 +4287,7 @@ function onEvent(m) {
       if (m.last) startFinale(m, t);   // 最後の保菌者：締めのカメラ
       break;
     case 'burst': {
+      { const bp = m.id === S.myId ? { x: L.x, z: L.z } : S.chars.get(m.id); if (bp) glanceAt(bp.x, bp.z, 12, t); }   // 暴発：近くの人がちらっと見る
       if (m.id === S.myId) {
         L.burstUntil = t + m.dur; L.burstSym = m.sym; L.burstStart = t; L.relHold = false; L.seat = -1; L.saluteUntil = 0; L.flyUntil = 0; L.standFrom = null; L.standUntil = 0;
         L.bdir = L.yaw + (m.sym === 'moonwalk' ? Math.PI : 0); L.bnext = t + 1200; L.endureHeld = false;
@@ -5291,20 +5293,75 @@ function myDisplayAnim(serverCh) {
 // ------------------------------------------------------------
 // ---- 最後の保菌者が撃たれたときの締め：ぐっとズーム → 画角が3回切り替わる ----
 const FINALE_CUT = 1300, FINALE_MS = FINALE_CUT * 3;
-let finaleTimer = null;
-function finaleActive() { return !!(S.finale && now() - S.finale.t0 < FINALE_MS); }
+// ---- 最後の保菌者が撃たれた瞬間のスローモーション（ユーザーの希望「1秒間ほど」）----
+//  世界の時計 wclock(t)：SLOW.t0 から a ミリ秒は k 倍の速さ、そのあと b ミリ秒でなめらかに元の速さへ（全部で約1秒）。
+//  人の動き・場所（通信の描く時刻 rs）・弾・粒・締めのカメラがこの時計で進むので、ぜんぶいっしょにゆっくりになる。
+//  始まるのは、撃たれた体が画面で倒れはじめた時（その人の動きが 'down' になった時。来なければ0.7秒で）。
+//  そのあとは SLOW_LAG だけ遅れたまま（試合はもう終わっている）。ロビー・次の試合で元に戻す
+const SLOW = { t0: null, wait: null, a: 700, b: 300, k: 0.25 };
+const SLOW_LAG = SLOW.a * (1 - SLOW.k) + (SLOW.b * (1 - SLOW.k)) / 2;
+function wclock(x) {
+  if (SLOW.t0 === null || x <= SLOW.t0) return x;
+  const { a, b, k } = SLOW, e = x - SLOW.t0;
+  if (e <= a) return SLOW.t0 + e * k;
+  if (e <= a + b) { const u = e - a; return SLOW.t0 + a * k + k * u + ((1 - k) * u * u) / (2 * b); }
+  return x - SLOW_LAG;
+}
+let lastW = 0, slowRate = 1;
+function finaleActive() { return !!(S.finale && (SLOW.wait !== null || wclock(now()) - S.finale.t0 < FINALE_MS)); }
 function startFinale(m, t) {
-  S.finale = { id: m.id, t0: t, x: m.x, z: m.z, ux: m.ux || 0, uz: m.uz || 1, side: 1 };
+  S.finale = { id: m.id, t0: t, x: m.x, z: m.z, ux: m.ux || 0, uz: m.uz || 1, side: 1, ended: false };
+  SLOW.t0 = null; SLOW.wait = t + 700;   // ゆっくりにするのは、撃たれた体が画面で飛びはじめる所から（ほかの人の体は NET.delay だけ前の姿で描いている）
   document.body.classList.add('finale');
-  clearTimeout(finaleTimer);
-  finaleTimer = setTimeout(() => {
+}
+// 毎フレーム：スローモーションを始める・締めのカメラを終えて結果画面へ（スローのぶん長くなる）
+function finaleTick(t) {
+  const F = S.finale;
+  if (!F) return;
+  if (SLOW.wait !== null) {
+    const ch = S.chars.get(F.id);
+    if ((ch && ch.anim === 'down') || t >= SLOW.wait) { SLOW.t0 = t; SLOW.wait = null; }
+  }
+  if (!F.ended && SLOW.wait === null && wclock(t) - F.t0 >= FINALE_MS) {
+    F.ended = true;
     document.body.classList.remove('finale');
     if (S.phase === 'result') play('whoosh');
     updateScreens();
-  }, FINALE_MS);
+  }
+}
+// ---- 大きな音がすると、近くの人が少し遅れて、その方へ首を少しだけ向けてまた戻す ----
+//  ユーザーの希望「よく見ればちょっとだけ見ているくらい」。半分くらいの人だけ・首は向きの4〜6割（0.5ラジアン＝約29度まで）・0.35〜1秒遅れて・1〜2秒。
+//  人の id と音の場所から決めるので、どの端末でもだいたい同じになる。NPC も保菌者も同じようにする（見分けの手がかりにしない）。
+//  音を出した本人（音の場所から0.9m以内）・監視員・自分はしない
+const GLANCE_SND = { fartOn: 9, fart: 9, burp: 9, sneezeS: 9, presneeze: 5, beat: 8, hiccup: 6, curse: 10, curseSoft: 7, clap: 8, wiggle: 5, bulbShake: 5 };
+const GLANCE = new Map();   // キャラの id → { x, z, t0, hold, k }
+const GLANCE_ANIMS = new Set(['idle', 'walk', 'run', 'look', 'sit', 'attention']);
+function glanceAt(x, z, r, t) {
+  if (S.phase !== 'game' || !Number.isFinite(x) || !Number.isFinite(z)) return;
+  const seed = Math.round(x * 7) * 131 + Math.round(z * 7) * 17;
+  for (const c of S.chars.values()) {
+    if (c.id === S.myId || c.type === 'r') continue;
+    const d = Math.hypot(c.x - x, c.z - z);
+    if (d < 0.9 || d > r) continue;
+    const h = (Math.imul(idNum(c.id) | 0, 2654435761 | 0) ^ Math.imul(seed, 40503)) >>> 0;
+    if (h % 100 >= 55) continue;   // 半分くらいの人だけ
+    const g0 = GLANCE.get(c.id);
+    if (g0 && t < g0.t0 + g0.hold + 400) continue;   // もう見ている
+    GLANCE.set(c.id, { x, z, t0: t + (NET.off !== null ? NET.delay : 0) + 350 + ((h >>> 8) % 650), hold: 700 + ((h >>> 16) % 900), k: 0.4 + ((h >>> 4) % 20) / 100 });
+  }
+}
+function glancePose(P, c, t) {
+  const g = GLANCE.get(c.id);
+  if (!g) return;
+  const e = t - g.t0;
+  if (e > g.hold + 900) { GLANCE.delete(c.id); return; }
+  if (e <= 0 || !GLANCE_ANIMS.has(c.anim || 'idle')) return;
+  const w = e < 300 ? smooth01(e / 300) : e < 300 + g.hold ? 1 : 1 - smooth01((e - 300 - g.hold) / 600);
+  const turn = clamp(angleDiff(Math.atan2(g.x - c.x, g.z - c.z), c.yaw) * g.k, -0.5, 0.5) * w;
+  P.head[0] += turn; P.chest[0] += turn * 0.12;
 }
 function finaleCam(t) {
-  const F = S.finale, e = window.__hl && window.__hl.finT != null ? window.__hl.finT : t - F.t0;   // finT：確認用に時刻を止める
+  const F = S.finale, e = window.__hl && window.__hl.finT != null ? window.__hl.finT : wclock(t) - F.t0;   // finT：確認用に時刻を止める
   const ch = S.chars.get(F.id);
   const fx0 = ch ? ch.x : F.x, fz0 = ch ? ch.z : F.z;
   // 体の真ん中（あおむけに倒れると、頭は飛んだ向きの先。足が元の位置）
@@ -5438,6 +5495,8 @@ function frame() {
   const t = now();
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
+  const wt = wclock(t), wdt = Math.max(0, Math.min(0.1, (wt - lastW) / 1000));   // 世界の時計（スローモーションの間はゆっくり）
+  lastW = wt; slowRate = dt > 0 ? wdt / dt : 1;
   titleMusic(titleOn());   // タイトル画面の曲（タイトルの間だけ）
   if (titleOn()) { drawTitle(t, dt); return; }   // タイトル画面：駐車場に保菌者が1人
   drawCountdown(t);
@@ -5447,6 +5506,7 @@ function frame() {
   netPing(t);
   if (hudTimer === 0 || frameNo % 30 === 0) updateNetInfo();
   const rs = netFrame(dt);
+  finaleTick(t);
   const k = Math.min(1, dt * 12);
   for (const ch of S.chars.values()) {
     const b = rs !== null ? NET.buf.get(ch.id) : null;
@@ -5546,14 +5606,14 @@ function frame() {
       if (mine) {
         c = Object.assign({}, ch, { x: L.x, y: L.y, z: L.z, yaw: L.yaw });
         c.anim = myDisplayAnim(ch);
-        c.animT = Math.max(0, (t - myAnimStart) / 1000);
+        c.animT = Math.max(0, (wt - wclock(myAnimStart)) / 1000);
         c.clapAge = L.lastClap ? (t - L.lastClap) / 1000 : undefined;
       } else {
-        c.animT = Math.max(0, (t - ch.animStart) / 1000);   // スナップショットはこのフレームの時刻より少しあとに入ることがある（マイナスにしない）
+        c.animT = Math.max(0, (wt - wclock(ch.animStart)) / 1000);   // スナップショットはこのフレームの時刻より少しあとに入ることがある（マイナスにしない）。スローモーションの間はゆっくり
         if (clapAt.has(ch.id)) c = Object.assign({}, ch, { animT: c.animT, clapAge: (t - clapAt.get(ch.id)) / 1000 });
       }
       // ふらつきなどに使う時計（自分は移動のよろけと合わせる）
-      c.clock = t / 1000 + (ch.id === S.myId ? 0 : (idNum(ch.id) % 13) * 0.37);
+      c.clock = wt / 1000 + (ch.id === S.myId ? 0 : (idNum(ch.id) % 13) * 0.37);
       c.gy = gyAt(c.x, c.z);   // 丘の上の人は、その地面の高さに描く（人の y は地面からの高さ）。id は文字なので数にしてから（NaN だと酔っぱらいの人が消えていた）
       // 前の動きから次の動きへなめらかにつなぐ（自分は L.ps。前は「c が ch のコピーなら自分」としていて、拍手している人の分まで自分の状態を使っていた）
       const st = mine ? (L.ps || (L.ps = {})) : (ch.ps || (ch.ps = {}));
@@ -5602,7 +5662,9 @@ function frame() {
         play('clap', c.x, c.z, { near: 4, far: 30, vol: 1.3, rate: 0.78 });   // 足（くつの裏）は同じ音を低く
       }
       st.clapN = clapN;
-      c.pose = blendPose(st, poseFor(c.anim || 'idle', c.animT || 0, c), c.anim || 'idle', dt);
+      const P0 = poseFor(c.anim || 'idle', c.animT || 0, c);
+      if (!mine) glancePose(P0, c, t);   // 大きな音の方をちらっと見る
+      c.pose = blendPose(st, P0, c.anim || 'idle', dt);
       drawList.push(c);
       const bsym = c.anim && c.anim.startsWith('burst:') ? c.anim.slice(6) : null;
       if (bsym && MUSIC[bsym]) stageFxG(c, bsym, t / 1000, lights, fx, cam);
@@ -5618,12 +5680,12 @@ function frame() {
         lights.push({ x: c.x, y: (c.gy || 0) + 1.2, z: c.z, r: 2.2 + 2.3 * g, c: [0.95 * g, 0.72 * g, 0.22 * g], d: Math.hypot(c.x - cam.pos[0], c.z - cam.pos[2]) });
       }
     }
-    updateShots(t, lights, cam);
+    updateShots(wt, lights, cam);
     lights.sort((a, b) => a.d - b.d);
   }
 
   // 影
-  updateParts(dt);
+  updateParts(wdt);
   for (const c of drawList) {
     if (!c.anim) continue;
     if (c.anim.startsWith('burst:')) burstEffects(c, dt);
@@ -5686,7 +5748,7 @@ function frame() {
     drawParts(cam);
     drawStageFx(fx, cam.pos);
     // 監視員の弾（飛ぶ弾・弾けた光）
-    drawShots(t);
+    drawShots(wt);
     if (fp) { R.blend(false); drawViewGun(cam, t, dt); }   // 一人称の銃はいちばん最後に、いつも手前に
   }
 
@@ -6937,6 +6999,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), parts: () => parts, muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), parts: () => parts, slow: { SLOW, wclock, lag: SLOW_LAG }, glance: { GLANCE, glanceAt, glancePose }, muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

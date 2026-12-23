@@ -587,7 +587,7 @@ function onChat(p, m, now) {
   p.chatTimes.push(now);
   broadcast({ t: 'ev', k: 'chat', id: p.char.id, name: p.name, text });
 }
-// キックで蹴れる相手：試合中は保菌者だけ（NPC・監視員には当たらない）。ロビーではだれでも
+// キックで蹴れる相手：試合中は保菌者と NPC（監視員には当たらない。ユーザーの希望「NPC も飛ぶように」）。ロビーではだれでも
 // vt：蹴った人の画面に映っていた時刻（ラグ補正。その時の場所で当たりを決める）
 function kickTargets(p, now, vt = now) {
   const lob = G.phase === 'lobby', cand = [];
@@ -598,8 +598,15 @@ function kickTargets(p, now, vt = now) {
       cand.push({ q, x, z });
     }
   }
+  if (G.phase === 'game') for (const n of G.npcs) {
+    if (now < (n.ragUntil || 0)) continue;
+    const [x, z] = histAt(n.id, vt, n.x, n.z);
+    cand.push({ n, x, z });
+  }
   return cand;
 }
+// 当たった相手を吹っ飛ばす（人・ボットは knockDown、NPC は knockNpc）
+function knockTarget(o, ux, uz, now) { if (o.n) knockNpc(o.n, ux, uz, now); else knockDown(o.q, ux, uz, now); }
 // キック（保菌者。ロビーでは誰でも）。ジャンプ中なら飛び蹴り（m.fly）
 function onKick(p, now, m = {}) {
   if (!canMove(p)) return;
@@ -620,7 +627,7 @@ function onKick(p, now, m = {}) {
   emitSound(best ? 'kickHit' : 'kickSwing', c.x, c.z, { small: !best });
   if (best && hasBots() && !lob) for (const w of players.values()) if (w.bot && w.role === 'watcher' && w.inGame) noteKick(w, c, now);
   if (!best) return;
-  knockDown(best.q, (best.x - c.x) / bd, (best.z - c.z) / bd, now);
+  knockTarget(best, (best.x - c.x) / bd, (best.z - c.z) / bd, now);
 }
 // 当たった人は、人形のように脱力して蹴られた方向（ux, uz）へ吹っ飛び、あおむけに倒れてから起き上がる
 function knockDown(q, ux, uz, now) {
@@ -661,7 +668,29 @@ function stepFlyKick(p, now) {
   broadcast({ t: 'ev', k: 'kick', id: c.id, hit: true, fly: 1 });
   emitSound('kickHit', c.x, c.z, {});
   if (hasBots() && G.phase !== 'lobby') for (const w of players.values()) if (w.bot && w.role === 'watcher' && w.inGame) noteKick(w, c, now);
-  knockDown(best.q, fx, fz, now);   // 飛んできた向きへ吹っ飛ぶ
+  knockTarget(best, fx, fz, now);   // 飛んできた向きへ吹っ飛ぶ
+}
+// 蹴られた NPC：保菌者と同じように、蹴られた向きへ背中から吹っ飛び（RULES.ragdollDist・ragdollFly）、あおむけに落ちてから起き上がる（ragdollTime）。
+//  座っていた・自販機で飲んでいた・敬礼しかけていたのもやめる。起き上がったら、近くの道の点から次の行き先へ
+function knockNpc(n, ux, uz, now) {
+  if (n.seat >= 0) { const s = SEATS[n.seat]; if (s && G.seatTaken.get(s.id) === n.id) G.seatTaken.delete(s.id); n.seat = -1; }
+  else if (n.goal && n.goal.type === 'seat' && G.seatTaken.get(n.goal.seat) === n.id) G.seatTaken.delete(n.goal.seat);
+  n.rag = { ux, uz, t0: now, done: 0 };   // 座っていた人も、そこから当たり判定ありで飛ぶ（人のプレイヤーと同じ）
+  n.ragUntil = now + RULES.ragdollTime * 1000;
+  n.saluteAt = 0; n.saluteUntil = 0; n.flinchUntil = 0; n.stumbleUntil = 0; n.knockUntil = 0;
+  n.yaw = Math.atan2(-ux, -uz);   // 蹴った人の方を向いたまま、背中から飛ぶ
+  n.state = 'idle'; n.path = []; n.goal = { type: 'node' }; n.anim = 'ragdoll';
+}
+function moveNpcRag(n, now) {
+  const r = n.rag;
+  if (now >= n.ragUntil) { n.rag = null; n.state = 'idle'; n.timer = now + rand(200, 700); return false; }
+  const u = Math.min(1, (now - r.t0) / (RULES.ragdollFly * 1000)), d = RULES.ragdollDist * (1 - (1 - u) * (1 - u));
+  const step = d - r.done; r.done = d;
+  if (step > 0) {
+    [n.x, n.z] = sweepCollide(n.x, n.z, n.x + r.ux * step, n.z + r.uz * step, 0.35);
+  }
+  n.anim = 'ragdoll';
+  return true;
 }
 // ボットが蹴られて飛んでいる間の動き（人はブラウザ側で動かす）
 function moveRagdollBot(p, now) {
@@ -704,7 +733,7 @@ function onRollCall(p, now) {
   }
   // NPCは「Hey!」を聞いてから0.5秒ほどで敬礼する（人が少し遅れても目立ちにくいように、0.4秒から変えた）
   for (const n of G.npcs) {
-    if (n.state === 'sit' || n.state === 'standup' || now < n.knockUntil) continue;
+    if (n.state === 'sit' || n.state === 'standup' || now < n.knockUntil || n.rag) continue;
     n.saluteAt = now + RULES.npcSaluteDelay * 1000 + rand(0, 80);
   }
   broadcast({ t: 'ev', k: 'hey', x: p.char.x, z: p.char.z });
@@ -749,7 +778,7 @@ function onShoot(p, m, now) {
     const [hx, hz] = histAt(q.char.id, vt, q.char.x, q.char.z);
     test({ kind: 'player', p: q }, hx, hz, false);
   }
-  for (const n of G.npcs) { const [hx, hz] = histAt(n.id, vt, n.x, n.z); test({ kind: 'npc', n }, hx, hz, now < n.knockUntil); }
+  for (const n of G.npcs) { const [hx, hz] = histAt(n.id, vt, n.x, n.z); test({ kind: 'npc', n }, hx, hz, now < n.knockUntil || (!!n.rag && now - n.rag.t0 > 400)); }
   const ex = ox + dx * hitT, ey = oy + dy * hitT, ez = oz + dz * hitT;
   // b：何か（壁・床・人・物）に当たった（弾がそこで弾ける）。0 なら射程の先まで飛んで消える。id：撃った監視員（銃の反動を描く）
   broadcast({ t: 'ev', k: 'shot', id: c.id, ox: c.x, oy: groundY(c.x, c.z) + 1.4, oz: c.z, ex, ey, ez, g: eqOf(p, 'ws') || undefined, hit: hit ? 1 : 0, b: hitT < maxT - 1e-3 ? 1 : 0 });
@@ -771,7 +800,7 @@ function onShoot(p, m, now) {
   } else {
     p.bullets -= 1;
     // NPC に当たったら、倒れずに少しよろけるだけ（座っている NPC はそのまま）
-    if (hit && hit.kind === 'npc' && hit.n.state !== 'sit') { hit.n.flinchUntil = now + 700; hit.n.saluteUntil = 0; }
+    if (hit && hit.kind === 'npc' && hit.n.state !== 'sit' && !hit.n.rag) { hit.n.flinchUntil = now + 700; hit.n.saluteUntil = 0; }
   }
 }
 
@@ -1260,6 +1289,7 @@ function npcLeaveSeat(n) {
   }
 }
 function updateNpc(n, dt, now) {
+  if (n.rag && moveNpcRag(n, now)) return;   // 蹴られて飛んでいる・倒れている・起き上がっている
   if (now < n.knockUntil) { n.anim = 'knock'; return; }
   if (now < (n.flinchUntil || 0)) { n.anim = 'flinch'; return; }
   if (now < (n.stumbleUntil || 0)) { n.anim = 'stumble'; return; }
@@ -1514,7 +1544,7 @@ function tick() {
 //  座っているNPCや倒れた人は動かさない。押したあとは壁に埋まらないよう押し戻す
 function separateBodies() {
   const mov = [];
-  for (const n of G.npcs) if (n.state !== 'sit' && n.state !== 'standup') mov.push({ o: n, c: null });
+  for (const n of G.npcs) if (n.state !== 'sit' && n.state !== 'standup' && !n.rag) mov.push({ o: n, c: null });   // 蹴られて飛んでいる・倒れている NPC は押さない
   for (const p of players.values()) if (p.bot && p.inGame && p.walker && p.alive !== false && p.walker.state !== 'sit' && p.walker.state !== 'standup') mov.push({ o: p.walker, c: p.char });
   const fixed = [];
   for (const p of players.values()) if (p.inGame && !p.bot && p.alive !== false) fixed.push(p.char);

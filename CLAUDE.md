@@ -235,6 +235,12 @@
   抜けた人が半数以上で中断。接続が30秒切れたままの人も抜けた扱い。
 - 撃たれた保菌者はキックされたときのように吹っ飛んで、あおむけに倒れたまま。
   最後の保菌者が撃たれたら、締めのカメラ（ズーム → 3回画角が切り替わる、約4秒）のあとに結果画面。
+  **スローモーション**（2026-12-24。ユーザー：「最後のひとりがやられた時は、1秒間ほどスローモーションに」）：main.js の世界の時計 `wclock(t)`（`SLOW`：
+  撃たれた体が画面で倒れはじめた時（その人の anim が 'down' になった時。来なければ0.7秒で。`finaleTick()`）から 0.7秒は 1/4 の速さ → 0.3秒でなめらかに元の速さ。
+  そのあとは `SLOW_LAG`（約0.64秒）遅れたまま。ロビー・次の試合で元にもどす）。人の動き（`animT`・`clock`）・場所（`netFrame` の描く時刻 rs）・
+  弾（`updateShots`・`drawShots`・`shotFire`）・粒（`updateParts` の `wdt`）・締めのカメラ（`finaleCam`・`finaleActive`）がこの時計で進む。
+  締めのカメラはスローのぶん長い（`finaleTick` が `wclock(t) - F.t0 >= FINALE_MS` で結果画面へ）。スローの間に弾けた音は低く（`slowRate`）。
+  テスト：`dev/tests/slowmo.py`（3100）。テスト用 `__hl.slow`。
 - 口悪：押すたびに1回。片手＝小さめの「Shut up!」（`curse_soft.mp3`）、両手＝「Fuck you!」（`curse.mp3`）。
 - 記録はロビーのタブレットからだけ見られる。ロビーの電光掲示板に準備・監視員希望を出す。
 - 開くとまずタイトル画面（OUTLIER のタイトル風）：左に「LIAR」（I だけ赤）と番号つきメニュー、右に3Dの保菌者。
@@ -330,9 +336,12 @@
   ブルブル（発散）中は光がチカチカ不安定になり、手と体から白い火花（main.js の `relBulbFx()`）。暴発は水泳の「けのび」の形（ユーザーの希望。前の V の字はポーズが変と言われた）で、
   服・長靴・手袋・顔の窓まで真っ白に光り、まわりの床・壁・人を白く照らす（点の光2つ）。近くにいると画面が少し白くとぶ（gl.js の `R.setExpo()`、main.js の `bulbExpo`）。
 - 弾の当たる範囲は人のまわりの円柱：半径 `RULES.shotRadius`＝0.55m・高さ `RULES.shotHeight`＝2m（前は0.42m・1.9m。ユーザーの希望で少し大きく）。
+- **キックで NPC も吹っ飛ぶ**（2026-12-24。ユーザー：「NPC も飛ぶように。監視員は蹴り飛ばせない」）：core.js の `kickTargets()` が試合中は NPC も入れる（監視員は入れない）。
+  当たったら `knockTarget()` → NPC は `knockNpc()`（席・敬礼・飲むのをやめ、`n.rag`・`n.ragUntil`、anim 'ragdoll'）→ `updateNpc` のはじめの `moveNpcRag()`
+  （保菌者と同じ距離・速さで sweepCollide。押し合い `separateBodies` からはずす。終わったら近くの道の点から次の行き先へ）。テスト：`dev/tests/npckick.mjs`。
 - 飛び蹴り：ジャンプ中にキック（`doKick()` → `startFlyKick()`、サーバーは `{t:'kick', fly:1, yaw}` → `startFlyKick()`・`stepFlyKick()`）。
   秒数・速さは shared.js の `FLYK`（air 0.5秒で約3m前へ足から飛ぶ → 床に落ちて丸まる → 1.1秒から起き上がる（`FK_GET`）→ end 2.6秒）。
-  飛んでいる間に `FLYK.reach`＝1m まで近づいた相手（試合中は保菌者だけ・ロビーはだれでも）に当たり、飛んできた向きへ吹っ飛ばす（`knockDown()`）。
+  飛んでいる間に `FLYK.reach`＝1m まで近づいた相手（試合中は保菌者と NPC・ロビーはだれでも）に当たり、飛んできた向きへ吹っ飛ばす（`knockDown()`）。
   姿は chars.js の `flyKickPose()`（`FK_CHAMBER`・`FK_KICK`・`FK_CATCH`・`FK_BALL`）。参考動画どおり**足から**飛ぶ横向きの飛び蹴り：
   体を横に90度回して（`spin`）水平に倒し（`roll`。頭が後ろ・足が前）、ひざを引きつけてから蹴り足を前へ伸ばす。下になった左手は床へ。
   落ちたら転がるようにひざをついて丸まり（ここまでは `flyAir()`）、本物の人がうつぶせから「よいしょ」と起き上がる動き（139_16。四つんばい →
@@ -348,6 +357,10 @@
 - キャラの id は 'c1a2b3c4' のような文字。数の計算に使うときは chars.js の `idNum()` を通す（そのまま掛けると NaN になり、
   我慢中の人・酔っぱらいの人が消えていた）。
 - 点呼（Hey!）から NPC が敬礼するまで 0.5 秒（`RULES.npcSaluteDelay`。前は 0.4 秒で、人が少し遅れると目立ちすぎた）。
+- **ちらっと見る**（2026-12-24。ユーザー：「よく見ればちょっとだけ見ているくらいにする」）：保菌者の症状の音（main.js の `GLANCE_SND`。半径 m）・暴発があると、
+  近くの人の半分くらいが 0.35〜1秒遅れて、首を音の方へ向きの4〜6割（0.5ラジアンまで）向け、1〜2秒でもどす（`glanceAt()`・`glancePose()`。`GLANCE`）。
+  ブラウザだけで決める（人の id と音の場所から決めるので、どの端末でもだいたい同じ）。音を出した本人（0.9m 以内）・監視員・自分はしない。
+  **NPC も保菌者も同じようにする**（見分けの手がかりにしない）。立つ・歩く・座る・見回すの時だけ（`GLANCE_ANIMS`）。テスト：`dev/tests/slowmo.py` の前半。
 - 我慢中の震えは「よく見たらわかる」くらい（chars.js の `flags & 1`。数ミリの細かい揺れ）。
 - 症状「拍手」（`clap`）：ゲージは1秒に5%（ほかと同じ）。**連打**（`type:'single'`・`ctrl:'tap'`・`rapid`）：押すたびに1回たたいて5%（`relAmt`）。
   1秒に4回まで（`cd:0.25`。ブラウザの `L.clapNext` で止める。サーバーは通信のゆれを見て0.8倍＝1秒に5回まで）。
@@ -400,10 +413,11 @@ node dev/tests/anatomy.mjs     # 関節が人の体で曲がる範囲か（ひ�
 node dev/tests/standtest.mjs   # 席から立ち上がる（NPC・ボットが0.5秒かけて、とばずに前へ動き、席の前の点まで歩く）
 node dev/tests/lagtest.mjs     # ラグ補正（撃つ・蹴るは画面に映っていた場所で当たる。0.5秒より前は使わない）・ts・ping
 node dev/tests/pointstest.mjs  # ポイント（生きのこり100%・撃破50%・監視員の勝ち負け・練習3割）・財布の署名・買う／つける・引きつぎ
+node dev/tests/npckick.mjs     # キックで NPC も吹っ飛ぶ（向き・壁・押されない・起き上がって歩く・座っていた NPC・飛び蹴り・監視員には当たらない）
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード。`srvtest.mjs` は前のテストの試合が残っていると失敗するので、その前に立ち上げ直す）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`・`claplink.py`（`public/offline.html` を使う。
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`・`claplink.py`・`slowmo.py`（`public/offline.html` を使う。
   `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）

@@ -25,6 +25,9 @@ const APP_VER = (() => {
   const h = crypto.createHash('sha1');
   h.update(process.env.LIAR_VER_SALT || '');   // テスト用（中身を変えずに版だけ変える）
   for (const f of fs.readdirSync(PUBLIC).filter((f) => /\.(js|html)$/.test(f)).sort()) h.update(f).update(fs.readFileSync(path.join(PUBLIC, f)));
+  // 音だけを入れかえたときも、新しい版にする
+  const SND = path.join(PUBLIC, 'sounds');
+  try { for (const f of fs.readdirSync(SND).filter((f) => /\.mp3$/.test(f)).sort()) h.update(f).update(fs.readFileSync(path.join(SND, f))); } catch { /* 音のフォルダがない */ }
   return h.digest('hex').slice(0, 12);
 })();
 

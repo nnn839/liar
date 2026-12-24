@@ -216,7 +216,7 @@ const RIFLE_R = solveArm(-1, gunPt(GRIP_PT), [[0.6, 0.6, 1.7, 0.8], [0.6, 0.6, 1
 const RIFLE_L = solveArm(1, gunPt(FORE_PT), [[1.0, 0.1, 0.6, -0.4], [1.0, 0.1, 0.6, 0.4], [0.8, 0.2, 0.9, 0]]);
 
 // 1周期（2歩）で進む長さ（m）。main.js の足の運び（gp）と mocap_clips.json の stride（÷1.1）と同じ
-export const GAIT_CYC = { walk: 1.88, run: 3.0 };   // 1周期（2歩）で進む長さ（m）。本物の人の歩幅（歩き：歩幅0.94m・1秒に約2.2歩・走り：1秒に約3.3歩）
+export const GAIT_CYC = { walk: 1.96, run: 3.0 };   // 1周期（2歩）で進む長さ（m）。本物の人の歩幅（歩き：歩幅0.98m・1秒に約2.3歩・走り：1秒に約3.3歩）
 function footPath(p, stroke, beta, lift) {
   p = ((p % 1) + 1) % 1;
   if (p < beta) return { z: stroke / 2 - (p / beta) * stroke, y: 0 };

@@ -47,7 +47,7 @@ async def main():
         await pg.evaluate(f"""() => {{ window.__rec = []; window.__t0 = performance.now(); const id = {json.dumps(h['id'])};
           const loop = () => {{ const S = __hl.S, W = __hl.slow, n = performance.now(), ch = S.chars.get(id);
             window.__rec.push({{ e: n - window.__t0, s0: W.SLOW.t0 === null ? null : W.SLOW.t0 - window.__t0, w: W.SLOW.t0 === null ? null : W.wclock(n) - W.SLOW.t0, p: W.SLOW.p, end: W.SLOW.end,
-              f0: S.finale ? S.finale.t0 - window.__t0 : null, anim: ch ? ch.anim : null, at: ch ? ch.animT : null, ph: S.phase, fin: document.body.classList.contains('finale') }});
+              f0: S.finale ? S.finale.t0 - window.__t0 : null, anim: ch ? ch.anim : null, at: ch ? ch.animT : null, ft: ch && ch.flyT !== undefined ? ch.flyT : null, ph: S.phase, fin: document.body.classList.contains('finale') }});
             if (n - window.__t0 < 6500) requestAnimationFrame(loop); }};
           requestAnimationFrame(loop);
           const L = __hl.L; __hl.S.ws.send(JSON.stringify({{ t: 'shoot', ox: L.x, oy: 1.4, oz: L.z, dx: -1, dy: -0.1, dz: 0 }})); }}""")
@@ -58,12 +58,14 @@ async def main():
         SK, SA = await pg.evaluate('[__hl.slow.SLOW.k, __hl.slow.SLOW.a]')
         f0 = next((s['f0'] for s in rec if s['f0'] is not None), None)
         ok(f0 is not None, '最後の保菌者が撃たれて締めのカメラになる')
-        d0 = next((s for s in rec if s['anim'] == 'down'), None)
-        ok(d0 is not None and d0['s0'] is not None and abs(d0['e'] - d0['s0']) < 60, 'スローは撃たれた体が倒れはじめた時に始まる ' + json.dumps(d0))
+        d0 = next((s for s in rec if s['ft'] is not None), None)   # 画面の体が飛びはじめた時（finaleFly）
+        i0 = next((i for i, s in enumerate(rec) if s['s0'] is not None), None)
+        i1 = next((i for i, s in enumerate(rec) if s['ft'] is not None), None)
+        ok(i0 is not None and i1 is not None and i0 == i1, f'スローは画面の体が飛びはじめたこまで始まる（記録の {i0} こめ・{i1} こめ）')
         sl = [s for s in rec if s['s0'] is not None and s['end'] is None]
-        pairs = [(a, b) for a, b in zip(sl, sl[1:]) if b['p'] <= SA and b['p'] > a['p'] and a['anim'] == 'down' and b['anim'] == 'down']
+        pairs = [(a, b) for a, b in zip(sl, sl[1:]) if b['p'] <= SA and b['p'] > a['p'] and a['ft'] is not None and b['ft'] is not None]
         ok(len(pairs) >= 3 and all(abs((b['w'] - a['w']) - SK * (b['p'] - a['p'])) < 25 for a, b in pairs), f'はじめは {SK}倍の速さ ' + json.dumps([[round(b['p'] - a['p']), round(b['w'] - a['w'])] for a, b in pairs[:5]]))
-        ok(all(abs((b['at'] - a['at']) * 1000 - (b['w'] - a['w'])) < 25 for a, b in pairs), '撃たれた体の動きもゆっくり ' + json.dumps([[round(b['w'] - a['w']), round((b['at'] - a['at']) * 1000)] for a, b in pairs[:5]]))
+        ok(all(abs((b['ft'] - a['ft']) * 1000 - (b['w'] - a['w'])) < 3 for a, b in pairs), '撃たれた体の動きも同じだけゆっくり（描く時刻がゆれない） ' + json.dumps([[round(b['w'] - a['w'], 1), round((b['ft'] - a['ft']) * 1000, 1)] for a, b in pairs[:5]]))
         ok(not errs, 'エラーなし ' + json.dumps(errs[:3]))
         await b.close()
     print('NG', bad) if bad else print('all ok')

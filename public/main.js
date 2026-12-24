@@ -1,6 +1,6 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K, drawShopShowcase, SHOWCASE_HEAD, RF } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K, drawShopShowcase, SHOWCASE_HEAD, RF, setMotionCubic } from './chars.js';
 import { createGame } from './core.js';
 import {
   wallTex, vendHeadTex, vendCtrlTex, vendLowTex, shopSignTex, pegboardTex, shopOpenTex, shopTagsTex, shopHazardTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
@@ -4311,11 +4311,15 @@ function netFlush() { while (NET.q.length) onSnap(NET.q.shift()); }
 // 毎フレーム：時刻が来たスナップショットを使い、描く時刻を返す
 function netFrame(dt) {
   if (NET.off === null) return null;
-  NET.off += dt * 10;   // 届くのが遅くなったときは、1秒に10ミリ秒ずつ描く時刻を遅らせる（速い便が来たらすぐ戻る）
-  // 描く時刻（offS・delay）は、ゆっくり変える（急に変えると、ほかの人が一瞬速く・遅く動く）
-  if (Math.abs(NET.off - NET.offS) > 400) NET.offS = NET.off;   // 大きくずれたとき（画面にもどった時など）は、すぐ合わせる
-  NET.offS += (NET.off - NET.offS) * Math.min(1, dt * 2);
-  NET.delay += (netDelayWant() - NET.delay) * Math.min(1, dt * 1.5);
+  // スローモーションの間は、描く時刻の合わせ方（offS・delay）を止める：描く時刻が1こまに数ミリ秒しか進まないので、
+  //  ここで数ミリ秒ずつ動かすと、人が行ったり来たりして「かくかく」見えた
+  if (!slowOn()) {
+    NET.off += dt * 10;   // 届くのが遅くなったときは、1秒に10ミリ秒ずつ描く時刻を遅らせる（速い便が来たらすぐ戻る）
+    // 描く時刻（offS・delay）は、ゆっくり変える（急に変えると、ほかの人が一瞬速く・遅く動く）
+    if (Math.abs(NET.off - NET.offS) > 400) NET.offS = NET.off;   // 大きくずれたとき（画面にもどった時など）は、すぐ合わせる
+    NET.offS += (NET.off - NET.offS) * Math.min(1, dt * 2);
+    NET.delay += (netDelayWant() - NET.delay) * Math.min(1, dt * 1.5);
+  }
   const rs = wclock(now()) - NET.offS - NET.delay;   // スローモーションの間は、描く時刻もゆっくり進む（wclock）
   while (NET.q.length && (NET.q[0].ts <= rs || NET.q.length > 60)) onSnap(NET.q.shift());
   for (const [id, b] of NET.buf) if (!S.chars.has(id) && b.length && b[b.length - 1][0] < rs - 2000) NET.buf.delete(id);
@@ -4340,6 +4344,26 @@ function sampleBuf(b, rs) {
     return [rs, a[1] + (c[1] - a[1]) * k, a[2] + (c[2] - a[2]) * k, a[3] + (c[3] - a[3]) * k, a[4] + angleDiff(c[4], a[4]) * k];
   }
   return b[n - 1];
+}
+// スローモーションの間：前後の点も使って、なめらかな曲線（Catmull-Rom）でつなぐ。直線でつなぐと、ゆっくり再生したとき
+//  50ミリ秒（スローでは約0.3秒）ごとに速さや向きが急に変わって「かくかく」見えた。とんだ所は前と同じく間をとらない
+function sampleBufSmooth(b, rs) {
+  const n = b.length;
+  if (n < 3 || rs <= b[0][0] || rs >= b[n - 1][0]) return sampleBuf(b, rs);
+  let i = n - 2;
+  while (i > 0 && b[i][0] > rs) i--;
+  const p1 = b[i], p2 = b[i + 1], p0 = b[Math.max(0, i - 1)], p3 = b[Math.min(n - 1, i + 2)];
+  const jump = (a, c) => Math.hypot(c[1] - a[1], c[3] - a[3]) > 0.012 * Math.max(1, c[0] - a[0]);
+  if (jump(p1, p2) || jump(p0, p1) || jump(p2, p3)) return sampleBuf(b, rs);
+  const u = (rs - p1[0]) / Math.max(1, p2[0] - p1[0]);
+  // 間かくがちがう点でも速さがつながるように、前後の傾きは時間で割ってから使う（エルミート曲線）
+  const dt = p2[0] - p1[0] || 1;
+  const h = (k) => {
+    const m1 = ((p2[k] - p0[k]) / (p2[0] - p0[0] || dt)) * dt, m2 = ((p3[k] - p1[k]) / (p3[0] - p1[0] || dt)) * dt;
+    const u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * p1[k] + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * p2[k] + (u3 - u2) * m2;
+  };
+  return [rs, h(1), h(2), h(3), p1[4] + angleDiff(p2[4], p1[4]) * u];
 }
 // 通信の速さ：2秒ごとに測る（行って帰ってくるまでの時間）
 function netPing(t) {
@@ -5487,6 +5511,21 @@ function slowStep(t) {
   SLOW.hist.push([t, SLOW.w]);
   if (SLOW.p >= SLOW.a + SLOW.b || t - SLOW.w > 2000) { SLOW.end = t; SLOW.lag = t - SLOW.w; }
 }
+const slowOn = () => SLOW.t0 !== null && SLOW.end === null;   // スローモーションの最中
+// 最後の保菌者の吹っ飛び：サーバー（core.js の flyShot）と同じ式で、描く時刻 rs から体の場所と動きの時刻を出す。
+//  20回/秒で届く場所を直線でつなぐと、スローモーションでは速さが段々に変わって「かくかく」見えたため
+function finaleFly(ch, rs) {
+  const F = S.finale;
+  if (!F || F.ts === null || rs === null || rs < F.ts) return;
+  const fl = F.fly || (F.fly = { done: 0, x: F.x, z: F.z, tau: 0 });
+  const tau = Math.max(fl.tau, (rs - F.ts) / 1000), u = Math.min(1, tau / RULES.ragdollFly), d = RULES.ragdollDist * (1 - (1 - u) * (1 - u));
+  if (d > fl.done + 1e-4) { [fl.x, fl.z] = sweepCollide(fl.x, fl.z, fl.x + F.ux * (d - fl.done), fl.z + F.uz * (d - fl.done), 0.35); fl.done = d; }
+  fl.tau = tau;
+  // 落ちたあとは、届いた場所へなめらかに合わせる（壁ぞいのすべり方で、少しずれることがある）
+  const b = clamp((tau - RULES.ragdollFly - 0.2) / 0.5, 0, 1);
+  ch.x = fl.x + (ch.x - fl.x) * b; ch.z = fl.z + (ch.z - fl.z) * b; ch.y = 0;
+  ch.flyT = tau;
+}
 function wclock(x) {
   if (SLOW.t0 === null || x <= SLOW.t0) return x;
   if (SLOW.end !== null && x >= SLOW.end) return x - SLOW.lag;
@@ -5499,17 +5538,21 @@ function wclock(x) {
 let lastW = 0, slowRate = 1;
 function finaleActive() { return !!(S.finale && !S.finale.ended && (SLOW.wait !== null || wclock(now()) - S.finale.t0 < FINALE_MS)); }
 function startFinale(m, t) {
-  S.finale = { id: m.id, t0: t, x: m.x, z: m.z, ux: m.ux || 0, uz: m.uz || 1, side: 1, ended: false };
+  const ux = m.ux || 0, uz = m.uz || 1;
+  // 体が落ちる所（サーバーの flyShot と同じく、壁があればそこで止まる）。締めのカメラの置き場所を決めるのに使う
+  const [ex, ez] = sweepCollide(m.x, m.z, m.x + ux * RULES.ragdollDist, m.z + uz * RULES.ragdollDist, 0.35);
+  S.finale = { id: m.id, t0: t, x: m.x, z: m.z, ux, uz, side: 1, ended: false, ts: Number.isFinite(m.ts) ? m.ts : null, D: Math.hypot(ex - m.x, ez - m.z), fly: null, cams: null };
   slowReset(); SLOW.wait = t + 700;   // ゆっくりにするのは、撃たれた体が画面で飛びはじめる所から（ほかの人の体は NET.delay だけ前の姿で描いている）
   document.body.classList.add('finale');
 }
 // 毎フレーム：スローモーションを始める・締めのカメラを終えて結果画面へ（スローのぶん長くなる）
-function finaleTick(t) {
+function finaleTick(t, rs) {
   const F = S.finale;
   if (!F) return;
   if (SLOW.wait !== null) {
+    // 画面の体が飛びはじめた時（描く時刻 rs が撃たれた時刻 ts に来た時。ts がなければ動きが 'down' になった時）
     const ch = S.chars.get(F.id);
-    if ((ch && ch.anim === 'down') || t >= SLOW.wait) slowStart(t);
+    if ((F.ts !== null && rs !== null && rs >= F.ts) || (F.ts === null && ch && ch.anim === 'down') || t >= SLOW.wait) slowStart(t);
   }
   if (!F.ended && SLOW.wait === null && wclock(t) - F.t0 >= FINALE_MS) {
     F.ended = true;
@@ -5549,51 +5592,104 @@ function glancePose(P, c, t) {
   const turn = clamp(angleDiff(Math.atan2(g.x - c.x, g.z - c.z), c.yaw) * g.k, -0.5, 0.5) * w;
   P.head[0] += turn; P.chest[0] += turn * 0.12;
 }
+// 締めのカメラ（2026-12-24 に作り直した。ユーザー：「監視員の背中からカメラが貫通していくんじゃなく、保菌者の顔がカメラの近くを通過していくように。
+//  2カット目で少し離れて、3カット目で少し引きの画角で見下ろす形」）：
+//  1カット目：飛んでいく道のわき・顔より少し上にカメラを置き、頭を追いかける。体は背中からカメラの横をかすめて通りすぎ、
+//            そのあと こちらを向いた顔が遠ざかりながら、背中から床に落ちる（スローモーションはこのカットの中）
+//  2カット目：少し離れた横の低い所から、床に倒れた体を
+//  3カット目：少し引いて、上から見下ろす（ゆっくり引く）
+//  体の場所（hip）と頭の高さは、吹っ飛びの式（finaleFly・chars.js の RF）から出す
+function finaleHead(F, ch, e) {
+  // 吹っ飛びの時刻（秒）。確認用（__hl.finT）のときは e から（撃たれてから体が飛びはじめるまで約0.15秒）
+  const prev = window.__hl && window.__hl.finT != null;
+  const tau = prev ? Math.max(0, (e - 150) / 1000) : F.fly ? F.fly.tau : 0;
+  const u = Math.min(1, tau / RULES.ragdollFly), d = Math.min(F.D, RULES.ragdollDist * (1 - (1 - u) * (1 - u)));
+  const real = !prev && ch && F.fly;
+  const hx = real ? ch.x : F.x + F.ux * d, hz = real ? ch.z : F.z + F.uz * d;
+  const up = clamp(tau / RF.fly, 0, 1), kk = Math.pow(up, 1.55);
+  const pitch = RF.lieP * kk, hy = (0.91 + RF.lieY * kk + (up < 1 ? RF.h * 4 * up * (1 - up) : 0)) * BODY_K;
+  const ahead = Math.sin(-pitch) * 0.78 * BODY_K, g = gyAt(hx, hz);
+  return { hip: [hx, g + hy, hz], head: [hx + F.ux * ahead, g + Math.max(0.24, hy + Math.cos(pitch) * 0.78 * BODY_K), hz + F.uz * ahead], tau };
+}
+// 1カット目のカメラの置き場所：飛んでいく道の左右どちらか（壁・物にじゃまされずに、道のはじめ・まん中・落ちる所が見える方）
+function finaleFlyByCam(F) {
+  const rx = F.uz, rz = -F.ux, D = F.D;
+  const along = clamp(D * 0.38, 0.7, Math.max(0.7, D - 0.4));
+  const pts = [0.3, D * 0.45, Math.max(0.3, D - 0.2)].map((d) => [F.x + F.ux * d, F.z + F.uz * d]);
+  let top = null;
+  for (const side of [1, -1]) for (const lat of [1.05, 0.8, 1.3]) {
+    const x = F.x + F.ux * along + rx * side * lat, z = F.z + F.uz * along + rz * side * lat;
+    const [cx, cz] = collide(x, z, 0.2);
+    if (Math.hypot(cx - x, cz - z) > 0.02) continue;   // 壁・物の中
+    const y = gyAt(x, z) + 2.4;
+    let score = 0;
+    for (const [px, pz] of pts) {
+      const ty = gyAt(px, pz) + 1.2, v = [px - x, ty - y, pz - z], l = Math.hypot(...v);
+      if (rayWallDist(x, y, z, v[0] / l, v[1] / l, v[2] / l, l) >= l - 0.05) score++;
+    }
+    score -= Math.abs(lat - 1.05) * 0.3;
+    if (!top || score > top.score) top = { pos: [x, y, z], side, score };
+  }
+  return top && top.score >= 1.5 ? top : null;
+}
 function finaleCam(t) {
   const F = S.finale, e = window.__hl && window.__hl.finT != null ? window.__hl.finT : wclock(t) - F.t0;   // finT：確認用に時刻を止める
   const ch = S.chars.get(F.id);
-  const fx0 = ch ? ch.x : F.x, fz0 = ch ? ch.z : F.z;
+  const fh = finaleHead(F, ch, e);
+  const fx0 = fh.hip[0], fz0 = fh.hip[2];
   // 体の真ん中（あおむけに倒れると、頭は飛んだ向きの先。足が元の位置）
-  const lie = clamp(e / 700, 0, 1) * 0.8;
+  const lie = clamp(fh.tau / RF.fly, 0, 1) * 0.4;
   const bx = fx0 + F.ux * lie, bz = fz0 + F.uz * lie, fg = gyAt(bx, bz);
   const cut = Math.min(2, Math.floor(e / FINALE_CUT)), k = clamp((e - cut * FINALE_CUT) / FINALE_CUT, 0, 1);
   const flyYaw = Math.atan2(F.ux, F.uz);   // 体が飛ぶ向き
-  const CAM_TOP = Math.min(2.5, WALL_H - 0.4) + (hasGround() ? fg + 1.5 : 0);
+  const camTop = (top) => Math.min(top, WALL_H - 0.4) + (hasGround() ? fg + 1.5 : 0);
   // 体のまわりの角度・高さ・距離からカメラを置く（壁の向こうや天井より上に出ないよう、手前まで寄せる）
-  const place = (tgt, az, el, dist) => {
+  const place = (tgt, az, el, dist, top = 2.5) => {
     const f = [Math.sin(az) * Math.cos(el), -Math.sin(el), Math.cos(az) * Math.cos(el)];
     const hit = rayWallDist(tgt[0], tgt[1], tgt[2], -f[0], -f[1], -f[2], dist);
     let d = Math.min(dist, hit - 0.3);
-    if (f[1] < -0.01) d = Math.min(d, (CAM_TOP - tgt[1]) / -f[1]);
+    if (f[1] < -0.01) d = Math.min(d, (camTop(top) - tgt[1]) / -f[1]);
     d = Math.max(0.5, d);
     return { d, pos: [tgt[0] - f[0] * d, tgt[1] - f[1] * d, tgt[2] - f[2] * d], f, tgt };
   };
-  const best = (tgt, az, el, dist) => {   // 壁で寄りすぎる時は、少しずつ角度を変えて広く撮れる向きから
-    let top = null;
+  const best = (tgt, az, el, dist, top) => {   // 壁で寄りすぎる時は、少しずつ角度を変えて広く撮れる向きから
+    let b = null;
     for (const da of [0, 0.5, -0.5, 1.0, -1.0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
-      const c = place(tgt, az + da, el, dist);
+      const c = place(tgt, az + da, el, dist, top);
       if (c.d >= dist * 0.8) return c;
-      if (!top || c.d > top.d) top = c;
+      if (!b || c.d > b.d) b = c;
     }
-    return top;
+    return b;
   };
-  if (F.cuts === undefined) F.cuts = [];
+  if (F.fb === undefined) F.fb = finaleFlyByCam(F);   // 1カット目の置き場所（はじめに1回だけ決める）
+  const side = F.fb ? F.fb.side : 1;
   let c;
-  if (cut === 0) {
-    // 1カット目：撃った側から、吹っ飛ぶ体へぐっとズームイン
-    const tgt = [bx, fg + 0.9 - 0.5 * ease(k), bz];
-    c = best(tgt, flyYaw, 0.14, 4.8 - 0.8 * ease(k));
-    c.fov = lerp(0.95, 0.5, ease(clamp(k * 1.3, 0, 1)));
+  if (cut === 0 && F.fb) {
+    // 1カット目：道のわきの少し上から、飛んでくる頭を追う。顔がカメラの近くを通りすぎ、遠ざかりながら床へ
+    //  見る所は頭の少し先（なめらかに追う。世界の時計で進むので、スローの間はゆっくり追う）
+    const pos = F.fb.pos, hd = fh.head;
+    const want = [hd[0] + F.ux * 0.25, hd[1] - 0.1, hd[2] + F.uz * 0.25];
+    const we = wclock(t), wdt = F.lookT === undefined ? 1 : clamp((we - F.lookT) / 1000, 0, 0.1);
+    F.lookT = we;
+    if (!F.look || window.__hl && window.__hl.finT != null) F.look = want.slice();
+    else for (let i = 0; i < 3; i++) F.look[i] += (want[i] - F.look[i]) * Math.min(1, wdt * 9);
+    const v = [F.look[0] - pos[0], F.look[1] - pos[1], F.look[2] - pos[2]], l = Math.hypot(...v) || 1;
+    const f = v.map((q) => q / l);
+    // 体がカメラを通りすぎて遠ざかるにつれて、少しだけ寄る（画角をせばめる）
+    const away = clamp(((fh.hip[0] - pos[0]) * F.ux + (fh.hip[2] - pos[2]) * F.uz) / 3, 0, 1);
+    c = { pos, f, tgt: [pos[0] + f[0], pos[1] + f[1], pos[2] + f[2]], d: 0, fov: lerp(1.05, 0.78, ease(away)) };
+  } else if (cut === 0) {
+    // （道のわきに置ける所がないとき）横の少し上から、吹っ飛ぶ体を
+    c = best([bx, fg + 0.9 - 0.5 * ease(k), bz], flyYaw + Math.PI / 2, 0.3, 3.2);
+    c.fov = 0.95;
   } else if (cut === 1) {
-    // 2カット目：真横の低いところから、床に倒れた体を
-    const tgt = [bx, fg + 0.38, bz];
-    c = best(tgt, flyYaw + Math.PI / 2, 0.1, 2.9 - 0.3 * k);
+    // 2カット目：少し離れた横の低い所から、床に倒れた体を（ゆっくり寄る）
+    c = best([bx, fg + 0.38, bz], flyYaw + side * Math.PI / 2 + 0.25, 0.14, 3.6 - 0.4 * ease(k));
     c.fov = 0.8;
   } else {
-    // 3カット目：頭の先の上から見下ろして、ゆっくり引く（締め）
-    const tgt = [bx, fg + 0.3, bz];
-    c = best(tgt, flyYaw + Math.PI + 0.35 * k, 0.75 + 0.1 * k, 2.4 + 0.8 * ease(k));
-    c.fov = 0.85;
+    // 3カット目：少し引いて、上から見下ろす（頭の先の方から。ゆっくり引く）
+    c = best([bx, fg + 0.3, bz], flyYaw + Math.PI + side * (0.5 + 0.25 * k), 0.95 + 0.08 * k, 3.9 + 0.7 * ease(k), WALL_H - 0.7);
+    c.fov = 0.95;
   }
   return c;
 }
@@ -5696,13 +5792,18 @@ function frame() {
   netPing(t);
   if (hudTimer === 0 || frameNo % 30 === 0) updateNetInfo();
   const rs = netFrame(dt);
-  finaleTick(t);
-  const k = Math.min(1, dt * 12);
+  finaleTick(t, rs);
+  const k = Math.min(1, dt * 12), smoothNet = slowOn();
+  setMotionCubic(smoothNet);   // スローモーションの間は、動きのデータのこまの間もなめらかに（chars.js）
   for (const ch of S.chars.values()) {
+    ch.flyT = undefined;
     const b = rs !== null ? NET.buf.get(ch.id) : null;
-    if (b && b.length) { const p = sampleBuf(b, rs); ch.x = p[1]; ch.y = p[2]; ch.z = p[3]; ch.yaw = p[4]; continue; }
-    ch.x += (ch.tx - ch.x) * k; ch.z += (ch.tz - ch.z) * k; ch.y += (ch.ty - ch.y) * k;
-    ch.yaw += angleDiff(ch.tyaw, ch.yaw) * k;
+    if (b && b.length) { const p = smoothNet ? sampleBufSmooth(b, rs) : sampleBuf(b, rs); ch.x = p[1]; ch.y = p[2]; ch.z = p[3]; ch.yaw = p[4]; }
+    else {
+      ch.x += (ch.tx - ch.x) * k; ch.z += (ch.tz - ch.z) * k; ch.y += (ch.ty - ch.y) * k;
+      ch.yaw += angleDiff(ch.tyaw, ch.yaw) * k;
+    }
+    if (S.finale && ch.id === S.finale.id) finaleFly(ch, rs);
   }
 
   // カメラ
@@ -5795,7 +5896,8 @@ function frame() {
       let c = ch;
       if (ch.id === S.myId && (fp || L.hideSelf)) continue;   // 一人称では自分の体は描かない（カウントダウンで頭に入りこんだあとも）
       const mine = ch.id === S.myId && canControlPhase();
-      if (mine) {
+      if (ch.flyT !== undefined) { c = Object.assign({}, ch, { anim: 'down', animT: ch.flyT }); }   // 最後の保菌者：吹っ飛ぶ動きも場所と同じ時刻で（finaleFly）
+      else if (mine) {
         c = Object.assign({}, ch, { x: L.x, y: L.y, z: L.z, yaw: L.yaw });
         c.anim = myDisplayAnim(ch);
         c.animT = Math.max(0, (wt - wclock(myAnimStart)) / 1000);
@@ -7192,6 +7294,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), parts: () => parts, slow: { SLOW, wclock, lag: SLOW_LAG }, glance: { GLANCE, glanceAt, glancePose }, muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries([...Object.entries(SCENES).map(([k, v]) => [k, v.length]), ['lobby', lobbyDraws.length], ['shop', shopDrawN]]),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, sampleBufSmooth, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), parts: () => parts, slow: { SLOW, wclock, lag: SLOW_LAG }, glance: { GLANCE, glanceAt, glancePose }, muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries([...Object.entries(SCENES).map(([k, v]) => [k, v.length]), ['lobby', lobbyDraws.length], ['shop', shopDrawN]]),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

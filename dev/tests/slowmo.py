@@ -1,7 +1,7 @@
-# 最後の保菌者が撃たれたときのスローモーション（約1秒）と、大きな音の方をちらっと見る動き（3100 のサーバー・offline.html）
-#  スロー：撃たれて飛びはじめる所から、スローの進み1秒は 0.3倍の速さ → 0.4秒で元の速さ（進みは1こま最大70ミリ秒）。締めのカメラ・結果画面は、そのぶん遅れて出る
+# 最後の保菌者が撃たれたときのスローモーション（約2秒）と、大きな音の方をちらっと見る動き（3100 のサーバー・offline.html）
+#  スロー：撃たれて飛びはじめる所から、スローの進み1.5秒は 0.15倍の速さ → 0.7秒で元の速さ（進みは1こま最大70ミリ秒）。締めのカメラ・結果画面は、そのぶん遅れて出る
 #  ちらっと見る：音を出した本人・監視員・遠くの人はしない。半分くらいの人だけ。首は音の方へ少しだけ（0.5ラジアンまで）
-import asyncio, json, sys
+import asyncio, json, math, sys
 from playwright.async_api import async_playwright
 ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required']
 bad = 0
@@ -83,7 +83,7 @@ async def main():
           mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
           const loop = () => { const S = __hl.S, W = __hl.slow, n = performance.now(), F = S.finale, ch = F ? S.chars.get(F.id) : null;
             window.__rec.push({ e: n - window.__t0, s0: W.SLOW.t0 === null ? null : W.SLOW.t0 - window.__t0, w: W.SLOW.t0 === null ? null : W.wclock(n) - W.SLOW.t0, p: W.SLOW.p, end: W.SLOW.end, lag: W.SLOW.lag,
-              f0: F ? F.t0 - window.__t0 : null, fin: document.body.classList.contains('finale'), res: !document.getElementById('resultScreen').classList.contains('hidden'), anim: ch ? ch.anim : null, at: ch ? ch.animT : null, q: __hl.net.NET.q.length, dl: Math.round(__hl.net.NET.delay), qts: __hl.net.NET.q.length ? Math.round(__hl.net.NET.q[0].ts - (W.wclock(n) - __hl.net.NET.offS - __hl.net.NET.delay)) : null });
+              f0: F ? F.t0 - window.__t0 : null, fin: document.body.classList.contains('finale'), res: !document.getElementById('resultScreen').classList.contains('hidden'), anim: ch ? ch.anim : null, at: ch ? ch.animT : null, ft: ch && ch.flyT !== undefined ? ch.flyT : null, px: ch ? ch.x : null, pz: ch ? ch.z : null, q: __hl.net.NET.q.length, dl: Math.round(__hl.net.NET.delay), qts: __hl.net.NET.q.length ? Math.round(__hl.net.NET.q[0].ts - (W.wclock(n) - __hl.net.NET.offS - __hl.net.NET.delay)) : null });
             if (n - window.__t0 < 14000) requestAnimationFrame(loop); };
           requestAnimationFrame(loop); }""")
         left = 14200 - await pg.evaluate('performance.now() - window.__t0')
@@ -95,14 +95,28 @@ async def main():
         s0 = next((s['s0'] for s in samples if s['s0'] is not None), None)
         f0 = next((s['f0'] for s in samples if s['f0'] is not None), None)
         ok(s0 is not None and f0 is not None and 0 <= s0 - f0 <= 760, f'スローは撃たれてすぐ始まる（締めのカメラの {(s0 or 0) - (f0 or 0):.0f}ms あと。0.7秒までに必ず）')
-        d0 = next((s for s in samples if s['anim'] == 'down'), None)
-        ok(d0 is not None and d0['s0'] is not None and abs(d0['e'] - d0['s0']) < 60, 'スローは撃たれた体が倒れはじめた時に始まる')
+        d0 = next((s for s in samples if s['ft'] is not None), None)   # 画面の体が飛びはじめた時（finaleFly）
+        i0 = next((i for i, s in enumerate(samples) if s['s0'] is not None), None)
+        i1 = next((i for i, s in enumerate(samples) if s['ft'] is not None), None)
+        ok(i0 is not None and i1 is not None and i0 == i1, f'スローは画面の体が飛びはじめたこまで始まる（記録の {i0} こめ・{i1} こめ）')
         # スローの進み（p）が 1000 までは 0.3 倍：こまごとに 世界の進み ≒ 0.3 × スローの進み、撃たれた体の動きも同じだけ進む
         sl = [s for s in samples if s['s0'] is not None and s['end'] is None]
-        pairs = [(a, b) for a, b in zip(sl, sl[1:]) if b['p'] <= SA and b['p'] > a['p'] and a['anim'] == 'down' and b['anim'] == 'down']
+        pairs = [(a, b) for a, b in zip(sl, sl[1:]) if b['p'] <= SA and b['p'] > a['p'] and a['ft'] is not None and b['ft'] is not None]
         ok(len(pairs) >= 3 and all(abs((b['w'] - a['w']) - SK * (b['p'] - a['p'])) < 25 for a, b in pairs), f'はじめは {SK}倍の速さ ' + json.dumps([[round(b['p'] - a['p']), round(b['w'] - a['w'])] for a, b in pairs[:5]]))
-        ok(all(abs((b['at'] - a['at']) * 1000 - (b['w'] - a['w'])) < 25 for a, b in pairs), '撃たれた体の動きもゆっくり ' + json.dumps([[round(b['w'] - a['w']), round((b['at'] - a['at']) * 1000)] for a, b in pairs[:5]]))
+        ok(all(abs((b['ft'] - a['ft']) * 1000 - (b['w'] - a['w'])) < 3 for a, b in pairs), '撃たれた体の動きも同じだけゆっくり（描く時刻がゆれない） ' + json.dumps([[round(b['w'] - a['w'], 1), round((b['ft'] - a['ft']) * 1000, 1)] for a, b in pairs[:5]]))
         ok(all(b['p'] - a['p'] <= 70.5 for a, b in zip(sl, sl[1:])), '重いこまがあっても、スローの進みは1こま70ミリ秒まで（ゆっくりの所がとばない）')
+        # なめらかさ：飛んでいる間（ft 0.02〜0.55秒）、吹っ飛びの時刻1秒あたりに進む距離は、こまごとに少しずつ減るだけ（急に変わらない・とばない）
+        fl = [s for s in sl if s['ft'] is not None and 0.02 < s['ft'] < 0.55]
+        sp = [(math.hypot(b['px'] - a['px'], b['pz'] - a['pz']) / (b['ft'] - a['ft'])) for a, b in zip(fl, fl[1:]) if b['ft'] - a['ft'] > 0.002]
+        jumps = [round(y / x, 3) for x, y in zip(sp, sp[1:]) if x > 1e-4 and not (0.75 < y / x < 1.03)]
+        ok(len(sp) >= 4 and not jumps, f'スローの間、吹っ飛ぶ体の速さがなめらかに変わる（{len(sp)}こま。急に変わった所 {jumps[:5]}）')
+        sm = await pg.evaluate("""() => { const N = __hl.net; const b = []; for (let i = 0; i < 12; i++) { const a = i * 0.15; b.push([1000 + i * 50, Math.cos(a) * 1, 0, Math.sin(a) * 1, 0]); }
+          let worst = 0, prev = null, pv = null;
+          for (let rs = 1060; rs < 1480; rs += 3) { const p = N.sampleBufSmooth(b, rs); if (prev) { const v = [(p[1] - prev[1]) / 3, (p[3] - prev[3]) / 3]; if (pv) worst = Math.max(worst, Math.hypot(v[0] - pv[0], v[1] - pv[1])); pv = v; } prev = p; }
+          let worstL = 0; prev = null; pv = null;
+          for (let rs = 1060; rs < 1480; rs += 3) { const p = N.sampleBuf(b, rs); if (prev) { const v = [(p[1] - prev[1]) / 3, (p[3] - prev[3]) / 3]; if (pv) worstL = Math.max(worstL, Math.hypot(v[0] - pv[0], v[1] - pv[1])); pv = v; } prev = p; }
+          return { worst, worstL }; }""")
+        ok(sm['worst'] < sm['worstL'] * 0.25, f"曲がって歩く人も、スローの間は速さ・向きがなめらか（速さの変わり方 {sm['worst']:.5f}、直線でつなぐと {sm['worstL']:.5f}）")
         late = [s for s in samples if s['end'] is not None and s['e'] - (s['end'] - 0) > -1e9]
         lag = late[-1]['lag'] if late else None
         ok(lag is not None and lag > 700, f'スローが終わったあとは元の速さ（遅れ {lag}ms のまま）')

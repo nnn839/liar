@@ -32,6 +32,15 @@ const MP_LIMB = mpGroup([['ll', 'll', 4], ['rl', 'rl', 4], ['lf', 'lf', 2], ['rf
 const MP_UP = mpGroup([['chest', 'ch', 3], ['head', 'h', 3], ['la', 'la', 4], ['ra', 'ra', 4], ['lc', 'lc', 2], ['rc', 'rc', 2], ['lh', 'lh', 3], ['rh', 'rh', 3]]);
 const CI_TW = CI.twist, CI_SD = CI.side, CI_LN = CI.lean, CI_PT = CI.pitch;
 const MP_NO = {};
+// スローモーションの間は、こまとこまの間を前後のこまも使った曲線（Catmull-Rom）でつなぐ（main.js の setMotionCubic）。
+//  ふつうの速さでは直線でつないでも目立たないが、7分の1の速さでは こまごとに動きの速さが変わって「かくかく」見えた
+let MP_CUBIC = false, mpH = null;
+export function setMotionCubic(v) { MP_CUBIC = !!v; }
+// 直線のかわりに使う：a[i]→a[j] の間の u の所（i0・j1 は前後のこま）
+const mpCR = (a, i0, i, j, j1, u) => {
+  const p0 = a[i0], p1 = a[i], p2 = a[j], p3 = a[j1];
+  return p1 + 0.5 * u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 + u * (3 * (p1 - p2) + p3 - p0)));
+};
 export function motionPose(P, name, t, o = MP_NO) {
   const m = motion(name);
   if (!m) return false;
@@ -39,31 +48,37 @@ export function motionPose(P, name, t, o = MP_NO) {
   let f = o.phase !== undefined ? o.phase * (n - 1) : t * m.fps;
   if (m.loop) f = ((f % (n - 1)) + (n - 1)) % (n - 1); else f = Math.max(0, Math.min(n - 1, f));
   const i = Math.floor(f), u = f - i, j = Math.min(i + 1, n - 1);
+  if (MP_CUBIC && n > 3 && u > 0) {
+    // 前後のこま（くり返す動きは、終わりのこま＝はじめのこまとしてつなぐ）
+    const i0 = i > 0 ? i - 1 : m.loop ? n - 2 : 0, j1 = j < n - 1 ? j + 1 : m.loop ? 1 : n - 1;
+    mpH = (a) => mpCR(a, i0, i, j, j1, u);
+  } else mpH = null;
   const w = o.w === undefined ? 1 : o.w;
   const upper = o.part === 'upper', lower = o.part === 'lower';
   const groups = upper ? null : MP_LIMB;
   if (!upper) {
     P.pivot = HIP;
-    for (let g = 0; g < 6; g++) { const [c, k] = MP_ROOT[g], a = L[k], x = P[c] || 0; P[c] = x + (a[i] + (a[j] - a[i]) * u - x) * w; }
+    for (let g = 0; g < 6; g++) { const [c, k] = MP_ROOT[g], a = L[k], x = P[c] || 0; P[c] = x + (mpV(a, i, j, u) - x) * w; }
     mpFill(P, groups, L, i, j, u, w);
   }
   if (lower) return true;
-  let a = L[CI_TW], x = P.twist || 0; P.twist = x + (a[i] + (a[j] - a[i]) * u - x) * w;
-  a = L[CI_SD]; x = P.side || 0; P.side = x + (a[i] + (a[j] - a[i]) * u - x) * w;
-  a = L[CI_LN]; let ln = a[i] + (a[j] - a[i]) * u;
+  let a = L[CI_TW], x = P.twist || 0; P.twist = x + (mpV(a, i, j, u) - x) * w;
+  a = L[CI_SD]; x = P.side || 0; P.side = x + (mpV(a, i, j, u) - x) * w;
+  a = L[CI_LN]; let ln = mpV(a, i, j, u);
   // fold：上半身だけのとき、腰の前後の傾きを胸の傾きに足す（座った人の上半身など）
-  if (upper && o.fold) { a = L[CI_PT]; ln += a[i] + (a[j] - a[i]) * u; }
+  if (upper && o.fold) { a = L[CI_PT]; ln += mpV(a, i, j, u); }
   x = P.lean || 0; P.lean = x + (ln - x) * w;
   mpFill(P, MP_UP, L, i, j, u, w);
   return true;
 }
+const mpV = (a, i, j, u) => (mpH ? mpH(a) : a[i] + (a[j] - a[i]) * u);
 function mpFill(P, groups, L, i, j, u, w) {
   for (let g = 0; g < groups.length; g++) {
     const [key, len, idx] = groups[g];
     let a = P[key];
     if (!a) a = P[key] = len === 4 ? [0, 0, 0, 0] : len === 3 ? [0, 0, 0] : [0, 0];
     else if (a.length < len) { a = P[key] = a.concat(len - a.length === 1 ? [0] : len - a.length === 2 ? [0, 0] : [0, 0, 0]); }
-    for (let k = 0; k < len; k++) { const c = L[idx[k]], x = a[k] || 0; a[k] = x + (c[i] + (c[j] - c[i]) * u - x) * w; }
+    for (let k = 0; k < len; k++) { const c = L[idx[k]], x = a[k] || 0; a[k] = x + (mpV(c, i, j, u) - x) * w; }
   }
 }
 // 動きのデータを、くり返し使う（くり返しでない動きは、終わりとはじめを fade 秒でまぜてつなぐ）

@@ -795,7 +795,7 @@ function onShoot(p, m, now) {
     q.shotFly = { ux, uz, t0: now, done: 0 };
     const last = ![...players.values()].some((o) => o.inGame && o.role === 'hazmat' && o.alive);
     if (last) G.lastCatchAt = now;
-    broadcast({ t: 'ev', k: 'caught', name: q.name, id: q.char.id, x: q.char.x, z: q.char.z, ux, uz, last });
+    broadcast({ t: 'ev', k: 'caught', name: q.name, id: q.char.id, x: q.char.x, z: q.char.z, ux, uz, last, ts: now });   // ts：吹っ飛びはじめた時刻（サーバーの時計。ブラウザは締めのカメラで同じ式から体の場所を出す）
     sendPhase(q);
     checkWin();
   } else {

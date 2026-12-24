@@ -31,7 +31,7 @@ async def main():
         print('shot', r)
         await pg.evaluate("() => { __hl.game().G.phaseEnd = performance.now() + 1e9; __hl.game().G.phaseEnd = Date.now() + 1e9; }")
         await pg.wait_for_timeout(1800)
-        for i, X in enumerate([250, 1100, 1500, 2400, 2800, 3700]):
+        for i, X in enumerate([200, 300, 400, 500, 650, 900, 1500, 2400, 2800, 3700]):
             await pg.evaluate(f"""() => {{ const S = __hl.S; S.finale.t0 = performance.now(); __hl.finT = {X}; document.body.classList.add('finale'); document.getElementById('resultScreen').classList.add('hidden'); }}""")
             await pg.wait_for_timeout(900)
             await pg.screenshot(path=f'/tmp/fin_{i}.png')

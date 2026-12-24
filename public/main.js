@@ -4215,7 +4215,10 @@ function onMessage(m) {
       updateScreens();
       break;
     case 'lobby': S.lobby = m; renderLobby(); break;
-    case 'phase': netFlush(); if (m.phase !== 'result') { slowReset(); GLANCE.clear(); if (S.finale && !S.finale.ended) { S.finale.ended = true; document.body.classList.remove('finale'); } } onPhase(m); break;
+    // 試合が終わって別の場面（ロビー・準備など）へ移るときだけ、スロー・締めのカメラを終える。
+    //  撃たれた本人には、撃たれたすぐあとに「試合中（もう生きていない）」の知らせが来るので、'game' では終えない
+    //  （前はここで終えていて、撃たれた本人はスローにならず、結果画面も出なかった）
+    case 'phase': netFlush(); if (m.phase !== 'result' && m.phase !== 'game') { slowReset(); GLANCE.clear(); if (S.finale && !S.finale.ended) { S.finale.ended = true; document.body.classList.remove('finale'); } } onPhase(m); break;
     case 'me': S.me = m.me || {}; break;
     case 'wallet': onWallet(m); break;
     case 'pts': S.lastPts = m; renderResultPts(); break;
@@ -5493,7 +5496,7 @@ function wclock(x) {
   return h[lo][1] + (h[hi][1] - h[lo][1]) * ((x - h[lo][0]) / Math.max(1e-6, h[hi][0] - h[lo][0]));
 }
 let lastW = 0, slowRate = 1;
-function finaleActive() { return !!(S.finale && (SLOW.wait !== null || wclock(now()) - S.finale.t0 < FINALE_MS)); }
+function finaleActive() { return !!(S.finale && !S.finale.ended && (SLOW.wait !== null || wclock(now()) - S.finale.t0 < FINALE_MS)); }
 function startFinale(m, t) {
   S.finale = { id: m.id, t0: t, x: m.x, z: m.z, ux: m.ux || 0, uz: m.uz || 1, side: 1, ended: false };
   slowReset(); SLOW.wait = t + 700;   // ゆっくりにするのは、撃たれた体が画面で飛びはじめる所から（ほかの人の体は NET.delay だけ前の姿で描いている）

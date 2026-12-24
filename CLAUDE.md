@@ -251,6 +251,10 @@
   締めのカメラはスローのぶん長い（`finaleTick` が `wclock(t) - F.t0 >= FINALE_MS` で結果画面へ）。スローの間に弾けた音は低く（`slowRate`）。
   最後の弾は結果（締めのカメラ）でも飛んで弾ける（場面が 'result' になっても `S.shots` を消さない）。
   テスト：`dev/tests/slowmo.py`（3100・オフライン）・`dev/tests/slowmo_online.py`（3100・ネットの試合。保菌者はテスト用クライアント `hzclient.mjs`）。テスト用 `__hl.slow`。
+  **撃たれた本人の画面**（2026-12-24 の2回目。ユーザー：「スローモーションにならない」「リザルト画面がでない」）：撃たれた本人には、撃たれたすぐあとに
+  phase 'game'（もう生きていない）が届く。前は phase が 'result' 以外ならスロー・締めのカメラを終えていたので、本人だけスローにならず、
+  締めのカメラが終わっても結果画面を出し直さなかった（`updateScreens` が呼ばれない）。今は 'game'・'result' では終えない。`finaleActive()` は終わった締め（`ended`）を数えない。
+  テスト：`dev/tests/slowmo_victim.py`（3100・オフライン。自分が最後の保菌者で、ボットの監視員に撃たれる）。
 - 口悪：押すたびに1回。片手＝小さめの「Shut up!」（`curse_soft.mp3`）、両手＝「Fuck you!」（`curse.mp3`）。
 - 記録はロビーのタブレットからだけ見られる。ロビーの電光掲示板に準備・監視員希望を出す。
 - 開くとまずタイトル画面（OUTLIER のタイトル風）：左に「LIAR」（I だけ赤）と番号つきメニュー、右に3Dの保菌者。
@@ -434,7 +438,7 @@ node dev/tests/crowdtest.mjs   # NPC が「だんご」にならない（3つの
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード。`srvtest.mjs` は前のテストの試合が残っていると失敗するので、その前に立ち上げ直す）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`・`claplink.py`・`slowmo.py`・`slowmo_online.py`（立ち上げ直してから。テスト用の保菌者 `hzclient.mjs` を自分で動かす）（`public/offline.html` を使う。
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`・`claplink.py`・`slowmo.py`・`slowmo_victim.py`・`slowmo_online.py`（立ち上げ直してから。テスト用の保菌者 `hzclient.mjs` を自分で動かす）（`public/offline.html` を使う。
   `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）

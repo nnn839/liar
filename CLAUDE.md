@@ -226,7 +226,9 @@
     なければ `RENDER_SERVICE_ID` から。**リポジトリは公開なので鍵をコードに書かない**）。オフライン版は `simpleSign`。
     ブラウザは `liar_wallet`（オフラインは `liar_wallet_off`）に保存して、hello の `w` で毎回送る。`walletParse` が持ち物・場所を確かめる。
     同じ人の古い財布は `adoptWallet` が受けつけない（`n` が大きい方）。引きつぎコード＝財布そのもの（`{t:'wimport', w}`）。
-  - 品物は shared.js の `SHOP`（`SHOP_CATS`：称号 title・ロビーの帽子 la・監視員の装備 wa・銃 ws）。買う・つける（`buy`・`equip`）はロビーだけ。買うとすぐつく。
+  - 品物は shared.js の `SHOP`（`SHOP_CATS`：称号 title・ロビーの帽子 la・監視員の装備 wa・銃 ws）。2026-12-24 に倍にした（ユーザー：「ショップの売るものを今の倍くらいに」）：
+    称号20（t1〜t20）・帽子12（la1〜la12）・装備10（wa1〜wa10）・銃10（ws1〜ws10）＝52個。帽子・装備の形は chars.js の `drawShopAcc()`（素材 `ACC`）、
+    銃の色は `GUN_SKINS`、品物の絵のカメラは portrait.js の `shopPortrait()`（体につける物 wa4・wa6・wa7・wa10 は向きとカメラを別に）。買う・つける（`buy`・`equip`）はロビーだけ。買うとすぐつく。
     **銃**（2026-12-23。ユーザー：「武器によって音やエフェクトも色も変えて」→「銃にまとめる」）：銃が色・弾の色と弾け方・撃つ音・弾ける音をぜんぶ決める。
     前の「弾のエフェクト」wf1〜5 はなくした。古い財布は `walletParse` が `SHOP_OLD` で近い銃に入れかえる（もう持っている銃になるときは値段を返す。
     同じ財布からはいつも同じ結果）。ショップの銃の絵を押すと音（`.siPrev.snd`）、右下に弾の色（`.siFx`）、名前の下に `sub`（「ほのおの弾」など）。
@@ -235,8 +237,9 @@
   - お店はロビーの `LOBBY_SHOP` で「行動」→ `openShop()`。品物の絵は portrait.js の `shopPortrait(cat, id)`（銃の色は銃だけ）。
     **売り場は西の壁に埋めこんである**（2026-12-24。ユーザー：「安っぽい。壁にショップが埋め込まれている感じで。ロビーの雰囲気に合うように」。前は壁ぎわの赤い台）：
     main.js の `buildShop()`（素材 `SM`）。西の壁に穴（`LOBBY_SHOP` の z0〜z1・高さ oh）をあけて3つの箱に分け、奥（back）まで約1.6m の小部屋：
-    真ん中は穴あきボード（tex.js の `pegboardTex`）に5丁の銃（`drawTranqGun`）、左の棚にロビーの帽子・右の棚に監視員の装備（マネキンの頭に chars.js の
-    `drawShopShowcase`）・盾・ボンベ・段ボール、値札（`shopTagsTex`。並びは `SHOP_TAGS`）。手前はステンレスのカウンター（レジの画面 'shopscr'・呼び鈴・
+    真ん中は穴あきボード（tex.js の `pegboardTex`）に10丁の銃（2列×5段・小さめ `GK`。`drawTranqGun`。並びは `SHOP_GUNS`、値札は銃の下）、
+    左の棚にロビーの帽子12個（1段に3つ。`SHOP_HAT_ROWS`、背の高い帽子は上の段）・右の棚に監視員の頭の装備（`SHOP_GEAR_ROWS`）
+    （マネキンの頭 `BK`＝0.8 に chars.js の `drawShopShowcase`）・盾・ボンベ・段ボール、値札（`shopTagsTex`。512×512 の4×8＝32枚。並びは `SHOP_TAGS`）。手前はステンレスのカウンター（レジの画面 'shopscr'・呼び鈴・
     足もとの黄色と黒のしま `shopHazardTex`）、少し下りた巻き上げシャッター、黒い鉄の枠、光る看板（`shopSignTex`「SHOP / SUPPLY & GEAR」）、床のゴムマット。
     中の暖かい光は `lobbyShopLight()`。品物はつくるときに1回だけ描いて「まとめる係」（`makeBatcher`）に渡す（ショップで描く回数 約70。`__hl.draws().shop`）。
     当たり判定は LOBBY_BOXES の 'shop'（カウンターの部屋側だけ）。LOBBY の看板は z＝1.1 へ動かした。確認用の決まったカメラ `__hl.camOv = { pos, tgt }`。
@@ -342,7 +345,10 @@
     つけていないときは明るい紫（ユーザー：「デフォルトの弾の紫色をもっと明るめに」）。お店の銃で変わる（`SHOT_PAL[銃]`。サーバーの `shot` の `g`）：
     ws1 レッド＝ほのお（`fire`：尾の火・火の粉・黒いけむり `smoke`）、ws2 ミリタリー＝どくガス（`toxic`：尾のガス・緑のガスの雲・大きなしみ `splat`）、
     ws3 シルバー＝こおり（`ice`：かけら `shard`、`bolt`：弾と弾けた所の電気）、ws4 ネオン＝にじ（`rainbow`・`ring`：にじの輪2つ）、
-    ws5 ゴールド（`gold`：きらきら `twinkle`・金の紙ふぶき `GOLD_COLS`）。点の数は `dots`。テスト用に `__hl.parts()`。
+    ws5 ゴールド（`gold`：きらきら `twinkle`・金の紙ふぶき `GOLD_COLS`）、ws6 アクア（`aqua`：のびる水のつぶ `drop`（床で水たまり）・あわ `wbub`）、
+    ws7 サクラ（`petal`：ひらひら落ちる花びら `petal`、`SAKURA_COLS`）、ws8 ピンク（`heart`：カメラを向くハート `heart`）、
+    ws9 ハナビ（`hanabi`：色の星 `star`（尾つき）と、少しあとで出るパチパチ（`twinkle` の `wait`）。色は弾ごとに `hanabiCols(seed)`）、
+    ws10 シャドウ（`shadow`：黒い芯・すいこまれる粒 `suck`・黒いけむり・紫の輪 `ringCol`）。点の数は `dots`。テスト用に `__hl.parts()`。
     音は銃ごと（shared.js の `snd`：`gun_shot_red.mp3`・`shot_hit_red.mp3` など。audio.js の MAP。ファイルがなければふつうの音）。
     サーバーの `shot` に `b`（壁・床・人・物に当たった＝弾ける。0 なら射程の先で消える）と `id`（撃った監視員）。当たりは今までどおり撃った瞬間に決める（ラグ補正）。
     一人称の銃の反動 `gunKick`（撃った瞬間に約12cm手前へはね、0.4秒でもどる）。ほかの人から見た監視員は `shotAt` → `c.recoil` → chars.js で上半身が後ろへ。

@@ -95,12 +95,16 @@ export function crowdPortrait() {
 export function shopPortrait(cat, id) {
   if (!ensure()) return null;
   const lk = cat === 'la' ? id : cat === 'wa' ? id + '.' : '.' + id;
-  const yaw = id === 'wa4' ? Math.PI * 0.85 : id === 'wa5' ? -0.9 : 0.5;
+  const yaw = id === 'wa4' || id === 'wa10' ? Math.PI * 0.85 : id === 'wa5' ? -0.9 : id === 'wa6' ? 0.3 : 0.5;
   const chars = [{ type: cat === 'la' ? 'y' : 'r', anim: 'idle', t: 0.4, yaw, lk }];
   const bg = [0.07, 0.09, 0.1];
   // 銃の色：銃だけを、ななめ横から大きく
   if (cat === 'ws') return renderScene(160, 160, [], [0.9, 1.2, 0.95], [0, 1.0, 0.38], bg, 0.6, (R2) => drawTranqGun(R2, new Xf().t(0, 1.0, 0).ry(0.15).s(1.2), true, id));
-  if (id === 'wa4') return renderScene(160, 160, chars, [0.75, 1.75, 1.45], [0, 1.4, 0], bg, 0.75);
+  if (id === 'wa4' || id === 'wa10') return renderScene(160, 160, chars, [0.75, 1.75, 1.45], [0, 1.4, 0], bg, 0.75);
+  if (id === 'wa6') return renderScene(160, 160, chars, [0.6, 1.85, 0.95], [0.04, 1.52, 0.05], bg, 0.62);
+  if (id === 'wa7') return renderScene(160, 160, chars, [0.6, 1.95, 1.25], [0, 1.62, 0], bg, 0.7);
+  if (id === 'la10' || id === 'la11' || id === 'la7') return renderScene(160, 160, chars, [0.5, 2.05, 1.3], [0, 1.92, 0], bg, 0.6);
+  if (id === 'la12') return renderScene(160, 160, chars, [0.5, 2.0, 1.3], [0, 1.85, 0], bg, 0.6);
   if (id === 'wa3') return renderScene(160, 160, chars, [0.5, 2.05, 1.35], [0, 1.95, 0], bg, 0.62);
   if (id === 'wa5') return renderScene(160, 160, chars, [0.55, 1.95, 1.2], [0, 1.6, 0], bg, 0.66);
   return renderScene(160, 160, chars, [0.42, 2.0, 1.15], [0, 1.83, 0], bg, 0.5);

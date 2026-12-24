@@ -1220,6 +1220,16 @@ const ACC = {
   tank: { c: [0.9, 0.78, 0.12], s: 1.0, h: 90, r: 0.3 },
   gemR: { c: [0.85, 0.05, 0.1], e: [0.2, 0, 0.02], s: 1.6, h: 160, r: 0.6 },
   gemB: { c: [0.1, 0.25, 0.9], e: [0, 0.04, 0.2], s: 1.6, h: 160, r: 0.6 },
+  // 2026-12-24 にふやした品物
+  fur: { c: [0.97, 0.97, 0.95], s: 0.1, h: 8 },
+  lens: { c: [0.02, 0.02, 0.03], s: 2.2, h: 220, r: 1.1 },
+  horn: { c: [0.72, 0.04, 0.05], s: 1.3, h: 120, r: 0.35 },
+  blue: { c: [0.1, 0.32, 0.85], s: 0.4, h: 30 },
+  hat: { c: [0.03, 0.03, 0.035], s: 0.35, h: 30, r: 0.1 },
+  afro: { c: [0.2, 0.12, 0.07], s: 0.08, h: 6 },
+  beret: { c: [0.36, 0.05, 0.08], s: 0.15, h: 10 },
+  nvgGlow: { c: [0.3, 1, 0.35], e: [0.35, 1.3, 0.4], s: 1.5, h: 140 },
+  gunmetal: { c: [0.16, 0.17, 0.19], s: 1.0, h: 90, r: 0.35 },
 };
 const FLOWER = [[0.98, 0.55, 0.7], [1, 0.92, 0.3], [0.95, 0.95, 0.95], [0.75, 0.55, 0.98], [1, 0.6, 0.3]];
 // 頭の大きさ：フードは頭の骨のまわりの だ円（横 0.188・たて 0.238・前 0.2 に HEAD_K をかけた大きさ）
@@ -1321,6 +1331,119 @@ function drawShopAcc(R, id, head, torso, time, low) {
       R.draw('box', f.clone().t(0, 0.11, 0).ry(a).s(0.15, 0.025, 0.025).m, { c: [1, 0.6, 0.3], e: [2.4, 0.8, 0.3] });
       break;
     }
+    // ---- 2026-12-24 にふやした品物（ロビーの帽子）----
+    case 'la7': {   // サンタ帽：赤い帽子の先が後ろへたれて、白いふちと白いぽんぽん
+      const f = head.clone().t(0, HTOP - 0.07, -0.012).rx(-0.12);
+      R.draw(SPH, f.clone().t(0, 0.03, 0).s(0.25, 0.17, 0.255).m, ACC.red);   // 頭にかぶる丸いところ
+      const mid = f.clone().t(0.01, 0.09, -0.02).rx(-0.3).rz(-0.45);
+      R.draw('cone', mid.clone().s(0.17, 0.13, 0.17).m, ACC.red);
+      const tip = mid.clone().t(0, 0.1, 0).rz(-1.2).rx(-0.2);   // 先は横へたれる
+      R.draw('cone', tip.clone().s(0.1, 0.15, 0.1).m, ACC.red);
+      R.draw(SPH, tip.clone().t(0, 0.15, 0).s(0.07).m, ACC.fur);
+      R.draw('cyl', f.clone().t(0, -0.012, 0).s(0.275, 0.065, 0.28).m, ACC.fur);
+      break;
+    }
+    case 'la8': {   // サングラス：顔の窓の上に、黒いレンズ2つとふち・つる
+      const f = head.clone().t(0, 0.03 * HEAD_K, 0.2 * HEAD_K + 0.006);
+      for (const sd of [1, -1]) {
+        R.draw('box', f.clone().t(sd * 0.047, 0, 0).ry(sd * 0.12).s(0.078, 0.05, 0.014).m, ACC.black);
+        R.draw('box', f.clone().t(sd * 0.047, -0.001, 0.006).ry(sd * 0.12).s(0.066, 0.04, 0.006).m, ACC.lens);
+        R.draw('box', f.clone().t(sd * 0.1, 0.012, -0.05).ry(sd * 0.25).s(0.008, 0.008, 0.11).m, ACC.black);   // つる
+      }
+      R.draw('box', f.clone().t(0, 0.012, 0.002).s(0.022, 0.008, 0.008).m, ACC.black);   // 鼻のところ
+      break;
+    }
+    case 'la9':   // あくまのつの：赤いつのが2本、外へ開いてから先が内へ曲がる
+      for (const sd of [1, -1]) {
+        const f = head.clone().t(sd * 0.07, HTOP - 0.04, 0.02).rz(-sd * 0.5).rx(0.12);
+        R.draw('cone', f.clone().s(0.065, 0.085, 0.065).m, ACC.horn);
+        R.draw('cone', f.clone().t(0, 0.06, 0).rz(sd * 0.75).s(0.04, 0.075, 0.04).m, ACC.horn);
+      }
+      break;
+    case 'la10': {   // プロペラ帽：青い帽子に赤と黄色の線、てっぺんのプロペラがくるくる回る
+      const f = head.clone().t(0, HTOP - 0.075, -0.01);
+      R.draw(SPH, f.clone().s(0.27, 0.19, 0.285).m, ACC.blue);
+      for (let i = 0; i <= 8; i++) {   // 頭の上をこえる2本の線
+        const a = -Math.PI / 2 + (i / 8) * Math.PI;
+        R.draw('box', f.clone().t(Math.sin(a) * 0.136, Math.cos(a) * 0.096, 0).rz(-a).s(0.03, 0.012, 0.03).m, ACC.red);
+        R.draw('box', f.clone().t(0, Math.cos(a) * 0.096, Math.sin(a) * 0.143).rx(a).s(0.03, 0.012, 0.03).m, ACC.yellow);
+      }
+      R.draw('cyl', f.clone().t(0, 0.09, 0).s(0.014, 0.06, 0.014).m, ACC.silver);
+      const p = f.clone().t(0, 0.15, 0).ry(time * 16);
+      for (const sd of [1, -1]) R.draw('box', p.clone().t(sd * 0.075, 0, 0).rx(sd * 0.3).s(0.14, 0.008, 0.04).m, sd > 0 ? ACC.red : ACC.yellow);
+      R.draw(SPH, p.clone().s(0.03).m, ACC.yellow);
+      break;
+    }
+    case 'la11': {   // シルクハット：黒くて背の高い帽子に赤い帯
+      const f = head.clone().t(0.005, HTOP - 0.025, -0.01).rz(-0.08).rx(-0.08);
+      R.draw('cyl', f.clone().s(0.31, 0.012, 0.32).m, ACC.hat);
+      R.draw('cyl', f.clone().t(0, 0.008, 0).s(0.2, 0.22, 0.205).m, ACC.hat);
+      R.draw('cyl', f.clone().t(0, 0.012, 0).s(0.205, 0.04, 0.21).m, ACC.red);
+      break;
+    }
+    case 'la12': {   // アフロ：もじゃもじゃの大きな丸い髪（顔の窓はあけておく）
+      R.draw(SPH, head.clone().t(0, 0.1, -0.035).s(0.4, 0.36, 0.38).m, ACC.afro);
+      for (let i = 0; i < 40; i++) {
+        const u = (i + 0.5) / 40, y = 1 - u * 1.4, r = Math.sqrt(Math.max(0, 1 - y * y)), a = i * 2.39996 + 1.2;
+        const x = Math.sin(a) * r, z = Math.cos(a) * r;
+        if (z > 0.3 && y < 0.6) continue;   // 顔の前
+        R.draw(SPH, head.clone().t(x * 0.19, 0.1 + y * 0.18, z * 0.18 - 0.035).s(0.1 + 0.018 * ((i * 7) % 3)).m, ACC.afro);
+      }
+      break;
+    }
+    // ---- 2026-12-24 にふやした品物（監視員の装備）----
+    case 'wa6': {   // 保安官バッジ：左の胸に金の星
+      const f = torso.clone().t(0.1, 0.45, 0.13).rx(-0.2).ry(0.35).s(1.3);
+      for (let i = 0; i < 5; i++) R.draw('cone', f.clone().rz((i / 5) * Math.PI * 2).s(0.032, 0.05, 0.01).m, ACC.gold);
+      R.draw('cyl', f.clone().rx(Math.PI / 2).s(0.05, 0.012, 0.05).m, ACC.gold);
+      for (let i = 0; i < 5; i++) R.draw(SPH, f.clone().rz((i / 5) * Math.PI * 2).t(0, 0.05, 0).s(0.012).m, ACC.gold);
+      break;
+    }
+    case 'wa7':   // 肩章：両肩に金の板と、下がったふさ
+      for (const sd of [1, -1]) {
+        const f = torso.clone().t(sd * 0.165, 0.545, -0.03).rz(-sd * 0.25);
+        R.draw(SPH, f.clone().s(0.15, 0.035, 0.12).m, ACC.gold);
+        R.draw(SPH, f.clone().t(-sd * 0.05, 0.016, 0).s(0.03, 0.02, 0.03).m, ACC.silver);   // ボタン
+        for (let i = 0; i < 7; i++) {
+          const z = -0.05 + (i / 6) * 0.1;
+          R.draw('cyl', f.clone().t(sd * 0.068, -0.07, z).s(0.014, 0.07, 0.014).m, ACC.gold);
+        }
+      }
+      break;
+    case 'wa8': {   // ベレー帽：えんじ色のぺたんとした帽子を横にかたむけ、前に金のバッジ
+      const f = head.clone().t(-0.02, HTOP - 0.045, -0.015).rz(0.2).rx(-0.06);
+      R.draw(SPH, f.clone().t(-0.02, 0.02, 0).s(0.245, 0.1, 0.25).m, ACC.beret);
+      R.draw('cyl', f.clone().t(0, -0.02, 0).s(0.235, 0.035, 0.245).m, ACC.black);
+      R.draw('box', f.clone().t(0.06, 0.0, 0.118).rx(-0.35).s(0.032, 0.038, 0.008).m, ACC.gold);
+      break;
+    }
+    case 'wa9': {   // 暗視ゴーグル：おでこの留め具から、顔の前に緑に光る2本の筒
+      const f = head.clone().t(0, 0.035 * HEAD_K, 0.2 * HEAD_K);
+      R.draw('box', head.clone().t(0, HTOP - 0.03, 0.1).rx(0.6).s(0.06, 0.03, 0.05).m, ACC.gunmetal);   // おでこの留め具
+      R.draw('box', f.clone().t(0, 0.05, 0.02).s(0.05, 0.05, 0.04).m, ACC.gunmetal);
+      for (const sd of [1, -1]) {
+        R.draw('cyl', f.clone().t(sd * 0.035, 0, 0.0).rx(Math.PI / 2).s(0.045, 0.075, 0.045).m, ACC.black);
+        R.draw('cyl', f.clone().t(sd * 0.035, 0, 0.076).rx(Math.PI / 2).s(0.036, 0.004, 0.036).m, ACC.nvgGlow);
+      }
+      for (let i = 0; i <= 8; i++) {   // 頭のまわりのベルト
+        const a = (i / 8) * Math.PI;
+        R.draw('box', head.clone().t(Math.cos(a) * (HSIDE + 0.008), 0.04 * HEAD_K, -Math.sin(a) * (0.2 * HEAD_K + 0.006)).ry(Math.PI / 2 - a).s(0.035, 0.022, 0.012).m, ACC.black);
+      }
+      break;
+    }
+    case 'wa10': {   // ジェットパック：背中に銀の筒2本（先は赤）、下から炎がちらちら
+      const f = torso.clone().t(0, 0.05, -0.45);
+      R.draw('box', f.clone().t(0, 0.2, 0.03).s(0.14, 0.3, 0.08).m, ACC.gunmetal);
+      for (const sd of [1, -1]) {
+        const g = f.clone().t(sd * 0.085, 0, 0);
+        R.draw('cyl', g.clone().s(0.1, 0.38, 0.1).m, ACC.silver);
+        R.draw('cone', g.clone().t(0, 0.38, 0).s(0.1, 0.1, 0.1).m, ACC.red);
+        R.draw('cone', g.clone().rx(Math.PI).s(0.08, 0.06, 0.08).m, ACC.gunmetal);   // 下のふき出し口
+        const fl = 0.09 + 0.035 * Math.sin(time * 31 + sd * 2) + 0.02 * Math.sin(time * 47);
+        R.draw('cone', g.clone().t(0, -0.055, 0).rx(Math.PI).s(0.055, fl, 0.055).m, { c: [1, 0.55, 0.15], e: [1.6, 0.6, 0.12], s: 0, h: 8 });
+      }
+      break;
+    }
     default: break;
   }
 }
@@ -1349,6 +1472,19 @@ export const GUN_SKINS = {
     teal: { c: [0.2, 0.95, 1], e: [0.25, 1.2, 1.4], s: 0.4, h: 30 }, red: { c: [0.2, 0.95, 1], e: [0.25, 1.2, 1.4] } }),   // ネオン
   ws5: gm({ body: { c: [0.82, 0.58, 0.14], s: 1.7, h: 160, r: 0.8 }, dark: { c: [0.45, 0.3, 0.07], s: 1.2, h: 110, r: 0.5 },
     metal: { c: [0.95, 0.85, 0.5], s: 1.8, h: 180, r: 0.9 }, orange: { c: [0.55, 0.05, 0.05], s: 1, h: 90 } }),   // ゴールド
+  // 2026-12-24 にふやした銃
+  ws6: gm({ body: { c: [0.08, 0.5, 0.72], s: 1.5, h: 140, r: 0.6 }, dark: { c: [0.05, 0.26, 0.4], s: 1, h: 90, r: 0.3 },
+    orange: { c: [0.92, 0.97, 1], s: 0.8, h: 60 }, teal: { c: [0.55, 0.95, 1], e: [0.2, 0.6, 0.8], s: 0.6, h: 40 } }),   // アクア
+  ws7: gm({ body: { c: [0.96, 0.72, 0.8], s: 0.8, h: 70, r: 0.2 }, dark: { c: [0.62, 0.36, 0.44], s: 0.5, h: 40 },
+    orange: { c: [1, 0.96, 0.97], s: 0.5, h: 40 }, metal: { c: [0.88, 0.64, 0.55], s: 1.6, h: 150, r: 0.7 }, teal: { c: [0.98, 0.5, 0.66], s: 0.4, h: 30 } }),   // サクラ
+  ws8: gm({ body: { c: [0.9, 0.12, 0.48], s: 1.4, h: 130, r: 0.45 }, dark: { c: [0.5, 0.05, 0.25], s: 0.8, h: 60 },
+    orange: { c: [1, 0.86, 0.93], s: 0.6, h: 50 }, teal: { c: [1, 0.45, 0.75], e: [0.9, 0.2, 0.5], s: 0.5, h: 40 } }),   // ピンク
+  ws9: gm({ body: { c: [0.05, 0.07, 0.2], s: 1.1, h: 110, r: 0.35 }, dark: { c: [0.03, 0.04, 0.1], s: 0.5, h: 40 },
+    orange: { c: [1, 0.72, 0.18], s: 1.2, h: 110, r: 0.5 }, metal: { c: [0.95, 0.8, 0.4], s: 1.7, h: 170, r: 0.8 },
+    teal: { c: [1, 0.3, 0.35], e: [1.1, 0.25, 0.3], s: 0.5, h: 40 }, red: { c: [0.35, 0.75, 1], e: [0.3, 0.7, 1.1] } }),   // ハナビ
+  ws10: gm({ body: { c: [0.018, 0.012, 0.028], s: 0.35, h: 30, r: 0.08 }, dark: { c: [0.01, 0.008, 0.016], s: 0.2, h: 16 },
+    orange: { c: [0.45, 0.1, 0.85], e: [0.55, 0.12, 1.0], s: 0.5, h: 40 }, metal: { c: [0.14, 0.12, 0.17], s: 0.9, h: 90, r: 0.3 },
+    teal: { c: [0.5, 0.15, 0.95], e: [0.6, 0.15, 1.1], s: 0.4, h: 30 }, red: { c: [0.5, 0.15, 0.95], e: [0.6, 0.15, 1.1] } }),   // シャドウ
 };
 export const GUN_MUZZLE = 0.68;   // 銃口（後ろの端から）
 export function drawTranqGun(R, g, full = true, skin = '') {

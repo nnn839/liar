@@ -44,14 +44,14 @@ async def main():
         # 銃：弾の色の印・弾の説明・絵を押すと音（エラーにならない）
         fxn = await pg.evaluate("document.querySelectorAll('#shopList .siFx').length")
         subs = await pg.evaluate("[...document.querySelectorAll('#shopList .siTxt b i')].map((e) => e.textContent).join('/')")
-        if fxn != 5 or 'ほのおの弾' not in subs: fail('銃の弾の色・説明 ' + str(fxn) + ' ' + subs)
+        if fxn != 10 or 'ほのおの弾' not in subs or 'やみの弾' not in subs: fail('銃の弾の色・説明 ' + str(fxn) + ' ' + subs)
         await pg.click('#shopList .shopItem:nth-child(1) .siPrev'); await pg.wait_for_timeout(400)
         await pg.screenshot(path='/tmp/liar-shots/shop_ws2.png')
         if (await pg.evaluate("window.__hl.S.wallet.e.ws")) != 'ws5': fail('銃がつかない')
         # はずす・つける
         await pg.click('#shopTabs button[data-c="la"]'); await pg.wait_for_timeout(600)
         imgs = await pg.evaluate("[...document.querySelectorAll('#shopList img')].filter((i) => i.naturalWidth > 0).length")
-        if imgs < 6: fail('帽子の絵が出ない ' + str(imgs))
+        if imgs < 12: fail('帽子の絵が出ない ' + str(imgs))
         await pg.click('#shopList .shopItem:nth-child(6) .siBtn'); await pg.wait_for_timeout(400)
         if (await pg.evaluate("window.__hl.S.wallet.e.la")): fail('はずせない')
         await pg.click('#shopList .shopItem:nth-child(6) .siBtn'); await pg.wait_for_timeout(600)

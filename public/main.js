@@ -203,7 +203,11 @@ catch (e) {
 // テクスチャは参加処理を止めないよう、少しずつ後から作る
 const TEX = {}, SIGN = {};
 // ロビーのショップの値札に出す品物（この順に値札の絵のマスに入る）
-const SHOP_TAGS = ['ws1', 'ws2', 'ws3', 'ws4', 'ws5', 'la6', 'la5', 'la1', 'la2', 'la4', 'la3', 'wa2', 'wa1', 'wa3'];
+// ロビーの売り場の値札（tex.js の shopTagsTex。4×8 の32枚まで）
+const SHOP_GUNS = ['ws1', 'ws2', 'ws3', 'ws4', 'ws5', 'ws6', 'ws7', 'ws8', 'ws9', 'ws10'];
+const SHOP_HAT_ROWS = [['la1', 'la2', 'la8'], ['la4', 'la12', 'la3'], ['la7', 'la5', 'la9'], ['la11', 'la6', 'la10']];   // 左の棚（下の段から）。背の高い帽子は上の段
+const SHOP_GEAR_ROWS = [['wa3', 'wa8', 'wa9'], ['wa2', 'wa1']];   // 右の棚の上2段
+const SHOP_TAGS = [...SHOP_GUNS, ...SHOP_HAT_ROWS.flat(), ...SHOP_GEAR_ROWS.flat()];
 const texUsers = [];   // [mat, 種類]
 function loadTextures() {
   const rep = { repeat: true };
@@ -3445,14 +3449,14 @@ function buildShop(add, hw, T) {
   const n0 = lobbyDraws.length;
   const S = LOBBY_SHOP, zc = (S.z0 + S.z1) / 2, wd = S.z1 - S.z0;
   const xo = -hw - T, xi = -hw, bk = S.back, dep = xo - bk, xm = (xo + bk) / 2, sx = -hw - T / 2;
-  const bat = makeBatcher(), TAG = makeAtlas(SM.tags, 4, 4);
+  const bat = makeBatcher(), TAG = makeAtlas(SM.tags, 4, 8);
   const A = (mesh, xf, mat) => {
     if (bat.ok(mat)) { if (mesh === 'box') return bat.box(xf, mat); if (TMPL[mesh]) return bat.geo(mesh, xf, mat); }
     add(mesh, xf, mat);
   };
   const CAP = { draw: (mesh, m, mat) => A(mesh, { m }, mat) };   // drawTranqGun・drawShopShowcase の描くものを、まとめる係へ
   const box = (x, y, z, w, h, d, mat) => A('box', new Xf().t(x, y, z).s(w, h, d), mat);
-  const tag = (x, y, z, id) => { const i = SHOP_TAGS.indexOf(id); if (i >= 0) TAG.quad(new Xf().t(x, y, z).ry(Math.PI / 2).s(0.13, 0.065, 1), i, false); };
+  const tag = (x, y, z, id, k = 1) => { const i = SHOP_TAGS.indexOf(id); if (i >= 0) TAG.quad(new Xf().t(x, y, z).ry(Math.PI / 2).s(0.13 * k, 0.065 * k, 1), i, false); };
   // 小部屋：床・天井・奥の壁・横の壁（縦のつなぎ目）
   box(xm, -0.05, zc, dep + 0.02, 0.1, wd + 0.2, SM.floor);
   box(xm, S.top + 0.05, zc, dep + 0.02, 0.1, wd + 0.2, SM.ceil);
@@ -3509,23 +3513,25 @@ function buildShop(add, hw, T) {
     A('sphere', new Xf().t(x, 1.046, z).s(0.085, 0.07, 0.085), SM.chrome);
     A('cyl', new Xf().t(x, 1.075, z).s(0.016, 0.02, 0.016), SM.chrome);
   }
-  // 奥の真ん中：穴あきボードに5丁の銃（お店の銃の色）と値札
-  const pz0 = S.z0 + 0.9, pz1 = S.z1 - 0.9, pzc = (pz0 + pz1) / 2, pw = pz1 - pz0;
+  // 奥の真ん中：穴あきボードに10丁の銃（2列×5段。お店の銃の色）と、銃の下の値札
+  const pz0 = S.z0 + 0.92, pz1 = S.z1 - 0.92, pzc = (pz0 + pz1) / 2, pw = pz1 - pz0, GK = 0.62, cw = pw / 2;
   add('quad', new Xf().t(bk + 0.004, 1.78, pzc).ry(Math.PI / 2).s(pw, 1.6, 1), SM.peg);
   for (const z of [pz0 - 0.02, pz1 + 0.02]) box(bk + 0.02, 1.78, z, 0.04, 1.64, 0.04, SM.frame);
   for (const y of [0.97, 2.59]) box(bk + 0.02, y, pzc, 0.04, 0.04, pw + 0.08, SM.frame);
-  ['ws1', 'ws2', 'ws3', 'ws4', 'ws5'].forEach((id, i) => {
-    const y = 2.34 - i * 0.29, z = pzc - 0.12;
-    for (const lz of [0.04, 0.42]) A('cyl', new Xf().t(bk + 0.1, y - 0.072, z - 0.27 + lz).rz(Math.PI / 2).s(0.014, 0.095, 0.014), SM.chrome);
-    drawTranqGun(CAP, new Xf().t(bk + 0.1, y, z - 0.27), false, id);
-    tag(bk + 0.012, y - 0.03, pz1 - 0.12, id);
+  box(bk + 0.015, 1.78, pzc, 0.02, 1.6, 0.02, SM.frame);   // 2列の間の細い仕切り
+  SHOP_GUNS.forEach((id, i) => {
+    const col = i % 2, y = 2.4 - Math.floor(i / 2) * 0.3, z = pz0 + col * cw + 0.07;
+    for (const lz of [0.03, 0.27]) A('cyl', new Xf().t(bk + 0.075, y - 0.048, z + lz).rz(Math.PI / 2).s(0.012, 0.07, 0.012), SM.chrome);
+    drawTranqGun(CAP, new Xf().t(bk + 0.075, y, z).s(GK), false, id);
+    tag(bk + 0.012, y - 0.105, z + 0.16, id, 0.8);   // 値札は銃の下
   });
   // 左右の棚（左：ロビーの帽子、右：監視員の装備）。マネキンの頭にかぶせて、前のへりに値札
   const H = SHOWCASE_HEAD;
+  const BK = 0.8;   // マネキンの頭の大きさ（1段に3つ並べるので少し小さく）
   const bust = (x, y, z, id) => {
-    A('cyl', new Xf().t(x, y, z).s(0.14, 0.016, 0.14), SM.frame);
-    A('cyl', new Xf().t(x, y + 0.016, z).s(0.08, 0.1, 0.08), SM.bust);
-    const head = new Xf().t(x, y + 0.116 + H.top * 0.92, z).ry(Math.PI / 2);
+    A('cyl', new Xf().t(x, y, z).s(0.13, 0.016, 0.13), SM.frame);
+    A('cyl', new Xf().t(x, y + 0.016, z).s(0.07, 0.09, 0.07), SM.bust);
+    const head = new Xf().t(x, y + 0.106 + H.top * 0.92 * BK, z).ry(Math.PI / 2).s(BK);
     add('sphere', head.clone().s(H.side * 2, H.top * 2, H.front * 2), SM.bust);
     if (id) drawShopShowcase(CAP, id, head, 0);
   };
@@ -3546,14 +3552,12 @@ function buildShop(add, hw, T) {
     });
   };
   const two = (a, b) => (y, z, w) => { for (const [id, dz] of [[a, -w / 4], [b, w / 4]]) { if (!id) continue; if (typeof id === 'function') id(y, z + dz); else { bust(bk + 0.2, y, z + dz, id); tag(bk + 0.397, y - 0.012, z + dz, id); } } };
-  unit(S.z0 + 0.08, S.z0 + 0.8, [
-    (y, z) => { crate(bk + 0.2, y, z - 0.15, 0.3, 0.26, 0.3); crate(bk + 0.18, y, z + 0.18, 0.26, 0.2, 0.26); crate(bk + 0.19, y + 0.2, z + 0.18, 0.22, 0.14, 0.22); },
-    two('la4', 'la3'), two('la1', 'la2'), two('la6', 'la5'),
-  ]);
-  unit(S.z1 - 0.8, S.z1 - 0.08, [
-    (y, z) => { for (const dz of [-0.24, -0.08]) A('cyl', new Xf().t(bk + 0.18, y, z + dz).s(0.13, 0.38, 0.13), SM.tank); crate(bk + 0.19, y, z + 0.2, 0.28, 0.24, 0.26); },
+  const three = (ids) => (y, z, w) => ids.forEach((id, j) => { const dz = (j - (ids.length - 1) / 2) * (w / 3 + 0.02); bust(bk + 0.2, y, z + dz, id); tag(bk + 0.397, y - 0.012, z + dz, id, 0.85); });
+  unit(S.z0 + 0.06, S.z0 + 0.86, SHOP_HAT_ROWS.map(three));
+  unit(S.z1 - 0.86, S.z1 - 0.06, [
+    (y, z) => { for (const dz of [-0.28, -0.12]) A('cyl', new Xf().t(bk + 0.18, y, z + dz).s(0.13, 0.38, 0.13), SM.tank); crate(bk + 0.19, y, z + 0.2, 0.28, 0.24, 0.26); },
     two((y, z) => { plaque(bk + 0.2, y, z - 0.05, SM.gold); plaque(bk + 0.14, y, z + 0.1, SM.silver); }, (y, z) => plaque(bk + 0.2, y, z, SM.bronze)),
-    two('wa3', (y, z) => { crate(bk + 0.2, y, z, 0.24, 0.18, 0.22); }), two('wa2', 'wa1'),
+    three(SHOP_GEAR_ROWS[0]), (y, z, w) => { two(...SHOP_GEAR_ROWS[1])(y, z - w * 0.1, w * 0.8); crate(bk + 0.2, y, z + w * 0.36, 0.18, 0.16, 0.16); },
   ]);
   // 床にも段ボール（カウンターのうしろ）
   crate(bk + 0.75, 0, S.z0 + 0.3, 0.4, 0.34, 0.36); crate(bk + 0.7, 0.34, S.z0 + 0.32, 0.32, 0.26, 0.3);
@@ -3749,7 +3753,16 @@ const SHOT_PAL = {
   ws3: { core: [0.95, 0.99, 1], glow: [0.38, 0.74, 1], hot: [0.82, 0.95, 1], deep: [0.34, 0.6, 0.98], ice: true, bolt: true, dots: 0.6 },   // シルバー：こおりと電気
   ws4: { core: [1, 1, 1], glow: [1, 0.22, 0.8], hot: [0.3, 1, 1], deep: [0.62, 0.22, 1], rainbow: true, ring: true },   // ネオン：にじ色の弾と輪
   ws5: { core: [1, 0.98, 0.86], glow: [1, 0.72, 0.14], hot: [1, 0.9, 0.46], deep: [0.88, 0.56, 0.08], gold: true, dots: 0.7 },   // ゴールド：金色の弾
+  // 2026-12-24 にふやした銃：aqua＝しぶき・水たまり・あわ、petal＝花びら、heart＝ハート、hanabi＝花火（色は弾ごと）、shadow＝やみ（黒い芯・すいこまれる粒・黒いけむり）
+  ws6: { core: [0.9, 1, 1], glow: [0.16, 0.66, 1], hot: [0.6, 0.95, 1], deep: [0.1, 0.42, 0.95], aqua: true, dots: 0.45 },   // アクア：みずの弾
+  ws7: { core: [1, 0.96, 0.98], glow: [1, 0.48, 0.7], hot: [1, 0.8, 0.9], deep: [0.94, 0.4, 0.62], petal: true, dots: 0.25 },   // サクラ：花びらの弾
+  ws8: { core: [1, 0.92, 0.97], glow: [1, 0.22, 0.6], hot: [1, 0.58, 0.84], deep: [0.9, 0.08, 0.44], heart: true, dots: 0.45 },   // ピンク：ハートの弾
+  ws9: { core: [1, 0.97, 0.88], glow: [1, 0.55, 0.2], hot: [1, 0.82, 0.45], deep: [0.95, 0.4, 0.12], hanabi: true, dots: 0.25 },   // ハナビ：花火の弾
+  ws10: { core: [0.62, 0.3, 1], glow: [0.3, 0.05, 0.52], hot: [0.62, 0.22, 1], deep: [0.05, 0.015, 0.08], shadow: true, ringCol: [0.55, 0.15, 1], ring: true, dots: 0.7 },   // シャドウ：やみの弾
 };
+const HANABI_COLS = [[1, 0.25, 0.3], [0.3, 0.75, 1], [0.45, 1, 0.4], [1, 0.85, 0.3], [0.9, 0.4, 1], [1, 0.55, 0.2]];
+const SAKURA_COLS = [[1, 0.62, 0.78], [1, 0.5, 0.7], [0.98, 0.8, 0.88], [0.95, 0.38, 0.6]];
+const hanabiCols = (seed) => { const i = Math.floor(seed) % HANABI_COLS.length; return [HANABI_COLS[i], HANABI_COLS[(i + 2 + (Math.floor(seed / 7) % 3)) % HANABI_COLS.length]]; };
 const shotPal = (g) => SHOT_PAL[g] || SHOT_PAL[''];
 const GOLD_COLS = [[1, 0.8, 0.22], [1, 0.92, 0.55], [0.94, 0.66, 0.1], [1, 0.98, 0.86]];
 const shotAt = new Map();   // 監視員ごとの、最後に撃った時刻（体の反動）
@@ -3773,7 +3786,8 @@ function shotBurst(s, t) {
   const pal = shotPal(s.fx), [x, y, z] = s.e;
   const rays = [];
   for (let i = 0; i < 11; i++) { const vy = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy * vy); rays.push([Math.cos(a) * r, vy, Math.sin(a) * r, 0.6 + Math.random() * 0.6]); }
-  S.flashes.push({ kind: 'burst', x, y, z, t0: t, life: s.person ? 380 : 300, fx: s.fx, rays, big: s.person ? 1 : 0.75, dir: s.dir, seed: s.seed });
+  const hc = pal.hanabi ? hanabiCols(s.seed) : null;
+  S.flashes.push({ kind: 'burst', x, y, z, t0: t, life: s.person ? 380 : 300, fx: s.fx, rays, big: (s.person ? 1 : 0.75) * (pal.hanabi ? 1.25 : 1), dir: s.dir, seed: s.seed, col: hc && hc[0] });
   // 壁・床に当たったときは、手前（撃った人の側）へはね返るように散らす。人に当たったときは全方向
   const n = s.person ? null : [-s.dir[0], -s.dir[1], -s.dir[2]];
   const dirOut = () => {
@@ -3786,7 +3800,7 @@ function shotBurst(s, t) {
   for (let i = 0; i < cnt && parts.length < 720; i++) {
     const [vx, vy, vz] = dirOut();
     const sp = 1.4 + Math.random() * 3.8, hot = Math.random() < 0.55;
-    const col = pal.rainbow ? HSV(Math.random(), 0.75, 1) : hot ? pal.hot : pal.deep;
+    const col = pal.rainbow ? HSV(Math.random(), 0.75, 1) : hc ? hc[i & 1] : hot ? pal.hot : pal.deep;
     parts.push({ kind: hot ? 'pglow' : 'pdot', fl, x: x + vx * 0.08, y: y + vy * 0.08, z: z + vz * 0.08, vx: vx * sp, vy: vy * sp + 0.7, vz: vz * sp,
       life: 0, max: 0.6 + Math.random() * 0.8, size: 0.05 + Math.random() * 0.085, grow: 0, g: 4.2, spin: Math.random() * 6, col, splat: pal.toxic ? 2.4 : 1 });
   }
@@ -3812,6 +3826,52 @@ function shotBurst(s, t) {
     emit('confetti', x, y, z, 34, { speed: 2.6, life: 2.0, size: 0.06, g: 3, vy: 1.7, spread: 0.3, abs: 1, cols: GOLD_COLS });
     emit('twinkle', x, y, z, 20, { speed: 2.4, life: 0.9, size: 0.03, g: 1.2, vy: 0.8, spread: 0.3, abs: 1, col: [1, 0.86, 0.4] });
   }
+  const P = (o) => { if (parts.length < 720) parts.push(Object.assign({ fl, x, y, z, life: 0, grow: 0, spin: Math.random() * 6 }, o)); };
+  if (pal.aqua) {   // しぶき（のびた水のつぶが落ちて、床で水たまり）と、ゆっくり上がるあわ
+    for (let i = 0; i < 42; i++) {
+      const [vx, vy, vz] = dirOut(), sp = 1.6 + Math.random() * 3.4;
+      P({ kind: 'drop', vx: vx * sp, vy: vy * sp + 1.6, vz: vz * sp, max: 1.4 + Math.random() * 1.2, size: 0.022 + Math.random() * 0.03, g: 9.5,
+        col: Math.random() < 0.5 ? [0.55, 0.85, 1] : [0.8, 0.95, 1] });
+    }
+    for (let i = 0; i < 16; i++) {
+      const [vx, vy, vz] = dirOut(), sp = 0.4 + Math.random() * 1.1;
+      P({ kind: 'wbub', vx: vx * sp, vy: vy * sp * 0.5 + 0.2, vz: vz * sp, max: 1.4 + Math.random() * 1.4, size: 0.025 + Math.random() * 0.045, g: -0.9 });
+    }
+  }
+  if (pal.petal) {   // 花びらがふわっと広がって、ひらひら落ちる（床にしばらく残る）
+    for (let i = 0; i < 46; i++) {
+      const [vx, vy, vz] = dirOut(), sp = 1.2 + Math.random() * 3.0;
+      P({ kind: 'petal', vx: vx * sp, vy: vy * sp + 1.4, vz: vz * sp, max: 2.6 + Math.random() * 1.6, size: 0.8 + Math.random() * 0.5, g: 2.2, ax: Math.random() * 6,
+        col: SAKURA_COLS[(Math.random() * SAKURA_COLS.length) | 0] });
+    }
+  }
+  if (pal.heart) {   // ハートがぽんぽん飛び出して、ふわふわ上がって消える
+    for (let i = 0; i < 20; i++) {
+      const [vx, vy, vz] = dirOut(), sp = 1.0 + Math.random() * 2.2;
+      P({ kind: 'heart', vx: vx * sp, vy: vy * sp + 0.9, vz: vz * sp, max: 1.1 + Math.random() * 0.9, size: 0.05 + Math.random() * 0.07, g: -0.5,
+        col: Math.random() < 0.6 ? [1, 0.22, 0.56] : Math.random() < 0.5 ? [1, 0.55, 0.8] : [1, 0.9, 0.95] });
+    }
+  }
+  if (pal.hanabi) {   // 花火：色の星がまるく広がり（尾をひいて）、少しあとでパチパチ光る
+    const big = s.person ? 1 : 0.8;
+    for (let i = 0; i < 70; i++) {
+      const vy0 = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy0 * vy0), sp = (3.6 + Math.random() * 0.9) * big;
+      P({ kind: 'star', vx: Math.cos(a) * r * sp, vy: vy0 * sp + 0.4, vz: Math.sin(a) * r * sp, max: 0.9 + Math.random() * 0.5, size: 0.035 + Math.random() * 0.02, g: 1.6, col: hc[i % 3 === 2 ? 1 : 0] });
+    }
+    for (let i = 0; i < 34; i++) {
+      const vy0 = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy0 * vy0), d = (0.9 + Math.random() * 0.8) * big;
+      P({ kind: 'twinkle', x: x + Math.cos(a) * r * d, y: y + vy0 * d * 0.8, z: z + Math.sin(a) * r * d, vx: 0, vy: -0.15, vz: 0, wait: 0.45 + Math.random() * 0.45,
+        max: 0.9 + Math.random() * 0.5, size: 0.028, g: 0.3, col: Math.random() < 0.5 ? [1, 0.95, 0.8] : hc[1] });
+    }
+  }
+  if (pal.shadow) {   // やみ：まわりの黒い粒が弾けた所へすいこまれ、黒いけむりが残る
+    for (let i = 0; i < 40; i++) {
+      const vy0 = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - vy0 * vy0), d = 0.8 + Math.random() * 1.0;
+      P({ kind: 'suck', x: x + Math.cos(a) * r * d, y: y + vy0 * d, z: z + Math.sin(a) * r * d, cx: x, cy: y, cz: z, vx: -Math.sin(a) * 1.4, vy: 0, vz: Math.cos(a) * 1.4,
+        max: 0.5 + Math.random() * 0.35, size: 0.03 + Math.random() * 0.035, g: 0, col: Math.random() < 0.6 ? [0.06, 0.02, 0.1] : [0.5, 0.18, 0.95] });
+    }
+    emit('smoke', x, y, z, 10, { speed: 0.8, life: 1.9, size: 0.18, grow: 2.4, vy: 0.25, spread: 0.3, abs: 1, col: [0.1, 0.03, 0.16] });
+  }
 }
 // 毎フレーム：弾を進め、着いたら弾けさせる。弾と弾けた光は、まわりを紫に照らす（点の光）
 function updateShots(t, lights, cam) {
@@ -3824,12 +3884,20 @@ function updateShots(t, lights, cam) {
     const pal = shotPal(s.fx), g = pal.rainbow ? HSV((t / 260) % 1, 0.8, 1) : pal.glow;
     lights.push({ x: px, y: py, z: pz, r: 2.6, c: g.map((v) => v * 0.45), d: camD(px, pz) - 1 });
     // 弾のうしろに残るもの（銃ごと）：ほのお・ガス・金のきらきら
-    if ((pal.fire || pal.toxic || pal.gold) && u > 0) {
+    if ((pal.fire || pal.toxic || pal.gold || pal.aqua || pal.petal || pal.heart || pal.hanabi || pal.shadow) && u > 0) {
       while (s.em < t) {
-        s.em += pal.gold ? 22 : 14;
+        s.em += pal.gold ? 22 : pal.aqua ? 20 : pal.petal ? 26 : pal.heart ? 40 : pal.hanabi ? 12 : 14;
         const q = clamp((s.em - s.t0) / s.dur, 0, 1), ex = s.o[0] + (s.e[0] - s.o[0]) * q, ey = s.o[1] + (s.e[1] - s.o[1]) * q, ez = s.o[2] + (s.e[2] - s.o[2]) * q;
         if (pal.fire) emit('spark', ex, ey, ez, 1, { speed: 0.35, life: 0.28, size: 0.075, g: -1.6, spread: 0.06, abs: 1, col: Math.random() < 0.5 ? [1, 0.42, 0.06] : [1, 0.7, 0.18] });
         else if (pal.toxic) emit('gas', ex, ey, ez, 1, { speed: 0.12, life: 0.9, size: 0.05, grow: 2.4, spread: 0.05, abs: 1, col: [0.55, 0.9, 0.22] });
+        else if (pal.aqua) parts.length < 720 && parts.push({ kind: 'wbub', fl: gyAt(ex, ez), x: ex + (Math.random() - 0.5) * 0.08, y: ey + (Math.random() - 0.5) * 0.08, z: ez + (Math.random() - 0.5) * 0.08,
+          vx: (Math.random() - 0.5) * 0.3, vy: 0.15, vz: (Math.random() - 0.5) * 0.3, life: 0, max: 0.7 + Math.random() * 0.5, size: 0.015 + Math.random() * 0.02, grow: 0, g: -0.8, spin: Math.random() * 6 });
+        else if (pal.petal) parts.length < 720 && parts.push({ kind: 'petal', fl: gyAt(ex, ez), x: ex, y: ey, z: ez, vx: (Math.random() - 0.5) * 0.6, vy: 0.2, vz: (Math.random() - 0.5) * 0.6,
+          life: 0, max: 1.2 + Math.random() * 0.8, size: 0.6 + Math.random() * 0.3, grow: 0, g: 1.6, spin: Math.random() * 6, ax: Math.random() * 6, col: SAKURA_COLS[(Math.random() * SAKURA_COLS.length) | 0] });
+        else if (pal.heart) parts.length < 720 && parts.push({ kind: 'heart', fl: gyAt(ex, ez), x: ex, y: ey, z: ez, vx: (Math.random() - 0.5) * 0.3, vy: 0.3, vz: (Math.random() - 0.5) * 0.3,
+          life: 0, max: 0.6 + Math.random() * 0.3, size: 0.03 + Math.random() * 0.015, grow: 0, g: -0.4, spin: Math.random() * 6, col: [1, 0.4, 0.72] });
+        else if (pal.hanabi) emit('spark', ex, ey, ez, 1, { speed: 0.3, life: 0.45, size: 0.022, g: 3, spread: 0.04, abs: 1, col: Math.random() < 0.5 ? [1, 0.75, 0.3] : [1, 0.92, 0.6] });
+        else if (pal.shadow) emit('smoke', ex, ey, ez, 1, { speed: 0.15, life: 0.8, size: 0.06, grow: 2.2, spread: 0.05, abs: 1, col: [0.12, 0.03, 0.2] });
         else emit('twinkle', ex, ey, ez, 1, { speed: 0.25, life: 0.55, size: 0.022, g: 0.5, spread: 0.08, abs: 1, col: [1, 0.86, 0.4] });
       }
     }
@@ -3839,8 +3907,8 @@ function updateShots(t, lights, cam) {
     if (f.kind !== 'burst') continue;
     const k = (t - f.t0) / 420;
     if (k >= 1) continue;
-    const pal = shotPal(f.fx), w = (1 - k) * (1 - k) * 0.9 * f.big;
-    lights.push({ x: f.x, y: f.y, z: f.z, r: 3.6, c: pal.glow.map((v) => v * w), d: camD(f.x, f.z) - 1 });
+    const pal = shotPal(f.fx), w = (1 - k) * (1 - k) * 0.9 * f.big * (pal.shadow ? 0.5 : 1);
+    lights.push({ x: f.x, y: f.y, z: f.z, r: 3.6, c: (f.col || pal.glow).map((v) => v * w), d: camD(f.x, f.z) - 1 });
   }
   S.flashes = S.flashes.filter((f) => t - f.t0 < Math.max(f.life, f.kind === 'burst' ? 420 : 0));
 }
@@ -3879,15 +3947,16 @@ function drawShots(t) {
       glowEllA(p[0] - dx * bk, p[1] - dy * bk, p[2] - dz * bk, yaw, pitch, 0.13 * q + 0.03, 0.3, tc, 0.32 * q * fade);
     }
     glowEllA(p[0], p[1], p[2], yaw, pitch, 0.24, 0.5, g, 0.55 * fade);
+    if (b.pal.shadow) glowEllA(p[0], p[1], p[2], yaw, pitch, 0.12, 0.28, [0.01, 0, 0.02], 0.92 * fade);   // やみの弾：まっ黒な芯
   }
   for (const f of S.flashes) {
     if (f.kind !== 'burst') continue;
     const k = (t - f.t0) / f.life;
     if (k < 0 || k >= 1) continue;
     const pal = shotPal(f.fx), e = 1 - (1 - k) * (1 - k), b = f.big;
-    const hot = pal.rainbow ? HSV((t / 200) % 1, 0.75, 1) : pal.hot;
-    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.5 + 0.95 * e) * b).m, { c: pal.glow, u: 1, a: 0.62 * (1 - k) });   // ふくらむ紫の光
-    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.3 + 0.4 * e) * b).m, { c: hot, u: 1, a: 0.7 * (1 - k) * (1 - k) });
+    const hot = pal.rainbow ? HSV((t / 200) % 1, 0.75, 1) : f.col || pal.hot;
+    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.5 + 0.95 * e) * b).m, { c: f.col || pal.glow, u: 1, a: 0.62 * (1 - k) });   // ふくらむ紫の光
+    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.3 + 0.4 * e) * b).m, { c: pal.shadow ? [0.015, 0, 0.03] : hot, u: 1, a: (pal.shadow ? 0.9 : 0.7) * (1 - k) * (1 - k) });   // やみの弾は黒い玉
     for (const r of f.rays) {   // とげのような光の筋（四方八方へ、すっと伸びて消える）
       const L2 = (0.2 + 0.7 * e) * r[3] * b;
       glowEllA(f.x + r[0] * L2 * 0.6, f.y + r[1] * L2 * 0.6, f.z + r[2] * L2 * 0.6, Math.atan2(r[0], r[2]), Math.atan2(r[1], Math.hypot(r[0], r[2])), 0.06 * (1 - k * 0.5), L2, hot, 0.85 * (1 - k));
@@ -3905,7 +3974,7 @@ function drawShots(t) {
         for (let i = 0; i < 22; i++) {
           const a = (i / 22) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
           R.draw('sphereLo', new Xf().t(f.x + (ux * ca + vx * sa) * rr, f.y + (uy * ca + vy * sa) * rr, f.z + (uz * ca + vz * sa) * rr).s(0.05 * (1 - kk * 0.5)).m,
-            { c: HSV((i / 22 + t / 900) % 1, 0.7, 1), u: 1, a: 0.9 * (1 - kk) });
+            { c: pal.ringCol || HSV((i / 22 + t / 900) % 1, 0.7, 1), u: 1, a: 0.9 * (1 - kk) });
         }
       }
     }
@@ -3926,7 +3995,7 @@ function drawShots(t) {
     if (k < 0 || k >= 1) continue;
     const e = 1 - (1 - k) * (1 - k), fa = (1 - k) * (1 - k);
     if (f.kind === 'muzzle') { R.draw('sphere', new Xf().t(f.x, f.y, f.z).s(0.06 + 0.08 * e).m, { c: pal.glow.map((v) => v * 0.7 * (1 - k)), u: 1, a: 1 }); continue; }
-    R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.2 + 0.32 * e) * f.big).m, { c: pal.core.map((v) => v * 1.0 * fa), u: 1, a: 1 });
+    if (!pal.shadow) R.draw('sphere', new Xf().t(f.x, f.y, f.z).s((0.2 + 0.32 * e) * f.big).m, { c: pal.core.map((v) => v * 1.0 * fa), u: 1, a: 1 });
     if (pal.bolt && f.kind === 'burst' && k < 0.75) {   // シルバー：弾けた所から、ぎざぎざの電気が四方へ（40ミリ秒ごとに形が変わる）
       let sd = Math.floor(t / 40) * 7 + (f.seed || 0);
       const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280 - 0.5; };
@@ -4007,18 +4076,35 @@ function updateParts(dt) {
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i];
     p.life += dt;
+    if (p.wait) { if (p.life < p.wait) continue; p.life -= p.wait; p.wait = 0; }   // 少しあとで出る粒（花火のパチパチ）
     if (p.life >= p.max || p.y < (p.fl || 0) - 0.2) { parts.splice(i, 1); continue; }
-    const dot = p.kind === 'pdot' || p.kind === 'pglow';   // 弾けた弾の点
+    if (p.kind === 'suck') {   // やみの弾：まん中へすいこまれる（近いほど速く、回りながら）
+      const dx = p.cx - p.x, dy = p.cy - p.y, dz = p.cz - p.z, d = Math.hypot(dx, dy, dz);
+      if (d < 0.06) { parts.splice(i, 1); continue; }
+      const a = 9 + 8 / Math.max(0.15, d);
+      p.vx += (dx / d) * a * dt; p.vy += (dy / d) * a * dt; p.vz += (dz / d) * a * dt;
+      p.vx -= p.vx * 2.5 * dt; p.vy -= p.vy * 2.5 * dt; p.vz -= p.vz * 2.5 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      continue;
+    }
+    const dot = p.kind === 'pdot' || p.kind === 'pglow' || p.kind === 'drop';   // 弾けた弾の点（水のつぶも）
     if (!p.stuck) p.vy -= p.g * dt;
-    const drag = p.kind === 'gas' || p.kind === 'dust' || p.kind === 'smoke' ? 1.8 : p.kind === 'confetti' ? 1.2 : dot ? 2.2 : p.kind === 'twinkle' ? 2.5 : p.kind === 'shard' ? 0.7 : 0.4;
+    const drag = p.kind === 'gas' || p.kind === 'dust' || p.kind === 'smoke' ? 1.8 : p.kind === 'confetti' ? 1.2 : p.kind === 'drop' ? 0.5 : dot ? 2.2 : p.kind === 'twinkle' ? 2.5 : p.kind === 'shard' ? 0.7
+      : p.kind === 'petal' ? 2.4 : p.kind === 'heart' || p.kind === 'wbub' ? 2.0 : p.kind === 'star' ? 1.7 : 0.4;
     p.vx -= p.vx * drag * dt; p.vz -= p.vz * drag * dt;
     if (dot || p.kind === 'twinkle') p.vy -= p.vy * drag * 0.5 * dt;
     if (p.kind === 'confetti') p.vy = Math.max(p.vy, -0.9);
+    if (p.kind === 'petal' && !p.stuck) {   // 花びら：ゆっくり落ちながら、ひらひら左右にゆれる
+      p.vy = Math.max(p.vy, -0.55);
+      p.x += Math.sin(p.life * 4.2 + p.ax) * 0.5 * dt; p.z += Math.cos(p.life * 3.4 + p.ax) * 0.5 * dt;
+    }
+    if (p.kind === 'heart' || p.kind === 'wbub') { p.x += Math.sin(p.life * 6 + p.spin) * 0.18 * dt; p.vy = Math.min(p.vy, 0.6); }   // ふわふわ
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     if (p.y < (p.fl || 0) + 0.02 && p.kind === 'confetti') { p.y = (p.fl || 0) + 0.02; p.vx = p.vz = p.vy = 0; }
+    if (p.y < (p.fl || 0) + 0.008 && p.kind === 'petal') { p.y = (p.fl || 0) + 0.008; p.vx = p.vz = p.vy = 0; p.stuck = true; }
     if ((dot || p.kind === 'shard') && p.y < (p.fl || 0) + 0.012) { p.y = (p.fl || 0) + 0.012; p.vx = p.vz = p.vy = 0; p.stuck = true; }   // 床に落ちた点・かけらは、平たくなってしばらく残る
     if (p.kind === 'spark' && p.g > 0 && p.y < (p.fl || 0) + 0.02) { p.y = (p.fl || 0) + 0.02; p.vy = Math.abs(p.vy) * 0.3; p.vx *= 0.5; p.vz *= 0.5; }   // 火の粉は床で小さくはねる
-    if (!p.stuck) p.spin += dt * 8;
+    if (!p.stuck) p.spin += dt * (p.kind === 'petal' ? 5 : 8);
   }
 }
 function drawParts(cam) {
@@ -4040,6 +4126,37 @@ function drawParts(cam) {
       const m = p.stuck ? new Xf().t(p.x, p.y, p.z).ry(p.ax).rz(Math.PI / 2).s(0.02 * p.size, L3, 0.012).m
         : new Xf().t(p.x, p.y, p.z).ry(p.spin).rx(p.spin * 1.3 + p.ax).s(0.02 * p.size, L3, 0.012).m;
       R.draw('box', m, { c: p.col, u: 1, a });
+    } else if (p.kind === 'drop') {
+      // 水のつぶ：飛ぶ向きにのびる。床に落ちたら平たい水たまり
+      const a = Math.min(1, (1 - k) * 2) * 0.75;
+      if (p.stuck) R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 3.2, p.size * 0.15, p.size * 3.2).m, { c: [0.35, 0.65, 0.95], u: 1, a: a * 0.6 });
+      else {
+        const v = Math.hypot(p.vx, p.vy, p.vz) || 1;
+        R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).ry(Math.atan2(p.vx, p.vz)).rx(Math.PI / 2 - Math.atan2(p.vy, Math.hypot(p.vx, p.vz))).s(p.size, p.size * (1 + v * 0.45), p.size).m, { c: p.col, u: 1, a });
+      }
+    } else if (p.kind === 'wbub') {
+      // あわ：うすい玉（光る点はあとで足す）
+      R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 2).m, { c: [0.7, 0.9, 1], u: 1, a: 0.28 * Math.min(1, (1 - k) * 3) });
+    } else if (p.kind === 'petal') {
+      // 花びら：うすい楕円がくるくる回る。床では寝かせる
+      const a = Math.min(1, (1 - k) * 3), w = 0.075 * p.size;
+      const m = p.stuck ? new Xf().t(p.x, p.y, p.z).ry(p.ax).s(w, 0.004, w * 0.65).m
+        : new Xf().t(p.x, p.y, p.z).ry(p.spin + p.ax).rx(Math.sin(p.spin * 1.3) * 1.2).rz(Math.cos(p.spin * 0.9) * 0.8).s(w, 0.006, w * 0.65).m;
+      R.draw('sphereLo', m, { c: p.col, u: 1, a });
+    } else if (p.kind === 'heart') {
+      // ハート：カメラの方を向いた、2つの丸と下のとがり
+      const a = Math.min(1, (1 - k) * 2.5) * 0.95, h = p.size * (1 + Math.sin(p.life * 9) * 0.08);
+      const f = new Xf().t(p.x, p.y, p.z).ry(Math.atan2(cam.pos[0] - p.x, cam.pos[2] - p.z)).rz(Math.sin(p.life * 3 + p.spin) * 0.3);
+      R.draw('sphereLo', f.clone().t(-0.42 * h, 0.22 * h, 0).s(0.95 * h, 0.95 * h, 0.45 * h).m, { c: p.col, u: 1, a });
+      R.draw('sphereLo', f.clone().t(0.42 * h, 0.22 * h, 0).s(0.95 * h, 0.95 * h, 0.45 * h).m, { c: p.col, u: 1, a });
+      R.draw('box', f.clone().t(0, -0.18 * h, 0).rz(Math.PI / 4).s(0.88 * h, 0.88 * h, 0.4 * h).m, { c: p.col, u: 1, a });
+    } else if (p.kind === 'suck') {
+      R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size).m, { c: p.col, u: 1, a: Math.min(1, k * 5) * 0.9 });
+    } else if (p.kind === 'star') {
+      // 花火の星：色の玉と、うしろへのびる色の尾（光はあとで足す）
+      const w = Math.min(1, (1 - k) * 2.5);
+      R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 1.5).m, { c: p.col, u: 1, a: 0.95 * w });
+      tracerSeg(p.x, p.y, p.z, p.x - p.vx * 0.09, p.y - p.vy * 0.09, p.z - p.vz * 0.09, p.size * 0.8, { c: p.col, u: 1, a: 0.7 * w });
     } else if (p.kind !== 'spark' && p.kind !== 'pglow' && p.kind !== 'twinkle') {
       const a = (p.kind === 'gas' ? 0.42 : p.kind === 'dust' ? 0.35 : p.kind === 'smoke' ? 0.45 : 0.55) * (1 - k) * Math.min(1, k * 6 + 0.2);
       R.draw('sphere', new Xf().t(p.x, p.y, p.z).s(sz).m, { c: p.col || PCOL[p.kind] || [1, 1, 1], u: 1, a });
@@ -4054,11 +4171,33 @@ function drawParts(cam) {
       continue;
     }
     if (p.kind === 'twinkle') {
+      if (p.wait) continue;   // まだ出ていない（花火のパチパチ）
       // 金のきらきら：3本の細い光の十字が、ちかちか明るくなったり暗くなったりする
       const k = p.life / p.max, fl = Math.max(0, Math.sin(p.life * 30 + p.spin * 7)) * (1 - k), c = p.col.map((v) => v * fl), L4 = p.size * 4, W4 = p.size * 0.35;
       R.draw('box', new Xf().t(p.x, p.y, p.z).s(L4, W4, W4).m, { c, u: 1, a: 1 });
       R.draw('box', new Xf().t(p.x, p.y, p.z).s(W4, L4, W4).m, { c, u: 1, a: 1 });
       R.draw('box', new Xf().t(p.x, p.y, p.z).s(W4, W4, L4).m, { c, u: 1, a: 1 });
+      continue;
+    }
+    if (p.kind === 'star') {   // 花火の星：明るい点と、うしろへのびる短い尾
+      const k = p.life / p.max, w = (1 - k) * (k > 0.7 ? 0.6 + 0.4 * Math.sin(p.life * 40) : 1);
+      R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 0.8).m, { c: p.col.map((v) => (0.35 + v * 0.4) * w), u: 1, a: 1 });   // 明るい芯
+      R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 2.6).m, { c: p.col.map((v) => v * 0.22 * w), u: 1, a: 1 });   // まわりの光
+      continue;
+    }
+    if (p.kind === 'wbub') {   // あわの光る点
+      const k = p.life / p.max, w = 0.5 * Math.min(1, (1 - k) * 3);
+      R.draw('sphereLo', new Xf().t(p.x - p.size * 0.6, p.y + p.size * 0.7, p.z).s(p.size * 0.5).m, { c: [w, w, w], u: 1, a: 1 });
+      continue;
+    }
+    if (p.kind === 'heart') {   // ハートのまわりのうすい光
+      const k = p.life / p.max, w = 0.18 * Math.min(1, (1 - k) * 2);
+      R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 2.6).m, { c: p.col.map((v) => v * w), u: 1, a: 1 });
+      continue;
+    }
+    if (p.kind === 'suck' && p.col[0] > 0.3) {   // やみの粒のうち、紫に光るもの
+      const k = p.life / p.max;
+      R.draw('sphereLo', new Xf().t(p.x, p.y, p.z).s(p.size * 1.6).m, { c: p.col.map((v) => v * 0.5 * Math.min(1, k * 5)), u: 1, a: 1 });
       continue;
     }
     if (p.kind === 'shard') {   // こおりのかけらの小さな光

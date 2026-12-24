@@ -1584,11 +1584,11 @@ export function shopOpenTex() {
 }
 // 値札（512×256、4×4 マス）：黄色い札に黒い字の値段。prices：['300', …]
 export function shopTagsTex(prices) {
-  const W = 512, H = 256, cw = W / 4, ch = H / 4;
+  const W = 512, H = 512, cw = W / 4, ch = H / 8;   // 4×8＝32枚（main.js の makeAtlas(SM.tags, 4, 8)）
   const [c, x] = cv(W, H);
   x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
   x.textAlign = 'center'; x.textBaseline = 'middle';
-  prices.slice(0, 16).forEach((p, i) => {
+  prices.slice(0, 32).forEach((p, i) => {
     const ox = (i % 4) * cw, oy = Math.floor(i / 4) * ch;
     x.fillStyle = '#f5c518'; x.fillRect(ox + 4, oy + 4, cw - 8, ch - 8);
     x.fillStyle = '#111'; x.fillRect(ox + 4, oy + 4, cw - 8, 10);

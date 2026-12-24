@@ -1307,8 +1307,9 @@ function updateNpc(n, dt, now) {
       const dx = tgt.x - n.x, dz = tgt.z - n.z;
       const d = Math.hypot(dx, dz);
       const step = WALK_SPEED * dt;
-      // 着いた：すぐそば、または点の上にだれかが立っていて1.1m まで来た（その人に向かって押し合わない）
-      if (d <= Math.max(step, 0.2) || (d < 1.1 && standingNear(tgt.x, tgt.z, 0.7, n))) {
+      // 着いた：すぐそば、または点の上にだれかが立っていて1.1m まで来た（その人に向かって押し合わない）、
+      //  または通りすぎるだけの点のそばに、ほかの人がいる（同じ点をめざす2人が、よけ合いながらその点のまわりを回りつづけていた）
+      if (d <= Math.max(step, 0.2) || (d < 1.1 && standingNear(tgt.x, tgt.z, 0.7, n)) || (d < 1.0 && n.path.length > 1 && anyoneNear(tgt.x, tgt.z, 0.8, n))) {
         if (d <= step) { n.x = tgt.x; n.z = tgt.z; }
         n.path.shift();
         if (!n.path.length) { npcArrive(n, now); return; }
@@ -1318,7 +1319,8 @@ function updateNpc(n, dt, now) {
       let fx = dx / d, fz = dz / d;
       const [side, slow] = npcSteer(n, fx, fz, now);
       if (side) {
-        const k = Math.max(-1.2, Math.min(1.2, side)) * 0.9, vx = fx + fz * k, vz = fz - fx * k, l = Math.hypot(vx, vz);
+        // 点のすぐそばでは、よけ方を弱める（点のまわりをぐるぐる回らないように）
+        const k = Math.max(-1.2, Math.min(1.2, side)) * 0.9 * Math.min(1, d / 0.8), vx = fx + fz * k, vz = fz - fx * k, l = Math.hypot(vx, vz);
         fx = vx / l; fz = vz / l;
       }
       [n.x, n.z] = collide(n.x + fx * step * slow, n.z + fz * step * slow);
@@ -1354,19 +1356,21 @@ function updateNpc(n, dt, now) {
 //  ・行き先に着いたとき、すぐそばに人が立っていたら、となりの点まで歩いてから止まる（2回まで）
 //  ・npcStuck：歩いているのに1秒で0.35m も進めないのが2回続いたら次の点へとばし、4回続いたらその場であきらめて行き先を選び直す
 //  ボット（保菌者の walker）も同じ動き（見分けの手がかりにしない）
+// 見る先の長さは歩く速さに合わせる（同じ時間だけ先を見る。1.8m/秒のときに1.8m）
+const STEER_K = WALK_SPEED / 1.8, AHEAD = 1.8 * STEER_K;
 function npcSteer(n, fx, fz, now) {
   let side = 0, slow = 1;
   const rx = fz, rz = -fx;   // 進む向きの右
   const check = (o, moving, oyaw) => {
     const ox = o.x - n.x, oz = o.z - n.z, along = ox * fx + oz * fz;
-    if (along <= 0.05 || along > 1.8) return;
+    if (along <= 0.05 || along > AHEAD) return;
     const lat = ox * rx + oz * rz;
     if (Math.abs(lat) > 0.8) return;
-    const w = (1 - along / 1.8) * (1 - Math.abs(lat) / 0.8);
-    if (moving && Math.sin(oyaw) * fx + Math.cos(oyaw) * fz > 0.7) { if (along < 0.9) slow = Math.min(slow, 0.55 + along * 0.4); return; }
+    const w = (1 - along / AHEAD) * (1 - Math.abs(lat) / 0.8);
+    if (moving && Math.sin(oyaw) * fx + Math.cos(oyaw) * fz > 0.7) { if (along < 0.9 * STEER_K) slow = Math.min(slow, 0.55 + (along / STEER_K) * 0.4); return; }
     side += (lat > 0.06 ? -1 : 1) * w;
-    if (along < 0.7 && Math.abs(lat) < 0.45) slow = Math.min(slow, 0.5);
-    if (!moving && along < 0.9 && Math.abs(lat) < 0.5 && o.state !== undefined) o.blockedAt = now;   // 止まっている NPC が道をふさいでいる（npcMakeWay）
+    if (along < 0.7 * STEER_K && Math.abs(lat) < 0.45) slow = Math.min(slow, 0.5);
+    if (!moving && along < 0.9 * STEER_K && Math.abs(lat) < 0.5 && o.state !== undefined) o.blockedAt = now;   // 止まっている NPC が道をふさいでいる（npcMakeWay）
   };
   for (const o of G.npcs) if (o !== n && !o.rag) check(o, o.state === 'walk', o.yaw);
   for (const p of players.values()) if (p.inGame && p.alive !== false && p.char && p.walker !== n) check(p.char, !!p.char.moving, p.char.yaw);
@@ -1376,6 +1380,12 @@ function npcSteer(n, fx, fz, now) {
 function standingNear(x, z, r, self) {
   for (const o of G.npcs) if (o !== self && o.state !== 'walk' && (o.x - x) ** 2 + (o.z - z) ** 2 < r * r) return true;
   for (const p of players.values()) if (p.inGame && p.alive !== false && p.char && p.walker !== self && !p.char.moving && (p.char.x - x) ** 2 + (p.char.z - z) ** 2 < r * r) return true;
+  return false;
+}
+// そこ（半径 r）に、だれか（歩いていても）がいるか（自分 self はのぞく）
+function anyoneNear(x, z, r, self) {
+  for (const o of G.npcs) if (o !== self && !o.rag && (o.x - x) ** 2 + (o.z - z) ** 2 < r * r) return true;
+  for (const p of players.values()) if (p.inGame && p.alive !== false && p.char && p.walker !== self && (p.char.x - x) ** 2 + (p.char.z - z) ** 2 < r * r) return true;
   return false;
 }
 // 立ち止まっている NPC の前で、歩いている人が0.8秒つかえていたら、早めに歩きだして道をあける

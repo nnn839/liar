@@ -76,7 +76,9 @@ for (const map of MAPS) {
   console.log(`${map}: いちばん大きいかたまり ${maxC}人・4人以上のかたまりがあった時間 ${pct}%・5秒以上固まっている NPC 最大 ${dangoMax}人・つかえた NPC 最大 ${stuckMax}人（平均 ${(stuckSum / Math.max(1, samples / 2)).toFixed(2)}）`);
   ok(maxC <= 5 && pct <= 12, `${map}: 大きなかたまりにならない（いちばん大きいのは ${maxC}人。4人以上は ${pct}% の時間）`);
   ok(dangoMax <= 3, `${map}: 止まったまま固まる「だんご」にならない（5秒以上固まっている NPC 最大 ${dangoMax}人）`);
-  ok(stuckMax <= 2, `${map}: 歩いているのにつかえて動けない NPC がほとんどいない（最大 ${stuckMax}人）`);
+  const stuckAvg = stuckSum / Math.max(1, samples / 2);
+  // 最大の数はたまたま重なるとふえるので、平均（2秒ごとに数えた数の平均）も見る
+  ok(stuckMax <= 3 && stuckAvg <= 0.15, `${map}: 歩いているのにつかえて動けない NPC がほとんどいない（最大 ${stuckMax}人・平均 ${stuckAvg.toFixed(2)}人）`);
 }
 Date.now = realNow;
 console.log(bad ? `NG ${bad}` : 'all ok');

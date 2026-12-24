@@ -1,7 +1,7 @@
 <!DOCTYPE html><html><body style="margin:0;background:#333"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
 <script type="module">
 import { createRenderer, M4, Xf } from '/public/gl.js';
-import { drawChar, poseFor, blendPose } from '/public/chars.js';
+import { drawChar, poseFor, blendPose, GAIT_CYC } from '/public/chars.js';
 import { standDist, RULES } from '/public/shared.js';
 const R = createRenderer(document.getElementById('c'), { shadowSize: 1024, post: false });
 window.shot = (anim, times, view) => {
@@ -33,7 +33,7 @@ window.shot = (anim, times, view) => {
     }
     const fu = Math.min(1, t / 0.5);   // 飛び蹴り：0.6m の高さで押したときの弧（main.js と同じ）
     const jy = anim.a === 'jump' ? Math.max(0, 4.4 * t - 6 * t * t) : anim.a === 'flykick' ? Math.max(0, (1 - fu) * (0.6 + 0.9 * fu)) : 0;
-    const ch = { clock: t, gs: anim.gs || 0, gp: anim.gs ? t * anim.gs / (anim.a === 'run' ? 3.0 : 1.84) : 0, x: 0, y: jy, z: traj ? fz : anim.a === 'standup' ? standDist(Math.min(1, t / 0.5)) : (anim.vz || 0) * t, yaw: 0, type: anim.type || 'y', anim: anim.a, animT: t, glow: 0, butt: 1, sway: anim.sway || 0, flags: 0, id: anim.id || '', lk: anim.lk || '' };
+    const ch = { clock: t, gs: anim.gs || 0, gp: anim.gs ? t * anim.gs / (anim.a === 'run' ? GAIT_CYC.run : GAIT_CYC.walk) : 0, x: 0, y: jy, z: traj ? fz : anim.a === 'standup' ? standDist(Math.min(1, t / 0.5)) : (anim.vz || 0) * t, yaw: 0, type: anim.type || 'y', anim: anim.a, animT: t, glow: 0, butt: 1, sway: anim.sway || 0, flags: 0, id: anim.id || '', lk: anim.lk || '' };
     if (anim.over) ch.pose = Object.assign(poseFor(anim.a, t, ch), anim.over);   // 姿勢の一部を上書きして確かめる
     drawChar(R, ch, t);
     gl.disable(gl.SCISSOR_TEST);

@@ -8,7 +8,7 @@
   "opts": {
    "travel_heading": true,
    "loop_xz": true,
-   "stride": 1.6727,
+   "stride": 1.7091,
    "fps": 60,
    "center": [
     "spin"
@@ -69,15 +69,16 @@
     "rh0": 0.3,
     "lh1": 0.3,
     "rh1": 0.3,
-    "la0": 1.25,
-    "ra0": 1.25
+    "la0": 1.5,
+    "ra0": 1.5
    },
    "max_drop": 0.05,
    "pelvis_yaw": 0.045,
    "thorax_yaw": 0.085,
    "pelvis_roll": 0.025,
    "foot_lock": true,
-   "foot_x": 0.095
+   "foot_x": 0.095,
+   "bob_k": 0.72
   },
   "add": {
    "lean": 0.045,

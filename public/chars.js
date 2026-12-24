@@ -1178,6 +1178,10 @@ export function drawChar(R, ch, time, lod = 0) {
   // 監視員の銃：一人称の画面の銃と同じ麻酔銃を、胸の前に両手で構える（胴にくっつけて描くので、腕と一緒に動く）
   if (armed && ch.anim !== 'ragdoll') drawTranqGun(R, xs[13].clone().t(GUN_POS[0], GUN_POS[1], GUN_POS[2]).ry(GUN_YAW).rx(GUN_TILT).s(GUN_HOLD), detail, skin);
 }
+// ロビーのショップの棚に飾る：マネキンの頭（head：頭の骨の場所。+z が顔の前）に、帽子・装備をかぶせる
+export function drawShopShowcase(R, id, head, time = 0) { drawShopAcc(R, id, head, head, time, true); }
+export const SHOWCASE_HEAD = { side: HSIDE_K(), top: 0.238 * HEAD_K, front: 0.2 * HEAD_K };
+function HSIDE_K() { return 0.188 * HEAD_K; }
 // ---- お店で買った見た目 ----
 // 帽子・装備の素材
 const ACC = {

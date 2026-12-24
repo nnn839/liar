@@ -1,9 +1,9 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K, drawShopShowcase, SHOWCASE_HEAD } from './chars.js';
 import { createGame } from './core.js';
 import {
-  wallTex, vendHeadTex, vendCtrlTex, vendLowTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
+  wallTex, vendHeadTex, vendCtrlTex, vendLowTex, shopSignTex, pegboardTex, shopOpenTex, shopTagsTex, shopHazardTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
   backWallTex, backFloorTex, ceilTileTex, hospWallTex, hospFloorTex, partyWallTex, partyFloorTex, mosaicTex,
   hallWallTex, hallFloorTex, plasterTex, noticeTex, zoneSignTex, readyTex,
   poolFloorTex, poolWallTex, parkFloorTex, parkWallTex, atriumFloorTex,
@@ -202,6 +202,8 @@ catch (e) {
 
 // テクスチャは参加処理を止めないよう、少しずつ後から作る
 const TEX = {}, SIGN = {};
+// ロビーのショップの値札に出す品物（この順に値札の絵のマスに入る）
+const SHOP_TAGS = ['ws1', 'ws2', 'ws3', 'ws4', 'ws5', 'la6', 'la5', 'la1', 'la2', 'la4', 'la3', 'wa2', 'wa1', 'wa3'];
 const texUsers = [];   // [mat, 種類]
 function loadTextures() {
   const rep = { repeat: true };
@@ -209,6 +211,9 @@ function loadTextures() {
     ['l_signs', () => R.texture(labSignsTex())], ['l_decals', () => R.texture(labDecalTex())],   // タイトルの駐車場にも出るので先に
     // ロビーの看板（部屋に入って最初に見る所なので早めに）
     ...['lobby', 'setting', 'howto', 'tolab', 'bio', 'disinfect', 'exit', 'staff', 'wash', 'records', 'shop', 'shopscr'].map((k) => ['sign:' + k, () => R.texture(signTex(k))]),
+    // ロビーのショップ（壁に埋めこんだ売り場）
+    ['shopSign', () => R.texture(shopSignTex())], ['pegboard', () => R.texture(pegboardTex())], ['shopOpen', () => R.texture(shopOpenTex())],
+    ['shopHazard', () => R.texture(shopHazardTex())], ['shopTags', () => R.texture(shopTagsTex(SHOP_TAGS.map((id) => SHOP_BY_ID[id].price)))],
     ['f_back', () => R.texture(backFloorTex(), rep)], ['w_back', () => R.texture(backWallTex(), rep)],
     ['f_hall', () => R.texture(hallFloorTex(), rep)], ['w_hall', () => R.texture(hallWallTex(), rep)],
     ['f_hosp', () => R.texture(hospFloorTex(), rep)], ['w_hosp', () => R.texture(hospWallTex(), rep)],
@@ -3396,10 +3401,176 @@ const LMAT = {
   chair: { c: [0.44, 0.3, 0.2], s: 0.4, h: 40, r: 0.15 },
   book: useTex({ c: [1, 1, 1], s: 0.2, h: 20, r: 0.05, ns: 1, e: [0.12, 0.11, 0.09] }, 'book'),
   bookCover: { c: [0.55, 0.12, 0.1], s: 0.5, h: 40, r: 0.15 },
-  shopBody: { c: [0.62, 0.1, 0.08], s: 0.5, h: 40, r: 0.15 },
-  shopTop: { c: [0.85, 0.64, 0.1], s: 0.7, h: 60, r: 0.2 },
-  shopStripe: { c: [0.95, 0.85, 0.7], s: 0.3, h: 20 },
 };
+// ---- ロビーのショップ：西の壁に埋めこんだ売り場（2026-12-24。ユーザー：「安っぽい。壁にショップが埋め込まれている感じで。ロビーの雰囲気に合うように」）----
+//  前は壁ぎわに置いた赤い台だった。今は壁に穴をあけ（LOBBY_SHOP の z0〜z1・高さ oh）、奥行き約1.6m の小部屋に品物を並べる：
+//  真ん中は穴あきボードに5丁の麻酔銃（お店の銃の色）と値札、左の棚にロビーの帽子、右の棚に監視員の装備（マネキンの頭にかぶせる）・
+//  表彰の盾・ボンベ・段ボール。手前はステンレスのカウンター（レジの画面・呼び鈴・前のうね・足もとの黄色と黒のしま）。
+//  入口は黒い鉄の枠と黄色と黒のしま、上に少し下りた巻き上げシャッター、その上に光る看板「SHOP / SUPPLY & GEAR」。中は暖かい光（lobbyShopLight）。
+//  品物はつくるときに1回だけ描いて（drawTranqGun・drawShopShowcase を「まとめる係」に渡す）、素材ごとに1つの形にする（描く回数を増やさない）
+const SM = {
+  floor: { c: [0.15, 0.15, 0.16], s: 0.35, h: 30, r: 0.1 },
+  wall: { c: [0.2, 0.21, 0.23], s: 0.25, h: 25, r: 0.05 },
+  seam: { c: [0.12, 0.13, 0.14], s: 0.2, h: 20 },
+  ceil: { c: [0.11, 0.11, 0.12], s: 0.1, h: 10 },
+  frame: { c: [0.13, 0.14, 0.15], s: 0.9, h: 70, r: 0.35 },
+  shutter: { c: [0.6, 0.62, 0.64], s: 1.2, h: 90, r: 0.45 },
+  shutterDk: { c: [0.42, 0.44, 0.46], s: 0.9, h: 70, r: 0.3 },
+  chrome: { c: [0.8, 0.81, 0.83], s: 1.8, h: 160, r: 0.8 },
+  counter: { c: [0.23, 0.24, 0.26], s: 0.8, h: 60, r: 0.3 },
+  top: { c: [0.5, 0.52, 0.54], s: 1.5, h: 130, r: 0.6 },
+  rib: { c: [0.3, 0.31, 0.33], s: 0.9, h: 60, r: 0.3 },
+  bumper: { c: [0.05, 0.05, 0.05], s: 0.3, h: 20 },
+  shelf: { c: [0.52, 0.39, 0.25], s: 0.4, h: 30, r: 0.1 },
+  upright: { c: [0.16, 0.17, 0.19], s: 0.9, h: 70, r: 0.3 },
+  bust: { c: [0.88, 0.88, 0.86], s: 0.35, h: 25, r: 0.05 },
+  card: { c: [0.6, 0.45, 0.28], s: 0.12, h: 10 },
+  tape: { c: [0.78, 0.66, 0.42], s: 0.3, h: 20 },
+  tank: { c: [0.9, 0.74, 0.1], s: 1.0, h: 90, r: 0.3 },
+  gold: { c: [0.86, 0.62, 0.16], s: 1.5, h: 140, r: 0.7 },
+  silver: { c: [0.7, 0.72, 0.76], s: 1.5, h: 140, r: 0.7 },
+  bronze: { c: [0.62, 0.36, 0.18], s: 1.3, h: 120, r: 0.5 },
+  plaque: { c: [0.06, 0.08, 0.16], s: 0.6, h: 50, r: 0.2 },
+  led: { c: [1, 0.93, 0.8], e: [1, 0.9, 0.75], u: 1, ns: 1 },
+  mat: { c: [0.07, 0.07, 0.08], s: 0.2, h: 12 },
+  matLine: { c: [0.9, 0.7, 0.1], s: 0.3, h: 20 },
+  sign: useTex({ c: [1, 1, 1], u: 1, ns: 1 }, 'shopSign'),
+  peg: useTex({ c: [1, 1, 1], s: 0.15, h: 12, ns: 1 }, 'pegboard'),
+  hazard: useTex({ c: [1, 1, 1], s: 0.3, h: 20, ns: 1 }, 'shopHazard'),
+  scr: useTex({ c: [1, 1, 1], u: 1, ns: 1 }, 'sign:shopscr'),
+  tags: useTex({ c: [1, 1, 1], s: 0.2, h: 16, ns: 1 }, 'shopTags'),
+};
+let shopDrawN = 0;
+function buildShop(add, hw, T) {
+  const n0 = lobbyDraws.length;
+  const S = LOBBY_SHOP, zc = (S.z0 + S.z1) / 2, wd = S.z1 - S.z0;
+  const xo = -hw - T, xi = -hw, bk = S.back, dep = xo - bk, xm = (xo + bk) / 2, sx = -hw - T / 2;
+  const bat = makeBatcher(), TAG = makeAtlas(SM.tags, 4, 4);
+  const A = (mesh, xf, mat) => {
+    if (bat.ok(mat)) { if (mesh === 'box') return bat.box(xf, mat); if (TMPL[mesh]) return bat.geo(mesh, xf, mat); }
+    add(mesh, xf, mat);
+  };
+  const CAP = { draw: (mesh, m, mat) => A(mesh, { m }, mat) };   // drawTranqGun・drawShopShowcase の描くものを、まとめる係へ
+  const box = (x, y, z, w, h, d, mat) => A('box', new Xf().t(x, y, z).s(w, h, d), mat);
+  const tag = (x, y, z, id) => { const i = SHOP_TAGS.indexOf(id); if (i >= 0) TAG.quad(new Xf().t(x, y, z).ry(Math.PI / 2).s(0.13, 0.065, 1), i, false); };
+  // 小部屋：床・天井・奥の壁・横の壁（縦のつなぎ目）
+  box(xm, -0.05, zc, dep + 0.02, 0.1, wd + 0.2, SM.floor);
+  box(xm, S.top + 0.05, zc, dep + 0.02, 0.1, wd + 0.2, SM.ceil);
+  box(bk - 0.05, S.top / 2, zc, 0.1, S.top + 0.1, wd + 0.2, SM.wall);
+  for (const z of [S.z0 - 0.05, S.z1 + 0.05]) box(xm, S.top / 2, z, dep + 0.02, S.top + 0.1, 0.1, SM.wall);
+  for (const z of [S.z0 + 0.004, S.z1 - 0.004]) for (let x = bk + 0.5; x < xo - 0.1; x += 0.5) box(x, S.top / 2, z, 0.014, S.top, 0.008, SM.seam);
+  // 天井の光（手前と奥の帯）・品物を照らす小さなスポット
+  box(xo - 0.5, S.top - 0.012, zc, 0.07, 0.02, wd - 0.2, SM.led);
+  box(bk + 0.08, S.top - 0.03, zc, 0.05, 0.03, wd - 0.1, SM.led);
+  for (const dz of [-0.55, 0, 0.55]) {
+    A('cyl', new Xf().t(bk + 0.75, S.top - 0.13, zc + dz).s(0.08, 0.13, 0.08), SM.frame);
+    A('cyl', new Xf().t(bk + 0.75, S.top - 0.135, zc + dz).s(0.06, 0.01, 0.06), SM.led);
+  }
+  // 壁の穴の内がわ（左右と上）は黒い鉄の板でふさぐ（壁紙の黄色が見えないように）
+  for (const z of [S.z0 + 0.006, S.z1 - 0.006]) box(sx, S.oh / 2, z, T + 0.004, S.oh, 0.012, SM.frame);
+  box(sx, S.oh - 0.006, zc, T + 0.004, 0.012, wd, SM.frame);
+  // 巻き上げシャッター：壁の裏の巻き取り箱・左右のレール・少し下りた板と下のバー
+  box(xo - 0.17, (S.oh + S.top) / 2, zc, 0.34, S.top - S.oh + 0.02, wd, SM.shutterDk);
+  for (const z of [S.z0 + 0.035, S.z1 - 0.035]) box(sx, S.oh / 2, z, 0.08, S.oh, 0.07, SM.frame);
+  for (let i = 0; i < 4; i++) box(sx, S.oh - 0.03 - i * 0.06, zc, 0.035, 0.054, wd - 0.08, i % 2 ? SM.shutterDk : SM.shutter);
+  box(sx, S.oh - 0.27, zc, 0.07, 0.05, wd - 0.08, SM.frame);
+  for (const dz of [-0.9, 0.9]) box(sx + 0.05, S.oh - 0.3, zc + dz, 0.04, 0.03, 0.16, SM.chrome);
+  // 入口の枠（黒い鉄）と、上の黄色と黒のしま
+  for (const z of [S.z0 - 0.07, S.z1 + 0.07]) box(xi + 0.03, (S.oh + 0.14) / 2, z, 0.06, S.oh + 0.14, 0.14, SM.frame);
+  box(xi + 0.03, S.oh + 0.07, zc, 0.06, 0.14, wd + 0.28, SM.frame);
+  add('quad', new Xf().t(xi + 0.062, S.oh + 0.07, zc).ry(Math.PI / 2).s(wd + 0.2, 0.1, 1), SM.hazard);
+  // 光る看板「SHOP」と、カウンターを照らす小さなライト
+  const sy = S.oh + 0.75;
+  box(xi + 0.07, sy, zc, 0.14, 0.92, wd + 0.3, SM.frame);
+  add('quad', new Xf().t(xi + 0.142, sy, zc).ry(Math.PI / 2).s(wd + 0.18, (wd + 0.18) / 4, 1), SM.sign);
+  for (const dz of [-1.0, 0, 1.0]) {
+    box(xi + 0.12, sy - 0.5, zc + dz, 0.05, 0.08, 0.05, SM.frame);
+    A('cyl', new Xf().t(xi + 0.16, sy - 0.6, zc + dz).s(0.09, 0.08, 0.09), SM.frame);
+    A('cyl', new Xf().t(xi + 0.16, sy - 0.605, zc + dz).s(0.07, 0.01, 0.07), SM.led);
+  }
+  // カウンター：鉄の箱（前に縦のうね）・ステンレスの天板・前のゴムのへり・足もとのしま
+  const cx0 = xo + 0.05, cx1 = xi + 0.34;
+  box((cx0 + cx1) / 2, 0.49, zc, cx1 - cx0, 0.98, wd - 0.14, SM.counter);
+  for (let z = S.z0 + 0.22; z < S.z1 - 0.15; z += 0.2) box(cx1 + 0.008, 0.6, z, 0.016, 0.72, 0.05, SM.rib);
+  box((cx0 + cx1) / 2 + 0.04, 1.005, zc, cx1 - cx0 + 0.16, 0.05, wd - 0.08, SM.top);
+  box(cx1 + 0.125, 0.995, zc, 0.03, 0.06, wd - 0.08, SM.bumper);
+  add('quad', new Xf().t(cx1 + 0.018, 0.1, zc).ry(Math.PI / 2).s(wd - 0.16, 0.14, 1), SM.hazard);
+  // カウンターの上：レジの画面（品物の一覧）・呼び鈴
+  {
+    const z = S.z1 - 0.55, F = new Xf().t(xi - 0.02, 1.25, z).rz(0.35);
+    box(xi - 0.02, 1.047, z, 0.18, 0.035, 0.22, SM.frame);
+    box(xi - 0.05, 1.12, z, 0.04, 0.13, 0.05, SM.frame);
+    A('box', F.clone().s(0.035, 0.22, 0.3), SM.frame);
+    add('quad', F.clone().t(0.019, 0, 0).ry(Math.PI / 2).s(0.27, 0.19, 1), SM.scr);
+  }
+  {
+    const z = S.z0 + 0.5, x = xi + 0.05;
+    A('cyl', new Xf().t(x, 1.03, z).s(0.1, 0.014, 0.1), SM.frame);
+    A('sphere', new Xf().t(x, 1.046, z).s(0.085, 0.07, 0.085), SM.chrome);
+    A('cyl', new Xf().t(x, 1.075, z).s(0.016, 0.02, 0.016), SM.chrome);
+  }
+  // 奥の真ん中：穴あきボードに5丁の銃（お店の銃の色）と値札
+  const pz0 = S.z0 + 0.9, pz1 = S.z1 - 0.9, pzc = (pz0 + pz1) / 2, pw = pz1 - pz0;
+  add('quad', new Xf().t(bk + 0.004, 1.78, pzc).ry(Math.PI / 2).s(pw, 1.6, 1), SM.peg);
+  for (const z of [pz0 - 0.02, pz1 + 0.02]) box(bk + 0.02, 1.78, z, 0.04, 1.64, 0.04, SM.frame);
+  for (const y of [0.97, 2.59]) box(bk + 0.02, y, pzc, 0.04, 0.04, pw + 0.08, SM.frame);
+  ['ws1', 'ws2', 'ws3', 'ws4', 'ws5'].forEach((id, i) => {
+    const y = 2.34 - i * 0.29, z = pzc - 0.12;
+    for (const lz of [0.04, 0.42]) A('cyl', new Xf().t(bk + 0.1, y - 0.072, z - 0.27 + lz).rz(Math.PI / 2).s(0.014, 0.095, 0.014), SM.chrome);
+    drawTranqGun(CAP, new Xf().t(bk + 0.1, y, z - 0.27), false, id);
+    tag(bk + 0.012, y - 0.03, pz1 - 0.12, id);
+  });
+  // 左右の棚（左：ロビーの帽子、右：監視員の装備）。マネキンの頭にかぶせて、前のへりに値札
+  const H = SHOWCASE_HEAD;
+  const bust = (x, y, z, id) => {
+    A('cyl', new Xf().t(x, y, z).s(0.14, 0.016, 0.14), SM.frame);
+    A('cyl', new Xf().t(x, y + 0.016, z).s(0.08, 0.1, 0.08), SM.bust);
+    const head = new Xf().t(x, y + 0.116 + H.top * 0.92, z).ry(Math.PI / 2);
+    add('sphere', head.clone().s(H.side * 2, H.top * 2, H.front * 2), SM.bust);
+    if (id) drawShopShowcase(CAP, id, head, 0);
+  };
+  const plaque = (x, y, z, mat) => {
+    const f = new Xf().t(x, y, z).ry(Math.PI / 2).rx(-0.12);
+    A('box', f.clone().t(0, 0.12, 0).s(0.2, 0.25, 0.02), mat);
+    A('box', f.clone().t(0, 0.12, 0.011).s(0.15, 0.19, 0.006), SM.plaque);
+    A('box', f.clone().t(0, 0.15, 0.016).s(0.06, 0.06, 0.004), mat);
+  };
+  const crate = (x, y, z, w, h, d) => { box(x, y + h / 2, z, w, h, d, SM.card); box(x, y + h + 0.002, z, w + 0.004, 0.006, 0.06, SM.tape); };
+  const unit = (z0, z1, rows) => {
+    const zc2 = (z0 + z1) / 2, w = z1 - z0;
+    for (const z of [z0, z1]) box(bk + 0.36, (S.top - 0.15) / 2, z, 0.03, S.top - 0.15, 0.03, SM.upright);
+    [0.42, 1.02, 1.6, 2.15].forEach((y, r) => {
+      box(bk + 0.19, y, zc2, 0.38, 0.03, w, SM.shelf);
+      box(bk + 0.385, y - 0.012, zc2, 0.012, 0.05, w, SM.upright);
+      rows[r](y + 0.015, zc2, w);
+    });
+  };
+  const two = (a, b) => (y, z, w) => { for (const [id, dz] of [[a, -w / 4], [b, w / 4]]) { if (!id) continue; if (typeof id === 'function') id(y, z + dz); else { bust(bk + 0.2, y, z + dz, id); tag(bk + 0.397, y - 0.012, z + dz, id); } } };
+  unit(S.z0 + 0.08, S.z0 + 0.8, [
+    (y, z) => { crate(bk + 0.2, y, z - 0.15, 0.3, 0.26, 0.3); crate(bk + 0.18, y, z + 0.18, 0.26, 0.2, 0.26); crate(bk + 0.19, y + 0.2, z + 0.18, 0.22, 0.14, 0.22); },
+    two('la4', 'la3'), two('la1', 'la2'), two('la6', 'la5'),
+  ]);
+  unit(S.z1 - 0.8, S.z1 - 0.08, [
+    (y, z) => { for (const dz of [-0.24, -0.08]) A('cyl', new Xf().t(bk + 0.18, y, z + dz).s(0.13, 0.38, 0.13), SM.tank); crate(bk + 0.19, y, z + 0.2, 0.28, 0.24, 0.26); },
+    two((y, z) => { plaque(bk + 0.2, y, z - 0.05, SM.gold); plaque(bk + 0.14, y, z + 0.1, SM.silver); }, (y, z) => plaque(bk + 0.2, y, z, SM.bronze)),
+    two('wa3', (y, z) => { crate(bk + 0.2, y, z, 0.24, 0.18, 0.22); }), two('wa2', 'wa1'),
+  ]);
+  // 床にも段ボール（カウンターのうしろ）
+  crate(bk + 0.75, 0, S.z0 + 0.3, 0.4, 0.34, 0.36); crate(bk + 0.7, 0.34, S.z0 + 0.32, 0.32, 0.26, 0.3);
+  crate(bk + 0.8, 0, S.z1 - 0.32, 0.36, 0.3, 0.34);
+  // 部屋の側の床：カウンターの前のゴムマット（黄色いふち）
+  box(xi + 0.95, 0.006, zc, 0.95, 0.012, wd - 0.3, SM.mat);
+  for (const z of [S.z0 + 0.17, S.z1 - 0.17]) box(xi + 0.95, 0.008, z, 0.95, 0.014, 0.05, SM.matLine);
+  box(xi + 1.405, 0.008, zc, 0.05, 0.014, wd - 0.3, SM.matLine);
+  bat.flush((name, g, mat) => { R.addMesh('lobby:shop' + name, g); add('lobby:shop' + name, new Xf(), mat); });
+  TAG.flush((name, g, mat) => { R.addMesh('lobby:' + name, g); add('lobby:' + name, new Xf(), mat); }, 'shoptags');
+  shopDrawN = lobbyDraws.length - n0;
+}
+// ショップの中の暖かい光（ロビーで毎フレーム。品物と、カウンターの前の床を照らす）
+function lobbyShopLight(lights, cam) {
+  const S = LOBBY_SHOP, zc = (S.z0 + S.z1) / 2;
+  lights.push({ x: S.back + 0.9, y: 2.35, z: zc, r: 4.6, c: [0.9, 0.76, 0.52], d: Math.hypot(S.back - cam.pos[0], zc - cam.pos[2]) - 6 });
+}
 const lobbyDraws = [];
 (function buildLobby() {
   const add = (mesh, xf, mat) => lobbyDraws.push([mesh, xf.m, mat]);
@@ -3409,7 +3580,14 @@ const lobbyDraws = [];
   add('box', new Xf().t(0, WALL_H / 2, hd + T / 2).s(hw * 2 + T * 2, WALL_H, T), ZM.back.wall);
   add('box', new Xf().t(0, WALL_H / 2, -hd - T / 2).s(hw * 2 + T * 2, WALL_H, T), ZM.back.wall);
   add('box', new Xf().t(hw + T / 2, WALL_H / 2, 0).s(T, WALL_H, hd * 2), ZM.back.wall);
-  add('box', new Xf().t(-hw - T / 2, WALL_H / 2, 0).s(T, WALL_H, hd * 2), ZM.back.wall);
+  // 西の壁：ショップの穴（LOBBY_SHOP の z0〜z1・高さ oh）をあけて3つに分ける
+  {
+    const S = LOBBY_SHOP, x = -hw - T / 2;
+    add('box', new Xf().t(x, WALL_H / 2, (S.z0 - hd) / 2).s(T, WALL_H, S.z0 + hd), ZM.back.wall);
+    add('box', new Xf().t(x, WALL_H / 2, (S.z1 + hd) / 2).s(T, WALL_H, hd - S.z1), ZM.back.wall);
+    add('box', new Xf().t(x, (S.oh + WALL_H) / 2, (S.z0 + S.z1) / 2).s(T, WALL_H - S.oh, S.z1 - S.z0), ZM.back.wall);
+  }
+  buildShop(add, hw, T);
   for (let x = -6; x <= 6; x += 4) for (const z of [-3, 1.5]) {
     add('box', new Xf().t(x, WALL_H - 0.03, z).s(1.3, 0.06, 0.66), MAT.frame);
     add('box', new Xf().t(x, WALL_H - 0.065, z).s(1.2, 0.02, 0.56), MAT.ceilWarm);
@@ -3459,15 +3637,7 @@ const lobbyDraws = [];
       add('box', top.clone().s(0.5, 0.03, 0.36), MAT.dark);
       add('quad', top.clone().t(0, 0.02, 0).ry(Math.PI).rx(-Math.PI / 2).s(0.44, 0.31, 1), LMAT.tablet);
     } else if (b.kind === 'shop') {
-      // ショップ（西の壁ぎわのお店）：赤い台に黄色い天板、奥の壁に光る画面、上に「SHOP」の看板。部屋の中央（+x）を向く
-      const fx = b.x + b.w / 2;   // お店の前の面
-      add('box', new Xf().t(b.x + 0.12, 0.5, b.z).s(0.72, 1.0, b.d), LMAT.shopBody);
-      add('box', new Xf().t(b.x + 0.14, 1.03, b.z).s(0.8, 0.06, b.d + 0.08), LMAT.shopTop);
-      add('box', new Xf().t(fx - 0.24, 0.5, b.z).s(0.02, 0.6, b.d - 0.3), LMAT.shopStripe);
-      add('box', new Xf().t(b.x - 0.38, 1.55, b.z).s(0.12, 1.1, b.d), MAT.dark);
-      add('quad', new Xf().t(b.x - 0.315, 1.55, b.z).ry(Math.PI / 2).s(b.d - 0.16, 0.95, 1), signMat('shopscr'));
-      add('quad', new Xf().t(-LOBBY.hw + 0.008, 2.55, b.z).ry(Math.PI / 2).s(1.7, 0.85, 1), signMat('shop'));
-      for (const sz of [-1, 1]) add('cyl', new Xf().t(b.x + 0.2, 1.06, b.z + sz * 0.55).s(0.12, 0.18, 0.12), LMAT.shopTop);
+      // ショップのカウンター：buildShop で描く（ここは当たり判定だけ）
     } else if (b.kind === 'pedestal') {
       // 準備できた人数の表示台
       add('cyl', new Xf().t(b.x, 0, b.z).s(0.55, 0.9, 0.55), MAT.dark);
@@ -3477,7 +3647,7 @@ const lobbyDraws = [];
     } else propBox(add, b);
   }
   // 壁の看板
-  add('quad', new Xf().t(-hw + 0.008, 2.3, 0).ry(Math.PI / 2).s(2.0, 1.0, 1), signMat('lobby'));
+  add('quad', new Xf().t(-hw + 0.008, 2.3, 1.1).ry(Math.PI / 2).s(2.0, 1.0, 1), signMat('lobby'));   // ショップの穴の右どなり（少しはなす）
   add('quad', new Xf().t(LOBBY_PC.x - 4.1, 2.4, hd - 0.008).ry(Math.PI).s(1.5, 0.75, 1), signMat('setting'));
   add('quad', new Xf().t(LOBBY_BOOK.x, 2.2, hd - 0.008).ry(Math.PI).s(1.5, 0.75, 1), signMat('howto'));
   add('quad', new Xf().t(LOBBY_TABLET.x, 2.2, hd - 0.008).ry(Math.PI).s(1.3, 0.65, 1), signMat('records'));
@@ -4045,7 +4215,7 @@ function onMessage(m) {
       updateScreens();
       break;
     case 'lobby': S.lobby = m; renderLobby(); break;
-    case 'phase': netFlush(); if (m.phase !== 'result') { SLOW.t0 = null; SLOW.wait = null; GLANCE.clear(); if (S.finale && !S.finale.ended) { S.finale.ended = true; document.body.classList.remove('finale'); } } onPhase(m); break;
+    case 'phase': netFlush(); if (m.phase !== 'result') { slowReset(); GLANCE.clear(); if (S.finale && !S.finale.ended) { S.finale.ended = true; document.body.classList.remove('finale'); } } onPhase(m); break;
     case 'me': S.me = m.me || {}; break;
     case 'wallet': onWallet(m); break;
     case 'pts': S.lastPts = m; renderResultPts(); break;
@@ -4086,7 +4256,7 @@ function onPhase(m) {
     if (m.phase !== 'countdown' && m.phase !== 'game') stopCountdown();
     if (m.phase === 'game') { L.gameStartAt = now(); L.camPitch = m.role === 'watcher' ? 0.1 : 0.34; }   // 保菌者は少し上から見下ろす
     if (prev === 'game') L.camPitch = clamp(L.camPitch, -0.35, 0.75);
-    if (m.phase !== 'game') { S.shots = []; S.flashes = []; }
+    if (m.phase !== 'game' && m.phase !== 'result') { S.shots = []; S.flashes = []; }   // 最後の弾は結果（締めのカメラ）でも飛んで弾ける
   }
   if (m.phase === 'prep') { S.prep = m; if (prev !== 'prep' && m.inGame) showLoading(); }
   if (m.phase === 'game' && prev !== 'game' && m.inGame && !(CD.goAt && Math.abs(now() - CD.goAt) < 1500)) play('go');   // カウントダウンで予約してあれば鳴らさない
@@ -4128,7 +4298,7 @@ function onSnapMsg(m) {
     let b = NET.buf.get(a[0]);
     if (!b) NET.buf.set(a[0], (b = []));
     b.push([m.ts, a[2], a[3], a[4], a[5]]);
-    if (b.length > 30) b.shift();
+    if (b.length > 60) b.shift();   // 3秒ぶん（スローモーションのあとは少し前を描くので）
   }
   NET.q.push(m);
 }
@@ -4143,7 +4313,7 @@ function netFrame(dt) {
   NET.offS += (NET.off - NET.offS) * Math.min(1, dt * 2);
   NET.delay += (netDelayWant() - NET.delay) * Math.min(1, dt * 1.5);
   const rs = wclock(now()) - NET.offS - NET.delay;   // スローモーションの間は、描く時刻もゆっくり進む（wclock）
-  while (NET.q.length && (NET.q[0].ts <= rs || NET.q.length > 30)) onSnap(NET.q.shift());
+  while (NET.q.length && (NET.q[0].ts <= rs || NET.q.length > 60)) onSnap(NET.q.shift());
   for (const [id, b] of NET.buf) if (!S.chars.has(id) && b.length && b[b.length - 1][0] < rs - 2000) NET.buf.delete(id);
   return rs;
 }
@@ -5294,24 +5464,39 @@ function myDisplayAnim(serverCh) {
 // ---- 最後の保菌者が撃たれたときの締め：ぐっとズーム → 画角が3回切り替わる ----
 const FINALE_CUT = 1300, FINALE_MS = FINALE_CUT * 3;
 // ---- 最後の保菌者が撃たれた瞬間のスローモーション（ユーザーの希望「1秒間ほど」）----
-//  世界の時計 wclock(t)：SLOW.t0 から a ミリ秒は k 倍の速さ、そのあと b ミリ秒でなめらかに元の速さへ（全部で約1秒）。
+//  世界の時計 wclock(t)：はじめの a ミリ秒は k 倍の速さ、そのあと b ミリ秒でなめらかに元の速さへ（全部で約1.4秒）。
 //  人の動き・場所（通信の描く時刻 rs）・弾・粒・締めのカメラがこの時計で進むので、ぜんぶいっしょにゆっくりになる。
 //  始まるのは、撃たれた体が画面で倒れはじめた時（その人の動きが 'down' になった時。来なければ0.7秒で）。
-//  そのあとは SLOW_LAG だけ遅れたまま（試合はもう終わっている）。ロビー・次の試合で元に戻す
-const SLOW = { t0: null, wait: null, a: 700, b: 300, k: 0.25 };
-const SLOW_LAG = SLOW.a * (1 - SLOW.k) + (SLOW.b * (1 - SLOW.k)) / 2;
+//  スローの進み（p）は1こま最大 SLOW_CAP ミリ秒ずつ：結果画面を作るなどでスマホが一瞬止まっても、ゆっくりの所がとばない
+//  （前は時間だけで決めていて、止まった間にスローが終わってしまい「スローにならない」と言われた）。
+//  そのあとは SLOW.lag（ふつう約0.8秒）だけ遅れたまま（試合はもう終わっている）。ロビー・次の試合で元に戻す
+const SLOW = { t0: null, wait: null, a: 1000, b: 400, k: 0.3, p: 0, w: 0, t: 0, end: null, lag: 0, hist: [] };
+const SLOW_CAP = 70, SLOW_LAG = SLOW.a * (1 - SLOW.k) + (SLOW.b * (1 - SLOW.k)) / 2;
+const slowRateAt = (p) => (p < SLOW.a ? SLOW.k : p < SLOW.a + SLOW.b ? SLOW.k + ((1 - SLOW.k) * (p - SLOW.a)) / SLOW.b : 1);
+function slowStart(t) { Object.assign(SLOW, { t0: t, wait: null, p: 0, w: t, t, end: null, lag: 0, hist: [[t, t]] }); }
+function slowReset() { Object.assign(SLOW, { t0: null, wait: null, end: null, lag: 0, hist: [] }); }
+// 毎フレーム（frame のはじめ）：世界の時計を進める
+function slowStep(t) {
+  if (SLOW.t0 === null || SLOW.end !== null || t <= SLOW.t) return;
+  const dc = Math.min(t - SLOW.t, SLOW_CAP), r = slowRateAt(SLOW.p);
+  SLOW.p += dc; SLOW.w += dc * r; SLOW.t = t;
+  SLOW.hist.push([t, SLOW.w]);
+  if (SLOW.p >= SLOW.a + SLOW.b || t - SLOW.w > 2000) { SLOW.end = t; SLOW.lag = t - SLOW.w; }
+}
 function wclock(x) {
   if (SLOW.t0 === null || x <= SLOW.t0) return x;
-  const { a, b, k } = SLOW, e = x - SLOW.t0;
-  if (e <= a) return SLOW.t0 + e * k;
-  if (e <= a + b) { const u = e - a; return SLOW.t0 + a * k + k * u + ((1 - k) * u * u) / (2 * b); }
-  return x - SLOW_LAG;
+  if (SLOW.end !== null && x >= SLOW.end) return x - SLOW.lag;
+  const h = SLOW.hist, last = h[h.length - 1];
+  if (x >= last[0]) return last[1] + (x - last[0]) * slowRateAt(SLOW.p);
+  let lo = 0, hi = h.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (h[m][0] <= x) lo = m; else hi = m; }
+  return h[lo][1] + (h[hi][1] - h[lo][1]) * ((x - h[lo][0]) / Math.max(1e-6, h[hi][0] - h[lo][0]));
 }
 let lastW = 0, slowRate = 1;
 function finaleActive() { return !!(S.finale && (SLOW.wait !== null || wclock(now()) - S.finale.t0 < FINALE_MS)); }
 function startFinale(m, t) {
   S.finale = { id: m.id, t0: t, x: m.x, z: m.z, ux: m.ux || 0, uz: m.uz || 1, side: 1, ended: false };
-  SLOW.t0 = null; SLOW.wait = t + 700;   // ゆっくりにするのは、撃たれた体が画面で飛びはじめる所から（ほかの人の体は NET.delay だけ前の姿で描いている）
+  slowReset(); SLOW.wait = t + 700;   // ゆっくりにするのは、撃たれた体が画面で飛びはじめる所から（ほかの人の体は NET.delay だけ前の姿で描いている）
   document.body.classList.add('finale');
 }
 // 毎フレーム：スローモーションを始める・締めのカメラを終えて結果画面へ（スローのぶん長くなる）
@@ -5320,7 +5505,7 @@ function finaleTick(t) {
   if (!F) return;
   if (SLOW.wait !== null) {
     const ch = S.chars.get(F.id);
-    if ((ch && ch.anim === 'down') || t >= SLOW.wait) { SLOW.t0 = t; SLOW.wait = null; }
+    if ((ch && ch.anim === 'down') || t >= SLOW.wait) slowStart(t);
   }
   if (!F.ended && SLOW.wait === null && wclock(t) - F.t0 >= FINALE_MS) {
     F.ended = true;
@@ -5495,6 +5680,7 @@ function frame() {
   const t = now();
   const dt = Math.min(0.1, (t - lastFrame) / 1000);
   lastFrame = t;
+  slowStep(t);
   const wt = wclock(t), wdt = Math.max(0, Math.min(0.1, (wt - lastW) / 1000));   // 世界の時計（スローモーションの間はゆっくり）
   lastW = wt; slowRate = dt > 0 ? wdt / dt : 1;
   titleMusic(titleOn());   // タイトル画面の曲（タイトルの間だけ）
@@ -5564,6 +5750,8 @@ function frame() {
   }
   const finaleOn = finaleActive();
   if (finaleOn) cam = finaleCam(t) || cam;
+  // 確認用（テスト）：決まった場所から見る（__hl.camOv = { pos: [x, y, z], tgt: [x, y, z] }）
+  if (window.__hl && window.__hl.camOv) { const o = window.__hl.camOv, v = [o.tgt[0] - o.pos[0], o.tgt[1] - o.pos[1], o.tgt[2] - o.pos[2]], l = Math.hypot(...v) || 1; cam = { pos: o.pos, f: v.map((q) => q / l), tgt: o.tgt, d: 0 }; }
   lastCam = cam;
   // 施設の空気の音：施設の中（カウントダウン・ゲーム中）だけ流す。ロード画面・ロビー・結果では止める
   {
@@ -5681,6 +5869,7 @@ function frame() {
       }
     }
     updateShots(wt, lights, cam);
+    if (S.phase === 'lobby') lobbyShopLight(lights, cam);
     lights.sort((a, b) => a.d - b.d);
   }
 
@@ -6999,6 +7188,6 @@ renderHelp();
 requestAnimationFrame(frame);
 loadTextures();
 if (!isTouch) toast('クリックすると視点をマウスで動かせます');
-window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), parts: () => parts, slow: { SLOW, wclock, lag: SLOW_LAG }, glance: { GLANCE, glanceAt, glancePose }, muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.length])),
+window.__hl = { S, L, gunCfg: GUNCFG, game: () => localGame, kick: () => doKick(), act: () => ({ a: actionInfo(), ui: uiOpen() }), send: (o) => send(o), shoot: () => doShoot(), net: { NET, onSnapMsg, netFrame, sampleBuf, viewTs }, cam: () => lastCam, ev: (m) => onEvent(m), parts: () => parts, slow: { SLOW, wclock, lag: SLOW_LAG }, glance: { GLANCE, glanceAt, glancePose }, muted: () => isMuted(), openSet: () => openSettings(), draws: () => Object.fromEntries([...Object.entries(SCENES).map(([k, v]) => [k, v.length]), ['lobby', lobbyDraws.length], ['shop', shopDrawN]]),
   topVerts: (k) => SCENES[k].map((d) => [d[0], R.meshCount(d[0]), JSON.stringify(d[2].c || d[2].e || '')]).sort((a, b) => b[1] - a[1]).slice(0, 14),
   verts: () => Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, v.reduce((n, d) => n + R.meshCount(d[0]), 0)])) };   // 確認用（オフライン版ではゲーム処理も見られる）

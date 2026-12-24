@@ -797,8 +797,9 @@ export const LOBBY_PC = { x: -3.5, z: 5.75, ax: -3.5, az: 4.6 };
 export const LOBBY_BOOK = { x: 4.3, z: 5.55, ax: 4.3, az: 4.55 };
 // 記録のタブレット（症状の記録はロビーのここでだけ見られる）
 export const LOBBY_TABLET = { x: 6.6, z: 5.75, ax: 6.6, az: 4.75 };
-// ショップ（西の壁ぎわのお店。ポイントで品物を買う・つける）
-export const LOBBY_SHOP = { x: -8.45, z: -2.7, ax: -7.25, az: -2.7 };
+// ショップ（西の壁に埋めこんだ売り場。ポイントで品物を買う・つける）：壁に穴（z0〜z1・高さ oh）をあけ、奥（back まで）に品物の棚、
+//  手前にカウンター（当たり判定は LOBBY_BOXES の 'shop'）。top：中の天井。ax・az：カウンターの前（ここで「行動」）
+export const LOBBY_SHOP = { x: -9, z: -2.9, ax: -7.8, az: -2.9, z0: -4.45, z1: -1.35, oh: 2.6, back: -10.9, top: 2.95 };
 export const LOBBY_BOXES = [
   { x: -3.5, z: 5.75, w: 2.2, d: 0.8, h: 0.78, kind: 'desk' },
   { x: -3.5, z: 6.25, w: 4.4, d: 0.5, h: 2.3, kind: 'tvwall' },
@@ -812,7 +813,7 @@ export const LOBBY_BOXES = [
   { x: -8.4, z: 5.9, w: 1, d: 1, h: 1.2, kind: 'planter' },
   { x: 8.4, z: 5.9, w: 1, d: 1, h: 1.2, kind: 'planter' },
   { x: 0.8, z: -6.1, w: 0.9, d: 0.12, h: 1.6, kind: 'notice', face: 0 },
-  { x: -8.45, z: -2.7, w: 1.0, d: 1.7, h: 2.1, kind: 'shop' },
+  { x: -8.8, z: -2.9, w: 0.4, d: 3.1, h: 1.05, kind: 'shop' },   // ショップのカウンター（部屋にはみ出した所）
 ];
 
 // ---- 判定 ----

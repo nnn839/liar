@@ -1535,3 +1535,72 @@ export function meadowSignsTex() {
   });
   return c;
 }
+
+// ---- ロビーのショップ（西の壁に埋めこんだ売り場）の絵 ----
+// 上の光る看板（1024×256）：黒い板に黄色の「SHOP」、両はしに黄色と黒のしま
+export function shopSignTex() {
+  const W = 1024, H = 256;
+  const [c, x] = cv(W, H);
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#22272c'); g.addColorStop(1, '#14171a');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  hazard(x, 0, 0, 70, H, 22); hazard(x, W - 70, 0, 70, H, 22);
+  x.fillStyle = '#0c0e10'; x.fillRect(70, 0, 8, H); x.fillRect(W - 78, 0, 8, H);
+  x.strokeStyle = 'rgba(242,189,18,0.55)'; x.lineWidth = 4; x.strokeRect(100, 22, W - 200, H - 44);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.shadowColor = 'rgba(242,189,18,0.6)'; x.shadowBlur = 18;
+  x.fillStyle = '#f2bd12'; x.font = `900 132px ${FONT}`; x.fillText('SHOP', W / 2, 108);
+  x.shadowBlur = 0;
+  x.fillStyle = '#ffffff'; x.font = `800 34px ${FONT}`; x.fillText('SUPPLY  &  GEAR', W / 2, 196);
+  x.fillStyle = '#d8382a'; x.beginPath(); x.arc(W / 2 - 190, 196, 8, 0, Math.PI * 2); x.arc(W / 2 + 190, 196, 8, 0, Math.PI * 2); x.fill();
+  noise(x, W, H, 8);
+  return c;
+}
+// 奥の壁の穴あきボード（512×512）
+export function pegboardTex() {
+  const W = 512, H = 512;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#cdb48b'; x.fillRect(0, 0, W, H);
+  noise(x, W, H, 14);
+  for (let gy = 16; gy < H; gy += 32) for (let gx = 16; gx < W; gx += 32) {
+    x.fillStyle = 'rgba(255,255,255,0.35)'; x.beginPath(); x.arc(gx + 1, gy + 1.5, 5.5, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#2a2116'; x.beginPath(); x.arc(gx, gy, 4.8, 0, Math.PI * 2); x.fill();
+  }
+  x.strokeStyle = 'rgba(60,45,25,0.5)'; x.lineWidth = 6; x.strokeRect(0, 0, W, H);
+  return c;
+}
+// 中につるした「OPEN」のネオン（256×112）：黒い板に赤いネオンの字
+export function shopOpenTex() {
+  const W = 256, H = 112;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#08090a'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = '#2a2d30'; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `900 70px ${FONT}`;
+  x.shadowColor = '#ff2a55'; x.shadowBlur = 22;
+  x.strokeStyle = '#ff4a6e'; x.lineWidth = 7; x.strokeText('OPEN', W / 2, H / 2 + 3);
+  x.shadowBlur = 6; x.strokeStyle = '#ffd0da'; x.lineWidth = 2.5; x.strokeText('OPEN', W / 2, H / 2 + 3);
+  return c;
+}
+// 値札（512×256、4×4 マス）：黄色い札に黒い字の値段。prices：['300', …]
+export function shopTagsTex(prices) {
+  const W = 512, H = 256, cw = W / 4, ch = H / 4;
+  const [c, x] = cv(W, H);
+  x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  prices.slice(0, 16).forEach((p, i) => {
+    const ox = (i % 4) * cw, oy = Math.floor(i / 4) * ch;
+    x.fillStyle = '#f5c518'; x.fillRect(ox + 4, oy + 4, cw - 8, ch - 8);
+    x.fillStyle = '#111'; x.fillRect(ox + 4, oy + 4, cw - 8, 10);
+    x.font = `900 30px ${FONT}`; x.fillText(String(p), ox + cw / 2 - 12, oy + ch / 2 + 6);
+    x.font = `800 15px ${FONT}`; x.fillText('PT', ox + cw / 2 + 38, oy + ch / 2 + 10);
+  });
+  return c;
+}
+// 黄色と黒のしま（1024×44。カウンターの下・入口の上の枠）
+export function shopHazardTex() {
+  const [c, x] = cv(1024, 44);
+  hazard(x, 0, 0, 1024, 44, 16);
+  noise(x, 1024, 44, 10);
+  return c;
+}

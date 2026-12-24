@@ -225,7 +225,14 @@
     同じ財布からはいつも同じ結果）。ショップの銃の絵を押すと音（`.siPrev.snd`）、右下に弾の色（`.siFx`）、名前の下に `sub`（「ほのおの弾」など）。
     見た目：スナップショットの12番目 `lk`（ロビー：帽子、試合：監視員だけ 'wa.ws'。**保菌者の物は試合で送らない**＝見分けの手がかりにしない）。
     chars.js の `drawShopAcc()`・`GUN_SKINS`（`drawTranqGun(…, skin)`）、弾は main.js の `SHOT_PAL`（サーバーの `shot` の `g`＝銃）。称号は頭の上の名前の上と結果画面（`ti`）。
-  - お店はロビーの `LOBBY_SHOP`（赤い台・看板 'shop'・画面 'shopscr'）で「行動」→ `openShop()`。品物の絵は portrait.js の `shopPortrait(cat, id)`（銃の色は銃だけ）。
+  - お店はロビーの `LOBBY_SHOP` で「行動」→ `openShop()`。品物の絵は portrait.js の `shopPortrait(cat, id)`（銃の色は銃だけ）。
+    **売り場は西の壁に埋めこんである**（2026-12-24。ユーザー：「安っぽい。壁にショップが埋め込まれている感じで。ロビーの雰囲気に合うように」。前は壁ぎわの赤い台）：
+    main.js の `buildShop()`（素材 `SM`）。西の壁に穴（`LOBBY_SHOP` の z0〜z1・高さ oh）をあけて3つの箱に分け、奥（back）まで約1.6m の小部屋：
+    真ん中は穴あきボード（tex.js の `pegboardTex`）に5丁の銃（`drawTranqGun`）、左の棚にロビーの帽子・右の棚に監視員の装備（マネキンの頭に chars.js の
+    `drawShopShowcase`）・盾・ボンベ・段ボール、値札（`shopTagsTex`。並びは `SHOP_TAGS`）。手前はステンレスのカウンター（レジの画面 'shopscr'・呼び鈴・
+    足もとの黄色と黒のしま `shopHazardTex`）、少し下りた巻き上げシャッター、黒い鉄の枠、光る看板（`shopSignTex`「SHOP / SUPPLY & GEAR」）、床のゴムマット。
+    中の暖かい光は `lobbyShopLight()`。品物はつくるときに1回だけ描いて「まとめる係」（`makeBatcher`）に渡す（ショップで描く回数 約70。`__hl.draws().shop`）。
+    当たり判定は LOBBY_BOXES の 'shop'（カウンターの部屋側だけ）。LOBBY の看板は z＝1.1 へ動かした。確認用の決まったカメラ `__hl.camOv = { pos, tgt }`。
   - テスト：`dev/tests/pointstest.mjs`（サーバーなし）・`dev/tests/shopui.py`（3100）。テスト用 `__hl.send(メッセージ)`・`__hl.shoot()`。
 
 ## ユーザーが決めた仕様（変えるときは確認する）
@@ -236,11 +243,14 @@
 - 撃たれた保菌者はキックされたときのように吹っ飛んで、あおむけに倒れたまま。
   最後の保菌者が撃たれたら、締めのカメラ（ズーム → 3回画角が切り替わる、約4秒）のあとに結果画面。
   **スローモーション**（2026-12-24。ユーザー：「最後のひとりがやられた時は、1秒間ほどスローモーションに」）：main.js の世界の時計 `wclock(t)`（`SLOW`：
-  撃たれた体が画面で倒れはじめた時（その人の anim が 'down' になった時。来なければ0.7秒で。`finaleTick()`）から 0.7秒は 1/4 の速さ → 0.3秒でなめらかに元の速さ。
-  そのあとは `SLOW_LAG`（約0.64秒）遅れたまま。ロビー・次の試合で元にもどす）。人の動き（`animT`・`clock`）・場所（`netFrame` の描く時刻 rs）・
+  撃たれた体が画面で倒れはじめた時（その人の anim が 'down' になった時。来なければ0.7秒で。`finaleTick()` → `slowStart()`）から、
+  スローの進み `SLOW.p` の1秒は 0.3倍の速さ → 0.4秒でなめらかに元の速さ。**進みは1こま最大 `SLOW_CAP`＝70ミリ秒**（`slowStep()`。前は時間だけで決めていて、
+  結果画面を作るなどでスマホが一瞬止まる間にスローが終わり、ユーザーに「スローモーションが適用されない」と言われた）。世界の時計は1こまごとの記録 `SLOW.hist` から出す。
+  そのあとは `SLOW.lag`（ふつう約0.8秒。2秒まで）遅れたまま。ロビー・次の試合で元にもどす `slowReset()`）。通信の記録 `NET.buf` は3秒ぶん（60）。人の動き（`animT`・`clock`）・場所（`netFrame` の描く時刻 rs）・
   弾（`updateShots`・`drawShots`・`shotFire`）・粒（`updateParts` の `wdt`）・締めのカメラ（`finaleCam`・`finaleActive`）がこの時計で進む。
   締めのカメラはスローのぶん長い（`finaleTick` が `wclock(t) - F.t0 >= FINALE_MS` で結果画面へ）。スローの間に弾けた音は低く（`slowRate`）。
-  テスト：`dev/tests/slowmo.py`（3100）。テスト用 `__hl.slow`。
+  最後の弾は結果（締めのカメラ）でも飛んで弾ける（場面が 'result' になっても `S.shots` を消さない）。
+  テスト：`dev/tests/slowmo.py`（3100・オフライン）・`dev/tests/slowmo_online.py`（3100・ネットの試合。保菌者はテスト用クライアント `hzclient.mjs`）。テスト用 `__hl.slow`。
 - 口悪：押すたびに1回。片手＝小さめの「Shut up!」（`curse_soft.mp3`）、両手＝「Fuck you!」（`curse.mp3`）。
 - 記録はロビーのタブレットからだけ見られる。ロビーの電光掲示板に準備・監視員希望を出す。
 - 開くとまずタイトル画面（OUTLIER のタイトル風）：左に「LIAR」（I だけ赤）と番号つきメニュー、右に3Dの保菌者。
@@ -357,6 +367,12 @@
 - キャラの id は 'c1a2b3c4' のような文字。数の計算に使うときは chars.js の `idNum()` を通す（そのまま掛けると NaN になり、
   我慢中の人・酔っぱらいの人が消えていた）。
 - 点呼（Hey!）から NPC が敬礼するまで 0.5 秒（`RULES.npcSaluteDelay`。前は 0.4 秒で、人が少し遅れると目立ちすぎた）。
+- **NPC が「だんご」にならない**（2026-12-24。ユーザー：「NPC 達がだんごになる現象をやめさせたい」。スクショでは出入り口・柱のそばに4〜6人が固まっていた）：
+  前は行き先の点へまっすぐ歩くだけで人をよけず、押し合い（`separateBodies`）で止まり、狭い所・止まっている人のまわりにつかえていた。core.js：
+  `npcSteer()`（前1.8m・左右0.8m の人をよける。前から来る人・止まっている人は、相手が右なら左へ・真ん前なら右へ。同じ向きの人は後ろにつく）、
+  点の上にだれかが立っていたら1.1m 手前で着いたことに（`standingNear()`）、行き先のそばに人が立っていたら となりの点まで歩いてから止まる（`npcArrive` の spread、2回まで）、
+  `npcStuck()`（1秒で0.35m も進めないのが2回で次の点へ・4回であきらめて選び直す）、`npcMakeWay()`（止まっている NPC の前で人が0.8秒つかえたら、早めに歩きだす）。
+  ボットの保菌者（walker）も同じ（見分けの手がかりにしない）。テスト：`dev/tests/crowdtest.mjs`（3つのマップを2分ずつ。前は5秒以上固まる NPC が最大10人・つかえた NPC 平均約5人 → 今は1人以下）。
 - **ちらっと見る**（2026-12-24。ユーザー：「よく見ればちょっとだけ見ているくらいにする」）：保菌者の症状の音（main.js の `GLANCE_SND`。半径 m）・暴発があると、
   近くの人の半分くらいが 0.35〜1秒遅れて、首を音の方へ向きの4〜6割（0.5ラジアンまで）向け、1〜2秒でもどす（`glanceAt()`・`glancePose()`。`GLANCE`）。
   ブラウザだけで決める（人の id と音の場所から決めるので、どの端末でもだいたい同じ）。音を出した本人（0.9m 以内）・監視員・自分はしない。
@@ -414,10 +430,11 @@ node dev/tests/standtest.mjs   # 席から立ち上がる（NPC・ボットが0.
 node dev/tests/lagtest.mjs     # ラグ補正（撃つ・蹴るは画面に映っていた場所で当たる。0.5秒より前は使わない）・ts・ping
 node dev/tests/pointstest.mjs  # ポイント（生きのこり100%・撃破50%・監視員の勝ち負け・練習3割）・財布の署名・買う／つける・引きつぎ
 node dev/tests/npckick.mjs     # キックで NPC も吹っ飛ぶ（向き・壁・押されない・起き上がって歩く・座っていた NPC・飛び蹴り・監視員には当たらない）
+node dev/tests/crowdtest.mjs   # NPC が「だんご」にならない（3つのマップ。大きなかたまり・5秒以上固まる NPC・つかえて動けない NPC）。約3分かかる
 ```
 サーバーを使うもの：
 - `PORT=3100 node server.mjs --no-open`（1部屋モード。`srvtest.mjs` は前のテストの試合が残っていると失敗するので、その前に立ち上げ直す）→ `srvtest.mjs`・`fulltest.mjs`・`uicheck.py`・`phone2.py`・
-  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`・`claplink.py`・`slowmo.py`（`public/offline.html` を使う。
+  `sndtest_online.py`・`a2hs.py`・`offline.py`／`finale2.py`・`touchstuck.py`・`mutetest.py`・`interp.py`・`shopui.py`・`claplink.py`・`slowmo.py`・`slowmo_online.py`（立ち上げ直してから。テスト用の保菌者 `hzclient.mjs` を自分で動かす）（`public/offline.html` を使う。
   `touchstuck.py` は指を離した知らせが来なかった時・指の番号の使い回しのあとも視点とスティックが動くか）
 - `PORT=3200 node server.mjs --rooms`（部屋番号モード）→ `roomstest.py`・`practiceui.py`
   （同じサーバーを使い回すと前の部屋が残るので、テストの前に立ち上げ直す）

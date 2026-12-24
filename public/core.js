@@ -1301,19 +1301,32 @@ function updateNpc(n, dt, now) {
       if (now > n.nextLook && n.goal.type === 'node') {
         n.state = 'look'; n.timer = now + rand(2000, 3000); n.nextLook = now + rand(8000, 15000); n.anim = 'look'; return;
       }
+      if (npcStuck(n, now)) return;
       const tgt = NODES[n.path[0]];
       const dx = tgt.x - n.x, dz = tgt.z - n.z;
       const d = Math.hypot(dx, dz);
       const step = WALK_SPEED * dt;
-      if (d <= step) { n.x = tgt.x; n.z = tgt.z; n.path.shift(); }
-      else { n.x += (dx / d) * step; n.z += (dz / d) * step; }
-      const want = Math.atan2(dx, dz);
-      n.yaw += angleDiff(want, n.yaw) * Math.min(1, dt * 8);
+      // 着いた：すぐそば、または点の上にだれかが立っていて1.1m まで来た（その人に向かって押し合わない）
+      if (d <= Math.max(step, 0.2) || (d < 1.1 && standingNear(tgt.x, tgt.z, 0.7, n))) {
+        if (d <= step) { n.x = tgt.x; n.z = tgt.z; }
+        n.path.shift();
+        if (!n.path.length) { npcArrive(n, now); return; }
+        break;
+      }
+      // 前にいる人をよける（npcSteer）。壁にはめりこまない
+      let fx = dx / d, fz = dz / d;
+      const [side, slow] = npcSteer(n, fx, fz, now);
+      if (side) {
+        const k = Math.max(-1.2, Math.min(1.2, side)) * 0.9, vx = fx + fz * k, vz = fz - fx * k, l = Math.hypot(vx, vz);
+        fx = vx / l; fz = vz / l;
+      }
+      [n.x, n.z] = collide(n.x + fx * step * slow, n.z + fz * step * slow);
+      n.yaw += angleDiff(Math.atan2(fx, fz), n.yaw) * Math.min(1, dt * 8);
       n.anim = 'walk';
       break;
     }
-    case 'look': n.anim = 'look'; if (now > n.timer) { if (n.path.length) n.state = 'walk'; else npcNewGoal(n); } break;
-    case 'idle': n.anim = 'idle'; if (now > n.timer) npcNewGoal(n); break;
+    case 'look': n.anim = 'look'; if (now > n.timer || npcMakeWay(n, dt, now)) { if (n.path.length) n.state = 'walk'; else npcNewGoal(n); } break;
+    case 'idle': n.anim = 'idle'; if (now > n.timer || npcMakeWay(n, dt, now)) npcNewGoal(n); break;
     case 'sit': n.anim = 'sit'; if (now > n.timer) npcStandUp(n, now); break;
     case 'standup': {
       // 席から立ち上がる（STAND.time 秒。プレイヤーと同じ）：体を席から前へ。終わったら席の前の点まで歩いてから次へ
@@ -1330,6 +1343,62 @@ function updateNpc(n, dt, now) {
     case 'vend': n.anim = 'drink'; if (now > n.timer) { n.state = 'idle'; n.timer = now + 500; } break;
     default: n.state = 'idle'; break;
   }
+}
+// ---- NPC が「だんご」にならないように（2026-12-24。ユーザー：「NPC 達がだんごになる現象をやめさせたい」）----
+//  前は、行き先の点へまっすぐ歩くだけで人をよけず、押し合い（separateBodies）で止まってしまい、狭い所・止まっている人のまわりに
+//  何人もつかえて固まっていた。
+//  ・npcSteer：進む向きの前 1.8m・左右 0.8m にいる人をよける（前から来る人・止まっている人。相手が右なら左へ、真ん前なら右へ）。
+//    同じ向きに歩いている人はよけずに、近いと少しゆっくり後ろにつく
+//  ・点の上にだれかが立っていたら、その手前（1.1m）で着いたことにする
+//  ・行き先に着いたとき、すぐそばに人が立っていたら、となりの点まで歩いてから止まる（2回まで）
+//  ・npcStuck：歩いているのに1秒で0.35m も進めないのが2回続いたら次の点へとばし、4回続いたらその場であきらめて行き先を選び直す
+//  ボット（保菌者の walker）も同じ動き（見分けの手がかりにしない）
+function npcSteer(n, fx, fz, now) {
+  let side = 0, slow = 1;
+  const rx = fz, rz = -fx;   // 進む向きの右
+  const check = (o, moving, oyaw) => {
+    const ox = o.x - n.x, oz = o.z - n.z, along = ox * fx + oz * fz;
+    if (along <= 0.05 || along > 1.8) return;
+    const lat = ox * rx + oz * rz;
+    if (Math.abs(lat) > 0.8) return;
+    const w = (1 - along / 1.8) * (1 - Math.abs(lat) / 0.8);
+    if (moving && Math.sin(oyaw) * fx + Math.cos(oyaw) * fz > 0.7) { if (along < 0.9) slow = Math.min(slow, 0.55 + along * 0.4); return; }
+    side += (lat > 0.06 ? -1 : 1) * w;
+    if (along < 0.7 && Math.abs(lat) < 0.45) slow = Math.min(slow, 0.5);
+    if (!moving && along < 0.9 && Math.abs(lat) < 0.5 && o.state !== undefined) o.blockedAt = now;   // 止まっている NPC が道をふさいでいる（npcMakeWay）
+  };
+  for (const o of G.npcs) if (o !== n && !o.rag) check(o, o.state === 'walk', o.yaw);
+  for (const p of players.values()) if (p.inGame && p.alive !== false && p.char && p.walker !== n) check(p.char, !!p.char.moving, p.char.yaw);
+  return [side * 1.6, slow];
+}
+// そこ（半径 r）に、止まっている人がいるか（自分 self はのぞく）
+function standingNear(x, z, r, self) {
+  for (const o of G.npcs) if (o !== self && o.state !== 'walk' && (o.x - x) ** 2 + (o.z - z) ** 2 < r * r) return true;
+  for (const p of players.values()) if (p.inGame && p.alive !== false && p.char && p.walker !== self && !p.char.moving && (p.char.x - x) ** 2 + (p.char.z - z) ** 2 < r * r) return true;
+  return false;
+}
+// 立ち止まっている NPC の前で、歩いている人が0.8秒つかえていたら、早めに歩きだして道をあける
+function npcMakeWay(n, dt, now) {
+  if (n.blockedAt && now - n.blockedAt < 300) n.blockT = (n.blockT || 0) + dt; else n.blockT = 0;
+  if (n.blockT < 0.8) return false;
+  n.blockT = 0; n.blockedAt = 0;
+  return true;
+}
+function npcStuck(n, now) {
+  if (n.prog && now - n.prog.t < 1000) return false;
+  const moved = n.prog ? Math.hypot(n.x - n.prog.x, n.z - n.prog.z) : 1;
+  n.stuck = moved < 0.35 ? (n.stuck || 0) + 1 : 0;
+  n.prog = { x: n.x, z: n.z, t: now };
+  if (n.stuck >= 4) {   // あきらめて、その場で止まってから行き先を選び直す
+    if (n.goal && n.goal.type === 'seat' && G.seatTaken.get(n.goal.seat) === n.id) G.seatTaken.delete(n.goal.seat);
+    n.path = []; n.goal = { type: 'done' }; n.state = 'look'; n.anim = 'look'; n.timer = now + rand(800, 1800); n.stuck = 0;
+    return true;
+  }
+  if (n.stuck >= 2 && n.path.length > 1) {   // 次の点へとばす（壁ごしでなければ）
+    const b = NODES[n.path[1]];
+    if (!segmentBlocked(n.x, n.z, b.x, b.z, 0)) n.path.shift();
+  }
+  return false;
 }
 function npcArrive(n, now) {
   const g = n.goal || { type: 'node' };
@@ -1348,6 +1417,11 @@ function npcArrive(n, now) {
     if (n.bot) { n.bot.char.x = n.x; n.bot.char.z = n.z; onVend(n.bot, now); }
     else emitSound('vend', n.x, n.z, { id: n.id });
   } else {
+    // すぐそばに人が立っていたら、となりの点まで歩いてから止まる（かたまらないように。2回まで）
+    if (g.type === 'node' && (g.spread || 0) < 2 && standingNear(n.x, n.z, 1.0, n)) {
+      const here = nearestNode(n.x, n.z), adj = (NODES[here] ? NODES[here].adj : []).filter((j) => j < GRID_COUNT && !NODES[j].dead && !standingNear(NODES[j].x, NODES[j].z, 1.2, n));
+      if (adj.length) { n.path = [adj[Math.floor(Math.random() * adj.length)]]; n.goal = { type: 'node', spread: (g.spread || 0) + 1 }; n.state = 'walk'; return; }
+    }
     n.state = 'look'; n.timer = now + rand(2000, 3000); n.nextLook = now + rand(8000, 15000);
     n.goal = { type: 'done' };
     n.path = [];

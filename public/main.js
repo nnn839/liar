@@ -1,6 +1,6 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K, drawShopShowcase, SHOWCASE_HEAD, RF, setMotionCubic } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, gunMuzzle, gunExtent, GAIT_CYC, SIT_TURN, sitFwd, BODY_K, drawShopShowcase, SHOWCASE_HEAD, RF, setMotionCubic } from './chars.js';
 import { createGame } from './core.js';
 import {
   wallTex, vendHeadTex, vendCtrlTex, vendLowTex, shopSignTex, pegboardTex, shopOpenTex, shopTagsTex, shopHazardTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
@@ -3514,16 +3514,18 @@ function buildShop(add, hw, T) {
     A('cyl', new Xf().t(x, 1.075, z).s(0.016, 0.02, 0.016), SM.chrome);
   }
   // 奥の真ん中：穴あきボードに10丁の銃（2列×5段。お店の銃の色）と、銃の下の値札
-  const pz0 = S.z0 + 0.92, pz1 = S.z1 - 0.92, pzc = (pz0 + pz1) / 2, pw = pz1 - pz0, GK = 0.62, cw = pw / 2;
+  const pz0 = S.z0 + 0.92, pz1 = S.z1 - 0.92, pzc = (pz0 + pz1) / 2, pw = pz1 - pz0, cw = pw / 2;
+  // 銃は形ごとに長さがちがうので、いちばん長い銃が1列に入る大きさ GK にそろえ、1丁ずつ列のまん中に置く（gunExtent）
+  const GK = Math.min(0.62, (cw - 0.05) / Math.max(...SHOP_GUNS.map((id) => { const e = gunExtent(id); return e[1] - e[0]; })));
   add('quad', new Xf().t(bk + 0.004, 1.78, pzc).ry(Math.PI / 2).s(pw, 1.6, 1), SM.peg);
   for (const z of [pz0 - 0.02, pz1 + 0.02]) box(bk + 0.02, 1.78, z, 0.04, 1.64, 0.04, SM.frame);
   for (const y of [0.97, 2.59]) box(bk + 0.02, y, pzc, 0.04, 0.04, pw + 0.08, SM.frame);
   box(bk + 0.015, 1.78, pzc, 0.02, 1.6, 0.02, SM.frame);   // 2列の間の細い仕切り
   SHOP_GUNS.forEach((id, i) => {
-    const col = i % 2, y = 2.4 - Math.floor(i / 2) * 0.3, z = pz0 + col * cw + 0.07;
-    for (const lz of [0.03, 0.27]) A('cyl', new Xf().t(bk + 0.075, y - 0.048, z + lz).rz(Math.PI / 2).s(0.012, 0.07, 0.012), SM.chrome);
-    drawTranqGun(CAP, new Xf().t(bk + 0.075, y, z).s(GK), false, id);
-    tag(bk + 0.012, y - 0.105, z + 0.16, id, 0.8);   // 値札は銃の下
+    const e = gunExtent(id), col = i % 2, y = 2.4 - Math.floor(i / 2) * 0.3, z = pz0 + col * cw + cw / 2 - ((e[0] + e[1]) / 2) * GK;
+    for (const lz of [0.05, 0.45]) A('cyl', new Xf().t(bk + 0.075, y - 0.078 * GK, z + lz * GK).rz(Math.PI / 2).s(0.012, 0.07, 0.012), SM.chrome);
+    drawTranqGun(CAP, new Xf().t(bk + 0.075, y, z).s(GK), true, id);   // 細かい部品まで（1回だけ描いてまとめる）
+    tag(bk + 0.012, y - 0.105, z + 0.25 * GK, id, 0.8);   // 値札は銃の下
   });
   // 左右の棚（左：ロビーの帽子、右：監視員の装備）。マネキンの頭にかぶせて、前のへりに値札
   const H = SHOWCASE_HEAD;
@@ -5895,7 +5897,7 @@ function drawViewGun(cam, t, dt) {
   R.clearDepth();
   drawTranqGun(R, g, true, S.wallet && S.wallet.e.ws);   // 銃の色（お店）
   // 銃口の位置（弾の線はここから出す）
-  const mz = g.clone().t(0, 0, GUN_MUZZLE).m;
+  const mz = g.clone().t(0, 0, gunMuzzle(S.wallet && S.wallet.e.ws)).m;   // 銃の形ごとの銃口
   L.muzzle = [mz[12], mz[13], mz[14]];
 }
 

@@ -10,7 +10,7 @@ async def main():
         errs=[]; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type=='error' else None)
         await pg.goto('http://127.0.0.1:3300/dev/tests/pose.html'); await pg.wait_for_function('window.ready', timeout=10000)
         for j in jobs:
-            await pg.evaluate(f"window.shot({json.dumps({'a': j['a'], 'type': j.get('type','y'), 'gs': j.get('gs',0), 'sway': j.get('sway',0), 'id': j.get('id',''), 'over': j.get('over'), 'traj': j.get('traj'), 'vz': j.get('vz')})}, {json.dumps(j['t'])}, {json.dumps(j.get('view','front'))})")
+            await pg.evaluate(f"window.shot({json.dumps({'a': j['a'], 'type': j.get('type','y'), 'gs': j.get('gs',0), 'sway': j.get('sway',0), 'id': j.get('id',''), 'over': j.get('over'), 'traj': j.get('traj'), 'vz': j.get('vz'), 'lk': j.get('lk', '')})}, {json.dumps(j['t'])}, {json.dumps(j.get('view','front'))})")
             await pg.screenshot(path=j['out'])
         print('errors', errs)
         await b.close()

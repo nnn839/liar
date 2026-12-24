@@ -1486,40 +1486,277 @@ export const GUN_SKINS = {
     orange: { c: [0.45, 0.1, 0.85], e: [0.55, 0.12, 1.0], s: 0.5, h: 40 }, metal: { c: [0.14, 0.12, 0.17], s: 0.9, h: 90, r: 0.3 },
     teal: { c: [0.5, 0.15, 0.95], e: [0.6, 0.15, 1.1], s: 0.4, h: 30 }, red: { c: [0.5, 0.15, 0.95], e: [0.6, 0.15, 1.1] } }),   // シャドウ
 };
-export const GUN_MUZZLE = 0.68;   // 銃口（後ろの端から）
+export const GUN_MUZZLE = 0.68;   // 銃口（後ろの端から）。お店の銃は形ごとにちがう（gunMuzzle）
+// 銃の形（2026-12-24。ユーザー：「銃はそれぞれ見た目が変わるようにして欲しい」）：色だけでなく、銃ごとに部品と形を変える。
+//  noBarrel＝ふつうの銃身・銃口を描かない、noTop＝上の細い筒を描かない、noPad＝左の灰色のパッドを描かない、mz＝銃口の z。
+//  右手のにぎり（z 0.06 の下）と左手（z 0.32 の下 GRIP_PT・FORE_PT）の所はあけておく（アクアのポンプ・ミリタリーの前のにぎりは左手で持つ）。
+//  full=false（遠く）は大きな形だけ描く（遠くから見ても形のちがいがわかるように）。
+const GX = {
+  copper: { c: [0.78, 0.42, 0.2], s: 1.5, h: 140, r: 0.6 },
+  brass: { c: [0.85, 0.66, 0.3], s: 1.4, h: 130, r: 0.6 },
+  white: { c: [0.93, 0.94, 0.95], s: 0.7, h: 50 },
+  cream: { c: [0.98, 0.94, 0.9], s: 0.5, h: 40 },
+  rail: { c: [0.06, 0.065, 0.06], s: 0.5, h: 40 },
+  yellow: { c: [0.95, 0.75, 0.1], s: 0.4, h: 30 },
+  redDot: { c: [1, 0.15, 0.1], e: [1.6, 0.15, 0.1], s: 0, h: 8 },
+  flame: { c: [1, 0.55, 0.15], e: [1.5, 0.55, 0.1], s: 0, h: 8 },
+  pilot: { c: [0.3, 0.55, 1], e: [0.25, 0.55, 1.4], s: 0, h: 8 },
+  fuel: { c: [0.72, 0.06, 0.04], s: 1.1, h: 100, r: 0.3 },
+  gauge: { c: [0.96, 0.96, 0.92], s: 0.3, h: 20 },
+  needle: { c: [0.9, 0.1, 0.08], s: 0.2, h: 10 },
+  zap: { c: [0.55, 0.85, 1], e: [0.6, 1.1, 1.6], s: 0.3, h: 20 },
+  capsule: { c: [0.45, 0.85, 1], e: [0.15, 0.45, 0.7], s: 2, h: 200, r: 1 },
+  ice: { c: [0.75, 0.92, 1], e: [0.08, 0.16, 0.22], s: 2.2, h: 220, r: 1.1 },
+  neonP: { c: [1, 0.25, 0.78], e: [1.3, 0.2, 0.9], s: 0.4, h: 30 },
+  neonC: { c: [0.25, 0.95, 1], e: [0.3, 1.2, 1.5], s: 0.4, h: 30 },
+  gem: { c: [0.85, 0.05, 0.12], e: [0.25, 0, 0.04], s: 2.4, h: 240, r: 1 },
+  gemB: { c: [0.1, 0.3, 0.95], e: [0, 0.05, 0.25], s: 2.4, h: 240, r: 1 },
+  velvet: { c: [0.42, 0.04, 0.08], s: 0.15, h: 10 },
+  water: { c: [0.35, 0.75, 1], e: [0.06, 0.2, 0.32], s: 2.2, h: 220, r: 1.0 },
+  waterDk: { c: [0.1, 0.42, 0.85], e: [0.02, 0.1, 0.22], s: 2, h: 200, r: 0.9 },
+  aquaOr: { c: [1, 0.55, 0.1], s: 0.8, h: 60 },
+  bark: { c: [0.22, 0.13, 0.09], s: 0.15, h: 10 },
+  petal: { c: [1, 0.72, 0.84], s: 0.4, h: 30 },
+  petalDk: { c: [0.95, 0.5, 0.68], s: 0.4, h: 30 },
+  pollen: { c: [1, 0.85, 0.3], s: 0.3, h: 20 },
+  charm: { c: [0.85, 0.12, 0.2], s: 0.5, h: 40 },
+  heart: { c: [1, 0.2, 0.55], e: [0.35, 0.03, 0.15], s: 1.2, h: 110, r: 0.35 },
+  pearl: { c: [1, 0.95, 0.97], s: 1.6, h: 150, r: 0.6 },
+  ribbon: { c: [1, 0.55, 0.78], s: 0.6, h: 50 },
+  paperR: { c: [0.86, 0.12, 0.12], s: 0.3, h: 20 },
+  paperB: { c: [0.12, 0.32, 0.85], s: 0.3, h: 20 },
+  paperG: { c: [0.15, 0.65, 0.25], s: 0.3, h: 20 },
+  paperY: { c: [0.98, 0.78, 0.15], s: 0.3, h: 20 },
+  fuse: { c: [0.55, 0.42, 0.25], s: 0.2, h: 10 },
+  spark: { c: [1, 0.8, 0.3], e: [1.6, 1.0, 0.3], s: 0, h: 8 },
+  blade: { c: [0.06, 0.05, 0.08], s: 1.6, h: 160, r: 0.55 },
+  voidGlow: { c: [0.55, 0.15, 1], e: [0.75, 0.2, 1.4], s: 0.3, h: 20 },
+};
+// 形ごとの部品。H＝描く道具（cyl・box・ball・cone・seg・ring・rad・sideX）
+const GUN_SHAPES = {
+  // レッド：火炎放射器。上に赤い燃料タンク（白い帯・圧力計）・ホース、銃身に放熱のひれ、先は広がった噴き口、下に青い種火
+  ws1: { noBarrel: 1, noTop: 1, mz: 0.75, draw(H, M, full) {
+    H.cyl(0, 0, 0.5, 0.64, 0.034, M.dark);
+    for (let i = 0; i < 5; i++) H.cyl(0, 0, 0.52 + i * 0.024, 0.528 + i * 0.024, 0.052, M.metal);
+    H.cone(0, 0, 0.75, 0.115, 0.062, true, M.metal);   // 噴き口（前が広い）
+    H.cyl(0, 0, 0.735, 0.742, 0.048, M.bore);
+    H.cyl(0, 0.104, -0.06, 0.3, 0.039, GX.fuel);   // 燃料タンク（一人称で前が見えるように、あまり大きくしない）
+    H.ball(0, 0.104, -0.06, 0.078, 0.078, 0.05, GX.fuel); H.ball(0, 0.104, 0.3, 0.078, 0.078, 0.05, GX.fuel);
+    for (const z of [0.02, 0.22]) H.cyl(0, 0.104, z, z + 0.022, 0.041, GX.white);
+    if (!full) return;
+    for (const z of [0.04, 0.24]) H.box(0, 0.075, z, 0.02, 0.03, 0.02, M.dark);
+    H.seg([0, 0.104, 0.34], [0, 0.06, 0.52], 0.009, M.dark);   // ホース
+    H.cyl(0.048, 0.104, 0.12, 0.13, 0.026, M.metal, 'x'); H.cyl(0.055, 0.104, 0.12, 0.13, 0.02, GX.gauge, 'x');   // 圧力計
+    H.box(0.0605, 0.11, 0.125, 0.002, 0.015, 0.003, GX.needle);
+    H.box(0, -0.05, 0.71, 0.014, 0.02, 0.03, M.metal); H.cone(0, -0.05, 0.725, 0.03, 0.014, false, GX.pilot);   // 種火
+  } },
+  // ミリタリー：長い消音器・上のレールと赤い点の照準・横のガスの缶（黄色い帯）・前のにぎり・角ばった台じり
+  ws2: { noBarrel: 1, noTop: 1, noPad: 1, mz: 0.82, draw(H, M, full) {
+    H.cyl(0, 0, 0.5, 0.8, 0.036, M.dark);
+    H.cyl(0, 0, 0.8, 0.812, 0.03, M.body);
+    H.box(0, 0.074, 0.22, 0.03, 0.014, 0.42, GX.rail);   // レール
+    H.box(0, 0.105, 0.22, 0.036, 0.042, 0.075, M.body);   // 照準
+    H.cyl(0.072, -0.005, 0.175, 0.23, 0.052, M.teal, 'x');   // ガスの缶（横）
+    H.box(0, -0.105, 0.36, 0.024, 0.075, 0.03, M.body);   // 前のにぎり
+    H.box(0, -0.01, -0.24, 0.036, 0.08, 0.16, M.body); H.box(0, -0.03, -0.33, 0.04, 0.12, 0.025, M.dark);   // 台じり
+    if (!full) return;
+    for (let i = 0; i < 9; i++) H.box(0, 0.083, 0.04 + i * 0.045, 0.034, 0.006, 0.014, GX.rail);
+    H.cyl(0, 0.105, 0.258, 0.262, 0.012, GX.redDot);
+    for (let i = 0; i < 4; i++) H.box(0.0, 0.035, 0.58 + i * 0.05, 0.016, 0.006, 0.025, M.body);
+    H.cyl(0.072, -0.005, 0.196, 0.209, 0.054, GX.yellow, 'x');
+    H.cyl(0.1, -0.005, 0.198, 0.207, 0.022, M.dark, 'x');
+  } },
+  // シルバー：電気とこおりの銃。銃身は銅のコイル3つ、先に2本の電極（青く光る先）、上に光る液のカプセル、後ろにこおりのとげ
+  ws3: { noBarrel: 1, noTop: 1, mz: 0.76, draw(H, M, full) {
+    H.cyl(0, 0, 0.5, 0.72, 0.02, M.metal);
+    for (let i = 0; i < 3; i++) H.cyl(0, 0, 0.53 + i * 0.05, 0.555 + i * 0.05, 0.05, GX.copper);
+    for (const sd of [1, -1]) { H.box(sd * 0.03, 0, 0.7, 0.008, 0.012, 0.11, M.metal); H.ball(sd * 0.03, 0, 0.755, 0.022, 0.022, 0.022, GX.zap); }
+    H.ball(0, 0, 0.73, 0.03, 0.03, 0.03, GX.zap);
+    H.cyl(0, 0.108, 0.16, 0.44, 0.026, GX.capsule);   // 光るカプセル
+    H.ball(0, 0.108, 0.16, 0.06, 0.06, 0.03, M.metal); H.ball(0, 0.108, 0.44, 0.06, 0.06, 0.03, M.metal);
+    for (const [a, b] of [[0.7, -0.4], [0, -0.7], [-0.7, -0.4]]) H.coneDir([0, 0, -0.16], [Math.sin(a) * 0.5, 0.6, -1], 0.12, 0.032, GX.ice);   // こおりのとげ
+    if (!full) return;
+    for (const z of [0.2, 0.4]) H.box(0, 0.08, z, 0.016, 0.03, 0.016, M.metal);
+    for (let i = 0; i < 3; i++) H.cyl(0, 0.108, 0.22 + i * 0.07, 0.226 + i * 0.07, 0.028, M.metal);
+    H.coneDir([0.05, 0.03, 0.05], [1, 0.8, -0.6], 0.06, 0.018, GX.ice);
+  } },
+  // ネオン：近未来の銃。横に光る線（ピンクと水色）、銃口に光る輪、上にサメのひれ、光る四角い照準、下に光る刃
+  ws4: { noTop: 1, mz: 0.68, draw(H, M, full) {
+    for (const sd of [1, -1]) { H.box(sd * 0.064, 0.012, 0.2, 0.004, 0.008, 0.62, GX.neonP); H.box(sd * 0.06, -0.025, 0.24, 0.004, 0.006, 0.5, GX.neonC); }
+    H.cyl(0, 0, 0.6, 0.612, 0.056, GX.neonC); H.cyl(0, 0, 0.55, 0.558, 0.06, GX.neonP);
+    H.box(0, 0.09, 0.06, 0.01, 0.07, 0.15, M.body, -0.55);   // ひれ
+    H.box(0, -0.07, 0.48, 0.01, 0.035, 0.2, M.body, 0.35);   // 下の刃
+    if (!full) return;
+    H.box(0, -0.084, 0.48, 0.003, 0.012, 0.18, GX.neonP, 0.35);
+    const sy = 0.13, sz = 0.32;   // 照準の光る四角
+    H.box(0, sy + 0.025, sz, 0.004, 0.004, 0.004, GX.neonC);
+    for (const sd of [1, -1]) { H.box(sd * 0.025, sy, sz, 0.004, 0.05, 0.004, GX.neonC); H.box(0, sy + sd * 0.025, sz, 0.05, 0.004, 0.004, GX.neonC); }
+    H.box(0, 0.09, sz, 0.012, 0.03, 0.012, M.body);
+    H.box(0, 0.095, 0.06, 0.004, 0.05, 0.12, GX.neonC, -0.55);
+  } },
+  // ゴールド：らっぱ銃。先が大きく広がる金の銃口、金の帯、横に赤い宝石、ベルベットの台じり、金のスコープ
+  ws5: { noBarrel: 1, noTop: 1, mz: 0.8, draw(H, M, full) {
+    H.cyl(0, 0, 0.5, 0.69, 0.034, M.metal);
+    H.cone(0, 0, 0.8, 0.14, 0.072, true, M.metal);
+    H.cyl(0, 0, 0.79, 0.796, 0.06, M.dark);
+    for (const z of [0.54, 0.62, 0.68]) H.cyl(0, 0, z, z + 0.012, 0.042, M.dark);
+    H.box(0, -0.02, -0.25, 0.04, 0.09, 0.17, GX.velvet, 0.25); H.box(0, -0.055, -0.35, 0.045, 0.12, 0.03, M.metal, 0.25);   // 台じり
+    H.cyl(0, 0.11, 0.2, 0.46, 0.022, M.metal);   // スコープ
+    if (!full) return;
+    H.ball(H.sideX(0.25, 0) + 0.008, 0, 0.25, 0.034, 0.034, 0.034, GX.gem);
+    H.ball(-H.sideX(0.25, 0) - 0.008, 0, 0.25, 0.034, 0.034, 0.034, GX.gemB);
+    for (const z of [0.25, 0.41]) { H.cyl(0, 0.11, z, z + 0.012, 0.027, M.dark); H.box(0, 0.08, z + 0.006, 0.014, 0.03, 0.014, M.metal); }
+    H.cyl(0, 0.11, 0.46, 0.464, 0.016, GX.gem);
+    for (let i = 0; i < 4; i++) H.ball(0, 0.068, 0.02 + i * 0.1, 0.018, 0.012, 0.018, M.metal);
+  } },
+  // アクア：水鉄砲。上に大きな水のタンク（水の線・オレンジのふた）、太い白い銃身にオレンジの先、左手のポンプ、タンクから銃身への管
+  ws6: { noBarrel: 1, noTop: 1, noPad: 1, mz: 0.77, draw(H, M, full) {
+    H.cyl(0, 0, 0.5, 0.7, 0.036, GX.white);
+    H.cone(0, 0, 0.7, 0.06, 0.05, false, GX.aquaOr);
+    H.cyl(0, 0.116, -0.04, 0.3, 0.05, GX.water);   // 水のタンク（一人称で前が見えるように、あまり大きくしない）
+    H.ball(0, 0.116, -0.04, 0.1, 0.1, 0.07, GX.water); H.ball(0, 0.116, 0.3, 0.1, 0.1, 0.07, GX.water);
+    H.cyl(0, -0.085, 0.26, 0.44, 0.032, GX.aquaOr);   // ポンプ
+    if (!full) return;
+    H.cyl(0, 0.116, 0.1, 0.12, 0.052, GX.waterDk); H.cyl(0, 0.116, 0.18, 0.19, 0.052, GX.waterDk);
+    H.cyl(0, 0.172, 0.05, 0.075, 0.02, GX.aquaOr, 'y');   // ふた
+    for (const z of [0.02, 0.26]) H.box(0, 0.075, z, 0.03, 0.03, 0.03, GX.white);
+    for (let i = 0; i < 4; i++) H.cyl(0, -0.085, 0.29 + i * 0.04, 0.3 + i * 0.04, 0.035, M.dark);
+    H.cyl(0, -0.06, 0.44, 0.6, 0.009, M.metal);
+    H.seg([0, 0.1, 0.34], [0, 0.03, 0.55], 0.011, GX.waterDk);
+    H.cyl(0, 0, 0.756, 0.762, 0.016, M.bore);
+  } },
+  // サクラ：銃に巻きつく桜の枝と花、銃口のまわりに花びら、後ろにお守り
+  ws7: { mz: 0.68, draw(H, M, full) {
+    const P = [[0.05, 0.05, -0.1], [0.065, 0.02, 0.06], [0.03, 0.065, 0.2], [-0.035, 0.065, 0.34], [-0.055, 0.03, 0.48], [-0.03, 0.045, 0.6]];
+    for (let i = 0; i < P.length - 1; i++) H.seg(P[i], P[i + 1], 0.008, GX.bark);
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; H.ball(Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0.665, 0.04, 0.04, 0.012, i % 2 ? GX.petal : GX.petalDk); }
+    if (!full) {
+      for (const k of [1, 3, 5]) H.ball(P[k][0], P[k][1] + 0.01, P[k][2], 0.04, 0.04, 0.04, GX.petal);
+      return;
+    }
+    for (const [k, sc] of [[1, 1], [2, 0.8], [3, 1.1], [4, 0.85], [5, 1]]) H.flower(P[k][0], P[k][1] + 0.012, P[k][2], 0.032 * sc);
+    H.ball(0.048, 0.07, 0.13, 0.014, 0.018, 0.014, GX.petalDk); H.ball(-0.06, 0.06, 0.42, 0.014, 0.018, 0.014, GX.petalDk);   // つぼみ
+    H.seg([0, -0.05, -0.15], [0, -0.13, -0.17], 0.003, GX.charm);   // お守り
+    H.box(0, -0.16, -0.17, 0.006, 0.05, 0.035, GX.charm); H.box(0, -0.15, -0.17, 0.007, 0.01, 0.036, GX.pollen);
+  } },
+  // ピンク：先がハートの形の銃。上に小さなハートの照準、後ろにリボン、横に真珠
+  ws8: { noBarrel: 1, noTop: 1, mz: 0.76, draw(H, M, full) {
+    H.cyl(0, 0, 0.5, 0.66, 0.036, GX.cream);
+    H.heart(0, 0.005, 0.71, 0.11, 0.045, GX.heart);
+    H.ball(0, 0.03, -0.13, 0.11, 0.06, 0.03, GX.ribbon);   // リボン
+    H.heart(0, 0.11, 0.38, 0.04, 0.02, GX.heart);
+    if (!full) return;
+    H.cyl(0, 0, 0.6, 0.612, 0.04, GX.heart);
+    for (const sd of [1, -1]) H.ball(sd * 0.065, 0.06, -0.15, 0.07, 0.05, 0.02, GX.ribbon);
+    H.ball(0, 0.03, -0.14, 0.03, 0.03, 0.03, GX.heart);
+    for (const sd of [1, -1]) H.seg([sd * 0.01, 0.02, -0.15], [sd * 0.04, -0.06, -0.17], 0.01, GX.ribbon);
+    H.box(0, 0.08, 0.38, 0.012, 0.03, 0.012, GX.cream);
+    for (let i = 0; i < 4; i++) H.ball(H.sideX(0.08 + i * 0.09, 0.03) + 0.004, 0.03, 0.08 + i * 0.09, 0.014, 0.014, 0.014, GX.pearl);
+    H.cyl(0, 0, 0.745, 0.752, 0.016, M.bore);
+  } },
+  // ハナビ：花火の筒を4本たばねた銃（色の紙を巻いた筒）、上に火のついた導火線、紙ひもの帯
+  ws9: { noBarrel: 1, noTop: 1, mz: 0.72, draw(H, M, full) {
+    const T = [[0.026, 0.026, GX.paperR], [-0.026, 0.026, GX.paperB], [0.026, -0.026, GX.paperG], [-0.026, -0.026, GX.paperY]];
+    for (const [x, y, mat] of T) { H.cyl(x, y, 0.44, 0.72, 0.024, mat); }
+    H.cyl(0, 0, 0.5, 0.52, 0.062, M.metal); H.cyl(0, 0, 0.64, 0.656, 0.062, M.metal);
+    H.seg([0, 0.07, 0.18], [0.01, 0.12, 0.12], 0.005, GX.fuse); H.seg([0.01, 0.12, 0.12], [-0.005, 0.15, 0.05], 0.005, GX.fuse);
+    H.ball(-0.005, 0.155, 0.045, 0.024, 0.024, 0.024, GX.spark);
+    if (!full) return;
+    for (const [x, y, mat] of T) { H.cyl(x, y, 0.718, 0.724, 0.016, M.bore); H.cyl(x, y, 0.58, 0.6, 0.0255, mat === GX.paperY ? GX.paperR : GX.paperY); }
+    for (let i = 0; i < 3; i++) H.box(H.sideX(0.1 + i * 0.12, 0) + 0.002, 0, 0.1 + i * 0.12, 0.004, 0.02, 0.02, GX.paperY, 0.78);
+    for (const [dx, dy] of [[0.03, 0.02], [-0.02, 0.03], [0.02, -0.025], [-0.03, -0.01]]) H.ball(-0.005 + dx, 0.155 + dy, 0.045, 0.006, 0.006, 0.006, GX.spark);
+  } },
+  // シャドウ：黒い刃の銃。ひし形の銃身、上に後ろへ反ったとげ、下に三日月の刃、横に紫に光る玉
+  ws10: { noBarrel: 1, noTop: 1, noPad: 1, mz: 0.78, draw(H, M, full) {
+    H.box(0, 0, 0.62, 0.05, 0.05, 0.26, GX.blade, 0, Math.PI / 4);
+    H.coneDir([0, 0, 0.75], [0, 0, 1], 0.05, 0.05, GX.blade, Math.PI / 4);
+    for (let i = 0; i < 3; i++) H.coneDir([0, 0.055, 0.05 + i * 0.14], [0, 0.9, -1], 0.1 - i * 0.015, 0.03, GX.blade, 0, 0.3);   // とげ
+    for (let i = 0; i < 5; i++) { const a = -0.55 + i * 0.28; H.box(0, -0.075 - Math.cos(a) * 0.035, 0.6 + Math.sin(a) * 0.12, 0.008, 0.02, 0.06, GX.blade, -a); }   // 三日月の刃
+    H.ball(H.sideX(0.2, 0) + 0.01, 0, 0.2, 0.05, 0.05, 0.05, GX.voidGlow);
+    if (!full) return;
+    H.cyl(H.sideX(0.2, 0) + 0.004, 0, 0.18, 0.22, 0.04, GX.blade, 'x');
+    H.ball(-H.sideX(0.2, 0) - 0.01, 0, 0.2, 0.035, 0.035, 0.035, GX.voidGlow);
+    H.cyl(0, 0, 0.765, 0.785, 0.014, GX.voidGlow);
+    for (const sd of [1, -1]) H.box(sd * 0.026, 0.0, 0.62, 0.003, 0.006, 0.24, GX.voidGlow, 0, Math.PI / 4);
+  } },
+};
+export const gunMuzzle = (skin) => (GUN_SHAPES[skin] ? GUN_SHAPES[skin].mz : GUN_MUZZLE);
+// 銃の前後のはし（銃の z。売り場の板に銃をならべるときに使う）。形の箱の角から測る
+const GUN_EXT = new Map();
+export function gunExtent(skin = '') {
+  if (GUN_EXT.has(skin)) return GUN_EXT.get(skin);
+  let z0 = 9, z1 = -9;
+  const rec = { draw: (mesh, m) => {
+    const ys = mesh === 'box' || mesh === 'sphere' || mesh === 'sphereLo' ? [-0.5, 0.5] : [0, 1];
+    for (const x of [-0.5, 0.5]) for (const y of ys) for (const zz of [-0.5, 0.5]) { const z = m[2] * x + m[6] * y + m[10] * zz + m[14]; z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  } };
+  drawTranqGun(rec, new Xf(), true, skin);
+  const e = [z0, z1];
+  GUN_EXT.set(skin, e);
+  return e;
+}
 export function drawTranqGun(R, g, full = true, skin = '') {
   const M = GUN_SKINS[skin] || GUN_MAT;   // 銃の色（お店）
-  const cyl = (x, y, z0, z1, r, mat) => R.draw('cyl', g.clone().t(x, y, z0).rx(Math.PI / 2).s(2 * r, z1 - z0, 2 * r).m, mat);
-  const box = (x, y, z, sx, sy, sz, mat) => R.draw('box', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
+  const SH = GUN_SHAPES[skin] || {};       // 銃の形（お店）
+  // ax：筒の向き（ふつうは z。'x' は横向き、'y' は上向き）
+  const cyl = (x, y, z0, z1, r, mat, ax = 'z') => {
+    // 'x'・'y'：z0〜z1 のまん中の z に、太さ（長さ）z1-z0 の円盤・筒を、x・y の所を中心に置く
+    if (ax === 'x') return R.draw('cyl', g.clone().t(x, y, (z0 + z1) / 2).rz(-Math.PI / 2).t(0, -(z1 - z0) / 2, 0).s(2 * r, z1 - z0, 2 * r).m, mat);
+    if (ax === 'y') return R.draw('cyl', g.clone().t(x, y - (z1 - z0) / 2, (z0 + z1) / 2).s(2 * r, z1 - z0, 2 * r).m, mat);
+    R.draw('cyl', g.clone().t(x, y, z0).rx(Math.PI / 2).s(2 * r, z1 - z0, 2 * r).m, mat);
+  };
+  const box = (x, y, z, sx, sy, sz, mat, pitch = 0, roll = 0) => R.draw('box', g.clone().t(x, y, z).rx(pitch).rz(roll).s(sx, sy, sz).m, mat);
   const ball = (x, y, z, sx, sy, sz, mat) => R.draw(full ? 'sphere' : 'sphereLo', g.clone().t(x, y, z).s(sx, sy, sz).m, mat);
+  // 円すい：back＝true なら z の所が広い口で後ろへ細くなる（らっぱの口）、false なら z から前へとがる
+  const cone = (x, y, z, h, r, back, mat) => R.draw('cone', g.clone().t(x, y, z).rx(back ? -Math.PI / 2 : Math.PI / 2).s(2 * r, h, 2 * r).m, mat);
+  const orient = (a, d) => { const l = Math.hypot(d[0], d[1], d[2]) || 1, yaw = Math.atan2(d[0], d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2])); return g.clone().t(a[0], a[1], a[2]).ry(yaw).rx(Math.PI / 2 - pitch); };
+  // 向き d へとがる円すい（roll：横につぶす向き、flat：横の太さの割合）
+  const coneDir = (a, d, h, r, mat, roll = 0, flat = 1) => R.draw('cone', orient(a, d).ry(roll).s(2 * r * flat, h, 2 * r).m, mat);
+  const seg = (a, b, r, mat) => { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; R.draw('cyl', orient(a, d).s(2 * r, Math.hypot(d[0], d[1], d[2]), 2 * r).m, mat); };
+  // ハート（横を向く。銃の左右どちらから見てもハートの形）：2つの丸と下のとがり
+  const heart = (x, y, z, w, d, mat) => {
+    const f = g.clone().t(x, y, z).ry(Math.PI / 2);
+    for (const sd of [-1, 1]) R.draw(full ? 'sphere' : 'sphereLo', f.clone().t(sd * 0.27 * w, 0.14 * w, 0).s(0.6 * w, 0.6 * w, d).m, mat);
+    R.draw('box', f.clone().t(0, -0.12 * w, 0).rz(Math.PI / 4).s(0.56 * w, 0.56 * w, d * 0.8).m, mat);
+  };
+  const flower = (x, y, z, r) => {   // 桜の花（5まいの花びらと黄色いまん中）
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; ball(x + Math.cos(a) * r * 0.75, y + 0.004, z + Math.sin(a) * r * 0.75, r * 1.1, r * 0.35, r * 1.1, i % 2 ? GX.petal : GX.petalDk); }
+    ball(x, y + 0.008, z, r * 0.5, r * 0.4, r * 0.5, GX.pollen);
+  };
   // 胴の太さ（後ろ z=-0.12 で 0.066、前 z=0.52 で 0.054）と、その面の上の x（左の横に貼る物の位置）
   const rad = (z) => 0.066 - (0.066 - 0.054) * clamp((z + 0.12) / 0.64, 0, 1);
   const sideX = (z, y) => Math.sqrt(Math.max(0, rad(z) ** 2 - y * y));
   // 胴（後ろが太く、前へ少し細くなる）・銃身・オレンジの輪・銀色の銃口
   R.draw('limb', g.clone().t(0, 0, 0.52).rx(-Math.PI / 2).s(0.132, 0.64, 0.132).m, M.body);
   ball(0, 0, 0.52, 0.108, 0.108, 0.07, M.body);
-  cyl(0, 0, 0.5, 0.63, 0.042, M.body);
-  cyl(0, 0, 0.585, 0.603, 0.0465, M.orange);
-  cyl(0, 0, 0.63, 0.662, 0.035, M.metal);
+  if (!SH.noBarrel) {
+    cyl(0, 0, 0.5, 0.63, 0.042, M.body);
+    cyl(0, 0, 0.585, 0.603, 0.0465, M.orange);
+    cyl(0, 0, 0.63, 0.662, 0.035, M.metal);
+  }
   // 上の細い筒・オレンジの留め具
-  cyl(0, 0.098, 0.34, 0.6, 0.0155, M.body);
-  cyl(0, 0.098, 0.566, 0.584, 0.0195, M.orange);
+  if (!SH.noTop) {
+    cyl(0, 0.098, 0.34, 0.6, 0.0155, M.body);
+    cyl(0, 0.098, 0.566, 0.584, 0.0195, M.orange);
+  }
   // 下：にぎり
   box(0, -0.085, 0.06, 0.04, 0.1, 0.052, M.body);
+  if (SH.draw) SH.draw({ cyl, box, ball, cone, coneDir, seg, heart, flower, rad, sideX }, M, full);
   if (!full) return;
   cyl(0, 0, -0.17, -0.11, 0.072, M.dark);   // 後ろの輪
-  ball(0, 0, 0.662, 0.066, 0.066, 0.024, M.metal);
-  cyl(0, 0, 0.662, 0.676, 0.011, M.bore);
+  if (!SH.noBarrel) { ball(0, 0, 0.662, 0.066, 0.066, 0.024, M.metal); cyl(0, 0, 0.662, 0.676, 0.011, M.bore); }
   box(0, 0.057, 0.22, 0.026, 0.02, 0.44, M.dark);   // 背の出っぱり
-  ball(0, 0.098, 0.34, 0.036, 0.036, 0.05, M.body);   // 筒の後ろの丸いふた
-  cyl(0, 0.098, 0.6, 0.608, 0.013, M.metal);
-  box(0, 0.077, 0.4, 0.012, 0.03, 0.026, M.body);
-  box(0, 0.077, 0.535, 0.012, 0.03, 0.022, M.body);
+  if (!SH.noTop) {
+    ball(0, 0.098, 0.34, 0.036, 0.036, 0.05, M.body);   // 筒の後ろの丸いふた
+    cyl(0, 0.098, 0.6, 0.608, 0.013, M.metal);
+    box(0, 0.077, 0.4, 0.012, 0.03, 0.026, M.body);
+    box(0, 0.077, 0.535, 0.012, 0.03, 0.022, M.body);
+  }
   // 左の横：うすい黒い枠に青緑の通気口・灰色のパッド・赤い印
   const vz = 0.33;
   box(sideX(vz, 0) - 0.003, -0.004, vz, 0.01, 0.058, 0.085, M.dark);
   for (let i = 0; i < 5; i++) { const y = -0.022 + i * 0.0105; box(sideX(vz, y) + 0.0015, y, vz, 0.004, 0.0048, 0.052, M.teal); }
-  ball(sideX(0.13, -0.01) - 0.004, -0.01, 0.13, 0.016, 0.072, 0.12, M.pad);
+  if (!SH.noPad) ball(sideX(0.13, -0.01) - 0.004, -0.01, 0.13, 0.016, 0.072, 0.12, M.pad);
   box(sideX(0.235, -0.03) + 0.001, -0.03, 0.235, 0.004, 0.008, 0.013, M.red);
 }
 const XFS = new Array(NB), BONE_BUF = new Float32Array(NB * 16), TMP = new Float32Array(16);

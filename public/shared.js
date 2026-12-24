@@ -753,7 +753,7 @@ export const SHOP_CATS = [
   { id: 'title', name: '称号', note: 'ロビー・名前・結果に出る' },
   { id: 'la', name: 'ロビーの帽子', note: 'ロビーでだけ見える（試合では NPC と同じ姿）' },
   { id: 'wa', name: '監視員の装備', note: '監視員のとき、試合でも見える' },
-  { id: 'ws', name: '銃', note: '監視員の麻酔銃。銃の色・弾の色・弾け方・音が変わる（絵を押すと音を聞ける）' },
+  { id: 'ws', name: '銃', note: '監視員の麻酔銃。銃の形と色・弾の色・弾け方・音が変わる（絵を押すと音を聞ける）' },
 ];
 // 品物：id（短い英数字。保存するので変えない）・cat・name・price
 export const SHOP = [

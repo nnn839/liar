@@ -37,6 +37,16 @@ gun_shot_neon.mp3     ショップの銃「ネオン」の射撃（にじ色の�
 shot_hit_neon.mp3     「ネオン」の弾が弾けた音（ポンッ＋キラキラ）
 gun_shot_gold.mp3     ショップの銃「ゴールド」の射撃（金色の弾。ドンッ＋チャイム）
 shot_hit_gold.mp3     「ゴールド」の弾が弾けた音（パンッ＋コインのシャラシャラ）
+gun_shot_aqua.mp3     ショップの銃「アクア」の射撃（みずの弾）
+shot_hit_aqua.mp3     「アクア」の弾が弾けた音（水しぶき）
+gun_shot_sakura.mp3   ショップの銃「サクラ」の射撃（花びらの弾）
+shot_hit_sakura.mp3   「サクラ」の弾が弾けた音
+gun_shot_pink.mp3     ショップの銃「ピンク」の射撃（ハートの弾）
+shot_hit_pink.mp3     「ピンク」の弾が弾けた音
+gun_shot_hanabi.mp3   ショップの銃「ハナビ」の射撃（花火の弾）
+shot_hit_hanabi.mp3   「ハナビ」の弾が弾けた音（花火のパーン＋パチパチ）
+gun_shot_shadow.mp3   ショップの銃「シャドウ」の射撃（やみの弾）
+shot_hit_shadow.mp3   「シャドウ」の弾が弾けた音
                       （銃の音はどれも ElevenLabs のフロー「Hazmat Liar 効果音」で作り、ユーザーが選んだもの。ない銃はふつうの gun_shot・shot_hit が鳴る）
 reload.mp3            弾が1発もどった音
 vend_buy.mp3          自販機で買う音

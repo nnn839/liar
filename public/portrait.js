@@ -99,7 +99,8 @@ export function shopPortrait(cat, id) {
   const chars = [{ type: cat === 'la' ? 'y' : 'r', anim: 'idle', t: 0.4, yaw, lk }];
   const bg = [0.07, 0.09, 0.1];
   // 銃の色：銃だけを、ななめ横から大きく
-  if (cat === 'ws') return renderScene(160, 160, [], [0.9, 1.2, 0.95], [0, 1.0, 0.38], bg, 0.6, (R2) => drawTranqGun(R2, new Xf().t(0, 1.0, 0).ry(0.15).s(1.2), true, id));
+  // 銃：銃だけを、ななめ横から（銃ごとに形がちがうので、台じりから銃口まで入るように）
+  if (cat === 'ws') return renderScene(160, 160, [], [2.0, 1.48, 0.2], [0, 1.1, 0.28], bg, 0.6, (R2) => drawTranqGun(R2, new Xf().t(0, 1.0, 0).ry(0.1).rx(-0.42).s(1.2), true, id));
   if (id === 'wa4' || id === 'wa10') return renderScene(160, 160, chars, [0.75, 1.75, 1.45], [0, 1.4, 0], bg, 0.75);
   if (id === 'wa6') return renderScene(160, 160, chars, [0.6, 1.85, 0.95], [0.04, 1.52, 0.05], bg, 0.62);
   if (id === 'wa7') return renderScene(160, 160, chars, [0.6, 1.95, 1.25], [0, 1.62, 0], bg, 0.7);

@@ -794,6 +794,7 @@ function onShoot(p, m, now) {
     q.char.yaw = Math.atan2(-ux, -uz); q.char.y = 0; q.char.seat = -1;
     q.shotFly = { ux, uz, t0: now, done: 0 };
     const last = ![...players.values()].some((o) => o.inGame && o.role === 'hazmat' && o.alive);
+    if (last) G.lastCatchAt = now;
     broadcast({ t: 'ev', k: 'caught', name: q.name, id: q.char.id, x: q.char.x, z: q.char.z, ux, uz, last });
     sendPhase(q);
     checkWin();
@@ -902,7 +903,7 @@ function endGame(winner) {
       name: p.name, role: p.role, sym: p.sym ? SYMPTOMS[p.sym].name : '', alive: p.alive, quit: !!p.quit, ti: eqOf(p, 'title') || undefined,
     })),
   };
-  G.phaseEnd = Date.now() + RULES.resultTime * 1000;
+  G.phaseEnd = Date.now() + (RULES.resultTime + (G.lastCatchAt && Date.now() - G.lastCatchAt < 1000 ? RULES.finaleTime : 0)) * 1000;   // 最後の保菌者が撃たれたときは締めのカメラのぶん長く
   awardPoints(winner);
   log(`ゲーム終了：${winner === 'hazmat' ? '保菌者の勝ち' : winner === 'watcher' ? '監視員の勝ち' : '中断'}`);
   setPhase('result');

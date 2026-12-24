@@ -29,13 +29,15 @@ export const RULES = {
   shootRange: 10, bulletsMax: 3, bulletRegen: 23, shotCd: 0.6,   // 弾の補充：23秒に1発（以前の30秒の1.3倍の速さ）
   shotRadius: 0.55, shotHeight: 2.0,   // 弾の当たる範囲（人のまわりの円柱）。前は半径0.42・高さ1.9で、少し当たりにくかった
   prepTime: 23, countdown: 3, resultTime: 10, loadTime: 3.5,
+  // 最後の保菌者が撃たれて終わったときは、締めのカメラ（スローモーションを入れて約5.5秒）のぶん結果の場面を長くする（結果画面はいつもどおり約10秒見られる）
+  finaleTime: 5.5,
   // カウントダウンの前の間（秒）。試合の絵を初めて描くときにスマホが一瞬止まるので、その間に「3」が欠けないように、
   // カウントダウンの場面はこのぶん長くして、「3・2・1」は最後の3秒に出す
   countdownLead: 1.0,
   sneezeKnock: 1, sneezeRadius: 2.5, sneezeAt: 1.6,   // くしゃみの暴発でハクションとなる秒（動き・音・吹き飛ばし）
   kickCd: 1.2, kickRange: 1.4, kickKnock: 1.0,
   // キックが保菌者に当たると、人形のように脱力して吹っ飛ぶ：飛ぶ距離・飛んでいる秒数・起き上がるまでの秒数
-  ragdollDist: 3.2, ragdollFly: 0.7, ragdollTime: 2.6,
+  ragdollDist: 4.8, ragdollFly: 0.7, ragdollTime: 2.6,
 };
 // 飛び蹴り（ジャンプ中にキック。参考動画どおり）：秒数は押してから
 //  air：前へ体を水平にして飛ぶ時間（この間に speed m/秒で約3m進み、air の終わりに床に落ちる）

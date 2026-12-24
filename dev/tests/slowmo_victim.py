@@ -46,7 +46,8 @@ async def main():
             if (n - window.__t0 < 13000) requestAnimationFrame(loop); };
           requestAnimationFrame(loop); }""")
         await pg.wait_for_timeout(500)
-        await pg.evaluate("() => { const g = __hl.game(); if (g.G.phase === 'result') g.G.phaseEnd = Date.now() + 1e9; }")
+        left = await pg.evaluate("() => { const g = __hl.game(); const l = g.G.phase === 'result' ? g.G.phaseEnd - Date.now() : null; if (g.G.phase === 'result') g.G.phaseEnd = Date.now() + 1e9; return l; }")
+        ok(left is not None and 13000 < left <= 15500, f'最後の保菌者が撃たれたときは、締めのカメラのぶん結果の場面が長い（残り {left}ms）')
         await pg.wait_for_timeout(1000)
         await pg.evaluate("() => { const g = __hl.game(); if (g.G.phase === 'result') g.G.phaseEnd = Date.now() + 1e9; }")
         left = 13200 - await pg.evaluate('performance.now() - window.__t0')

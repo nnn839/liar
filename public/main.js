@@ -1,6 +1,6 @@
 // LIAR 試作版：ブラウザ側
 import { createRenderer, M4, Xf } from './gl.js';
-import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K, drawShopShowcase, SHOWCASE_HEAD } from './chars.js';
+import { drawChar, drawBlob, HSV, poseFor, blendPose, clapCount, CLAP, idNum, drawTranqGun, GUN_MUZZLE, GAIT_CYC, SIT_TURN, sitFwd, BODY_K, drawShopShowcase, SHOWCASE_HEAD, RF } from './chars.js';
 import { createGame } from './core.js';
 import {
   wallTex, vendHeadTex, vendCtrlTex, vendLowTex, shopSignTex, pegboardTex, shopOpenTex, shopTagsTex, shopHazardTex, lockerTex, signTex, clockTex, lobbyFloorTex, pcScreenTex, monitorTex, bookTex, ledBoardTex, tabletTex,
@@ -4079,15 +4079,16 @@ function relFartFx(c, dt) {
   while (acc >= iv) { acc -= iv; emit('gas', c.x - fx * 0.35, 0.72, c.z - fz * 0.35, 1, { speed: 0.4, life: 1.8, size: 0.16 + Math.min(0.14, c.animT * 0.05), grow: 1.8, vx: -fx * 0.5, vz: -fz * 0.5, vy: 0.08 }); }
   emitAcc.set(c.id, acc);
 }
-// 吹っ飛んで床に落ちたとき（chars.js の RF：0.6秒で落ち、0.86秒で弾んでもう一度落ちる）に、ほこりを立てる
+// 吹っ飛んで背中から床にたたきつけられたとき（chars.js の RF.fly）と、小さく弾んでもう一度落ちたとき（RF.bounce）に、ほこりを立てる
 const ragLast = new Map();
 function ragFx(c) {
   const t = c.animT || 0, t0 = ragLast.get(c.id);
   ragLast.set(c.id, t);
   if (t0 === undefined || t0 > t) return;
-  for (const [at, n] of [[0.6, 14], [0.86, 7]]) {
-    if (t0 < at && t >= at) emit('dust', c.x, 0.08, c.z, n, { speed: 1.5, life: 0.9, size: 0.2, grow: 1.6, spread: 0.5, vy: 0.4 });
+  for (const [at, n, sp] of [[RF.fly, 22, 2.2], [RF.bounce, 8, 1.2]]) {
+    if (t0 < at && t >= at) emit('dust', c.x, 0.08, c.z, n, { speed: sp, life: 0.9, size: 0.22, grow: 1.7, spread: 0.6, vy: 0.45 });
   }
+  if (t0 < RF.fly && t >= RF.fly) play('flyLand', c.x, c.z, { near: 4, far: 26, rate: slowRate < 0.9 ? 0.55 : undefined });   // 「ドスン」（スローモーションの間は低く）
 }
 // 人間電球の発散（ブルブル）：手と体から白い電気の火花が小さくはじける
 function relBulbFx(c, dt) {
@@ -5466,14 +5467,14 @@ function myDisplayAnim(serverCh) {
 // ------------------------------------------------------------
 // ---- 最後の保菌者が撃たれたときの締め：ぐっとズーム → 画角が3回切り替わる ----
 const FINALE_CUT = 1300, FINALE_MS = FINALE_CUT * 3;
-// ---- 最後の保菌者が撃たれた瞬間のスローモーション（ユーザーの希望「1秒間ほど」）----
-//  世界の時計 wclock(t)：はじめの a ミリ秒は k 倍の速さ、そのあと b ミリ秒でなめらかに元の速さへ（全部で約1.4秒）。
+// ---- 最後の保菌者が撃たれた瞬間のスローモーション（ユーザーの希望「1秒間ほど」→「もっと強くていい」）----
+//  世界の時計 wclock(t)：はじめの a ミリ秒は k 倍の速さ、そのあと b ミリ秒でなめらかに元の速さへ（全部で約2.2秒。体が背中から床に落ちるころに元の速さ）。
 //  人の動き・場所（通信の描く時刻 rs）・弾・粒・締めのカメラがこの時計で進むので、ぜんぶいっしょにゆっくりになる。
 //  始まるのは、撃たれた体が画面で倒れはじめた時（その人の動きが 'down' になった時。来なければ0.7秒で）。
 //  スローの進み（p）は1こま最大 SLOW_CAP ミリ秒ずつ：結果画面を作るなどでスマホが一瞬止まっても、ゆっくりの所がとばない
 //  （前は時間だけで決めていて、止まった間にスローが終わってしまい「スローにならない」と言われた）。
-//  そのあとは SLOW.lag（ふつう約0.8秒）だけ遅れたまま（試合はもう終わっている）。ロビー・次の試合で元に戻す
-const SLOW = { t0: null, wait: null, a: 1000, b: 400, k: 0.3, p: 0, w: 0, t: 0, end: null, lag: 0, hist: [] };
+//  そのあとは SLOW.lag（ふつう約1.6秒）だけ遅れたまま（試合はもう終わっている）。ロビー・次の試合で元に戻す
+const SLOW = { t0: null, wait: null, a: 1500, b: 700, k: 0.15, p: 0, w: 0, t: 0, end: null, lag: 0, hist: [] };   // 2026-12-24 の2回目（「もっと強くていい」）：0.3倍・1秒 → 0.15倍・1.5秒
 const SLOW_CAP = 70, SLOW_LAG = SLOW.a * (1 - SLOW.k) + (SLOW.b * (1 - SLOW.k)) / 2;
 const slowRateAt = (p) => (p < SLOW.a ? SLOW.k : p < SLOW.a + SLOW.b ? SLOW.k + ((1 - SLOW.k) * (p - SLOW.a)) / SLOW.b : 1);
 function slowStart(t) { Object.assign(SLOW, { t0: t, wait: null, p: 0, w: t, t, end: null, lag: 0, hist: [[t, t]] }); }

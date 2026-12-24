@@ -91,6 +91,7 @@ async def main():
         samples = await pg.evaluate('window.__rec')
         print('frames', len(samples))
         for s in samples[::max(1, len(samples) // 12)]: print({k: (round(v, 3) if isinstance(v, float) else v) for k, v in s.items()})
+        SK, SA = await pg.evaluate('[__hl.slow.SLOW.k, __hl.slow.SLOW.a]')
         s0 = next((s['s0'] for s in samples if s['s0'] is not None), None)
         f0 = next((s['f0'] for s in samples if s['f0'] is not None), None)
         ok(s0 is not None and f0 is not None and 0 <= s0 - f0 <= 760, f'スローは撃たれてすぐ始まる（締めのカメラの {(s0 or 0) - (f0 or 0):.0f}ms あと。0.7秒までに必ず）')
@@ -98,8 +99,8 @@ async def main():
         ok(d0 is not None and d0['s0'] is not None and abs(d0['e'] - d0['s0']) < 60, 'スローは撃たれた体が倒れはじめた時に始まる')
         # スローの進み（p）が 1000 までは 0.3 倍：こまごとに 世界の進み ≒ 0.3 × スローの進み、撃たれた体の動きも同じだけ進む
         sl = [s for s in samples if s['s0'] is not None and s['end'] is None]
-        pairs = [(a, b) for a, b in zip(sl, sl[1:]) if b['p'] <= 1000 and b['p'] > a['p'] and a['anim'] == 'down' and b['anim'] == 'down']
-        ok(len(pairs) >= 3 and all(abs((b['w'] - a['w']) - 0.3 * (b['p'] - a['p'])) < 25 for a, b in pairs), 'はじめは 0.3倍の速さ ' + json.dumps([[round(b['p'] - a['p']), round(b['w'] - a['w'])] for a, b in pairs[:5]]))
+        pairs = [(a, b) for a, b in zip(sl, sl[1:]) if b['p'] <= SA and b['p'] > a['p'] and a['anim'] == 'down' and b['anim'] == 'down']
+        ok(len(pairs) >= 3 and all(abs((b['w'] - a['w']) - SK * (b['p'] - a['p'])) < 25 for a, b in pairs), f'はじめは {SK}倍の速さ ' + json.dumps([[round(b['p'] - a['p']), round(b['w'] - a['w'])] for a, b in pairs[:5]]))
         ok(all(abs((b['at'] - a['at']) * 1000 - (b['w'] - a['w'])) < 25 for a, b in pairs), '撃たれた体の動きもゆっくり ' + json.dumps([[round(b['w'] - a['w']), round((b['at'] - a['at']) * 1000)] for a, b in pairs[:5]]))
         ok(all(b['p'] - a['p'] <= 70.5 for a, b in zip(sl, sl[1:])), '重いこまがあっても、スローの進みは1こま70ミリ秒まで（ゆっくりの所がとばない）')
         late = [s for s in samples if s['end'] is not None and s['e'] - (s['end'] - 0) > -1e9]

@@ -240,38 +240,44 @@ function drinkPose(P, t, ch) {
 // キックで吹っ飛ぶ：本物の人が足をすくわれて背中から倒れる動き（0〜0.7秒で床へ）→ あおむけ → 本物の人があおむけから起き上がる動き
 //  stay：撃たれた保菌者（起き上がらない）
 const RAG = { up0: 1.05, up1: 2.4, end: 2.6 };
-// 蹴られた・撃たれたときのぶっ飛び方（派手に。飛ぶ距離は前と同じで、体の動きだけ）：
-//  当たった瞬間に体が「く」の字に折れて手足が前へ → 手足を大きく広げてバタバタさせながら、高く（約0.9m）放物線を描いて
-//  後ろへ1回転 → あおむけで床に落ちて1回弾み、手足がぐったり → （そのあと起き上がる／撃たれたときは倒れたまま）
-const RF = { fly: 0.6, bounce: 0.86, settle: 1.0, h: 0.9, lieP: -1.78, lieY: -0.65 };
+// 蹴られた・撃たれたときのぶっ飛び方（2026-12-24。ユーザー：「回転するのをやめて。普通に後方に飛ばされ、背中から床に勢いよく着地する感じで」）：
+//  当たった瞬間に体が「く」の字に折れる（腰が後ろへ押され、手足は前へ残る）→ そのまま後ろへ飛びながら、だんだんあおむけに倒れ
+//  （回らない。約0.45m 浮く）→ 背中から床にたたきつけられる（頭・手足が床へはねる・小さく弾む）→ ぐったり → （そのあと起き上がる／撃たれたときは倒れたまま）
+//  横に飛ぶ距離・速さはサーバー（RULES.ragdollDist・ragdollFly）。前は宙で後ろへ1回転していた
+export const RF = { fly: 0.6, bounce: 0.76, settle: 1.0, h: 0.45, lieP: -1.78, lieY: -0.65 };
 function ragFly(P, t) {
   const s = Math.sin;
   if (t < RF.fly) {
-    const u = t / RF.fly, k = 1 - Math.pow(1 - u, 1.35);
+    const u = t / RF.fly;
+    // 体の傾き：はじめはほとんど立ったまま腰から後ろへ持っていかれ、落ちる直前にあおむけ（水平）になる
+    const k = Math.pow(u, 1.55);
     P.pivot = HIP;
-    P.pitch = (RF.lieP - 2 * Math.PI) * k;
+    P.pitch = RF.lieP * k;
     P.y = RF.lieY * k + RF.h * 4 * u * (1 - u);
-    P.roll = 0.25 * s(u * Math.PI) * s(t * 9);
-    const imp = 1 - ease(clamp(t / 0.13, 0, 1)), spread = 1 - imp;
-    const w1 = s(t * 21), w2 = s(t * 17 + 1.3), w3 = s(t * 19 + 2.1);
-    // 腕：はじめは前へ投げ出し、そのあと横へ大きく広げてバタバタ
-    P.la = [1.3 * imp + (0.3 + 0.7 * w1) * spread, 0.4 * imp + (1.25 + 0.35 * w2) * spread, 0.3 + 0.4 * spread * (0.5 + 0.5 * w3), 0];
-    P.ra = [1.3 * imp + (0.3 - 0.7 * w1) * spread, 0.4 * imp + (1.25 - 0.35 * w3) * spread, 0.3 + 0.4 * spread * (0.5 + 0.5 * w2), 0];
-    // 脚：はじめは前へ折れ（く の字）、そのあと開いて大きくばたつかせる
-    P.ll = [0.95 * imp + (0.35 + 0.55 * w2) * spread, 0.1 + 0.55 * spread, 0.7 * imp + (0.35 + 0.4 * (0.5 + 0.5 * w1)) * spread, 0];
-    P.rl = [0.95 * imp + (0.35 - 0.55 * w3) * spread, 0.1 + 0.55 * spread, 0.7 * imp + (0.35 + 0.4 * (0.5 + 0.5 * w3)) * spread, 0];
-    P.lean = 0.55 * imp - 0.15 * spread; P.head = [0.25 * w3 * spread, 0.5 * imp - 0.55 * spread];
-    P.lfo = P.rfo = 0.35 * spread;
+    P.roll = 0;
+    const imp = ease(clamp(t / 0.08, 0, 1));   // 当たった瞬間に「く」の字へ
+    const open = ease(clamp((u - 0.55) / 0.45, 0, 1));   // 落ちる前に体が開いて、背中から床へ
+    const w = 0.06 * s(t * 23), w2 = 0.06 * s(t * 19 + 1.7);   // 少しだけ揺れる（ばたつかせない）
+    // 「く」の字：腰が後ろへ押され、胸・頭は前へ折れ、手足は前へ残る
+    P.lean = imp * (0.5 - 0.45 * open);
+    P.head = [0, imp * (0.45 - 0.75 * open)];   // 頭は前へ振られ、着く前にうしろへ（床に打ちつける）
+    P.la = [imp * (1.05 + 0.75 * open) + w, imp * (0.45 + 0.45 * open), imp * (0.6 - 0.35 * open), 0];
+    P.ra = [imp * (1.0 + 0.75 * open) - w2, imp * (0.45 + 0.45 * open), imp * (0.6 - 0.35 * open), 0];
+    P.ll = [imp * (0.75 - 0.35 * open) + w2, 0.05 + 0.1 * imp, imp * (0.4 - 0.25 * open), 0];
+    P.rl = [imp * (0.65 - 0.3 * open) - w, 0.05 + 0.1 * imp, imp * (0.45 - 0.25 * open), 0];
+    P.lfo = P.rfo = 0.3 * imp;
     return;
   }
-  // 床に落ちて1回弾み、手足がぐったりする
+  // 背中から床にたたきつけられる：体が小さく弾み、手足と頭は床へはねてから、ぐったり
   motionPose(P, 'fall_back', 0.95 + (t - RF.fly) * 0.6);
   const b = t - RF.fly, bt = RF.bounce - RF.fly;
-  if (b < bt) { const v = b / bt; P.y += 0.24 * 4 * v * (1 - v); P.pitch += 0.28 * s(v * Math.PI); }
-  const flop = Math.exp(-b * 7) * s(b * 26);
-  P.la = [P.la[0] + 0.5 * flop, P.la[1] + 0.35 * flop, P.la[2], P.la[3] || 0]; P.ra = [P.ra[0] - 0.45 * flop, P.ra[1] + 0.35 * flop, P.ra[2], P.ra[3] || 0];
-  P.ll = [P.ll[0] + 0.35 * flop, P.ll[1], P.ll[2] + 0.3 * flop, P.ll[3] || 0]; P.rl = [P.rl[0] - 0.3 * flop, P.rl[1], P.rl[2] + 0.3 * flop, P.rl[3] || 0];
-  P.head[1] += 0.25 * flop;
+  if (b < bt) { const v = b / bt; P.y += 0.11 * 4 * v * (1 - v); P.pitch += 0.12 * s(v * Math.PI); }
+  const hit = Math.exp(-b * 9), flop = hit * s(b * 30);
+  // 着いた瞬間：脚は勢いで上へはね上がり、腕は床にたたきつけられて弾み、頭は床で小さくはねる
+  P.ll = [P.ll[0] + 0.75 * hit * Math.max(0, s(b * 14)) + 0.25 * flop, P.ll[1], P.ll[2] + 0.35 * flop, P.ll[3] || 0];
+  P.rl = [P.rl[0] + 0.65 * hit * Math.max(0, s(b * 14 + 0.3)) - 0.25 * flop, P.rl[1], P.rl[2] + 0.35 * flop, P.rl[3] || 0];
+  P.la = [P.la[0] + 0.55 * flop, P.la[1] + 0.4 * flop, P.la[2], P.la[3] || 0]; P.ra = [P.ra[0] - 0.5 * flop, P.ra[1] + 0.4 * flop, P.ra[2], P.ra[3] || 0];
+  P.head[1] += 0.35 * flop;
 }
 function ragdollPose(P, t, stay) {
   const ft = warp(t, [[RF.settle, 0.95 + (RF.settle - RF.fly) * 0.6], [3, 2.9]]);
